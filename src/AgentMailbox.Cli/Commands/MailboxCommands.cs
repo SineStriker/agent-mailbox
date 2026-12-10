@@ -206,7 +206,7 @@ internal sealed class MailboxCommands
 
                 foreach (InboxEntry entry in inbox.Entries)
                 {
-                    _out.WriteLine($"{entry.MessageId} {(entry.Read ? ' ' : '*')} {KindText(entry.Kind),-8} {entry.From,-24} {Date(entry.CreatedAt)}  {entry.Subject}");
+                    _out.WriteLine($"{entry.MessageId} {(entry.Read ? ' ' : '*')} {MessageKindText.Format(entry.Kind),-8} {entry.From,-24} {Date(entry.CreatedAt)}  {entry.Subject}");
                 }
 
                 break;
@@ -261,7 +261,7 @@ internal sealed class MailboxCommands
             _out.WriteLine($"Cc:       {string.Join(", ", message.Cc)}");
         }
 
-        _out.WriteLine($"Kind:     {KindText(message.Kind)}");
+        _out.WriteLine($"Kind:     {MessageKindText.Format(message.Kind)}");
         _out.WriteLine($"Date:     {Date(message.CreatedAt)}");
         _out.WriteLine($"Subject:  {message.Subject}");
         _out.WriteLine();
@@ -296,14 +296,7 @@ internal sealed class MailboxCommands
 
     private MessageKind? ParseKind(string text)
     {
-        MessageKind? kind = text switch
-        {
-            "message" => MessageKind.Message,
-            "task" => MessageKind.Task,
-            "result" => MessageKind.Result,
-            "question" => MessageKind.Question,
-            _ => null,
-        };
+        MessageKind? kind = MessageKindText.TryParse(text);
         if (kind is null)
         {
             UsageError($"Invalid --kind '{text}'. Use message, task, result or question.");
@@ -318,14 +311,6 @@ internal sealed class MailboxCommands
         _error.WriteLine("Run 'mailbox --help' for usage.");
         return ExitUsage;
     }
-
-    private static string KindText(MessageKind kind) => kind switch
-    {
-        MessageKind.Task => "task",
-        MessageKind.Result => "result",
-        MessageKind.Question => "question",
-        _ => "message",
-    };
 
     private static string Date(DateTimeOffset time) =>
         time.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
