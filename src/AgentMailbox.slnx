@@ -1,0 +1,10 @@
+<Solution>
+  <Project Path="AgentMailbox.Daemon.Tests/AgentMailbox.Daemon.Tests.csproj" />
+  <Project Path="AgentMailbox.IntegrationTests/AgentMailbox.IntegrationTests.csproj" />
+  <Project Path="AgentMailbox.Protocol.Tests/AgentMailbox.Protocol.Tests.csproj" />
+  <Project Path="AgentMailbox.Cli/AgentMailbox.Cli.csproj" />
+  <Project Path="AgentMailbox.Daemon/AgentMailbox.Daemon.csproj" />
+  <Project Path="AgentMailbox.FileSystem/AgentMailbox.FileSystem.csproj" />
+  <Project Path="AgentMailbox.Hub/AgentMailbox.Hub.csproj" />
+  <Project Path="AgentMailbox.Protocol/AgentMailbox.Protocol.csproj" />
+</Solution>
