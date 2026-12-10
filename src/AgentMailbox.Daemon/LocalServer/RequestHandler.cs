@@ -1,4 +1,5 @@
 using AgentMailbox.Daemon.Configuration;
+using AgentMailbox.Daemon.Files;
 using AgentMailbox.Daemon.HubConnection;
 using AgentMailbox.Daemon.Storage;
 using AgentMailbox.Protocol;
@@ -18,15 +19,17 @@ internal sealed class RequestHandler
     private readonly DaemonConfig _config;
     private readonly DaemonStore _store;
     private readonly HubClient _hub;
+    private readonly FileService _files;
 
     /// <summary>
     /// Initializes a handler.
     /// </summary>
-    public RequestHandler(DaemonConfig config, DaemonStore store, HubClient hub)
+    public RequestHandler(DaemonConfig config, DaemonStore store, HubClient hub, FileService files)
     {
         _config = config;
         _store = store;
         _hub = hub;
+        _files = files;
     }
 
     /// <summary>
@@ -40,6 +43,7 @@ internal sealed class RequestHandler
             InboxRequest r => r.Agent,
             ReadRequest r => r.Agent,
             SentRequest r => r.Agent,
+            FileRequest r => r.Agent,
             _ => null,
         };
         if (agent is not null && !Identifier.IsValid(agent))
@@ -57,6 +61,7 @@ internal sealed class RequestHandler
             StatusRequest => new StatusResponse(_config.MachineId, _config.HubUri.ToString(), _hub.IsConnected, _store.QueuedCount()),
             ReviewListRequest r => await ReviewListAsync(r, cancellationToken),
             ReviewActionRequest r => await ReviewActionAsync(r, cancellationToken),
+            FileRequest r => await FileAsync(r, cancellationToken),
             _ => new ErrorResponse(ErrorCodes.InvalidRequest, $"Unsupported request {request.GetType().Name}."),
         };
     }
@@ -166,6 +171,40 @@ internal sealed class RequestHandler
             null => HubUnavailable(),
             { Error: string error } => new ErrorResponse(error, response.Detail ?? error),
             _ => new ReviewActionResponse(request.ItemId, request.Action),
+        };
+    }
+
+    /// <summary>
+    /// Performs a file operation on this machine, or forwards it to another machine through the hub.
+    /// </summary>
+    /// <remarks>
+    /// An operation on this machine does not pass through the hub, therefore it works while the hub
+    /// is unreachable. It is subject to the same root permissions and audit as a remote request, with
+    /// this machine as the requesting machine, see <c>docs/FileTool.md</c> section 7.
+    /// </remarks>
+    private async Task<LocalResponse> FileAsync(FileRequest request, CancellationToken cancellationToken)
+    {
+        if (request.Machine == _config.MachineId)
+        {
+            FileOutcome outcome = await _files.ExecuteAsync(_config.MachineId, request.Agent, request.Query, cancellationToken);
+            return outcome.Result is { } result
+                ? new FileResponse(result)
+                : new ErrorResponse(outcome.Error ?? ErrorCodes.Internal, outcome.Detail ?? "The operation failed.");
+        }
+
+        if (!Identifier.IsValid(request.Machine))
+        {
+            return new ErrorResponse(ErrorCodes.InvalidRequest, $"Invalid machine identifier '{request.Machine}'.");
+        }
+
+        var frame = new FileRequestFrame(Guid.NewGuid().ToString("N"), request.Agent, request.Machine, request.Query);
+        FileResponseFrame? response = await _hub.RequestFileAsync(frame, cancellationToken);
+        return response switch
+        {
+            null => new ErrorResponse(ErrorCodes.HubUnavailable, "The hub is not connected or did not answer. Files of other machines require a connection to the hub."),
+            { Error: string error } => new ErrorResponse(error, response.Detail ?? error),
+            { Result: { } result } => new FileResponse(result),
+            _ => new ErrorResponse(ErrorCodes.Internal, "The response contains neither a result nor an error."),
         };
     }
 

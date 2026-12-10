@@ -1,3 +1,6 @@
+using AgentMailbox.FileSystem.Operations;
+using AgentMailbox.FileSystem.Paths;
+using AgentMailbox.FileSystem.Roots;
 using AgentMailbox.Protocol;
 using AgentMailbox.Protocol.Addressing;
 using AgentMailbox.Protocol.Local;
@@ -14,8 +17,39 @@ namespace AgentMailbox.Daemon.Configuration;
 /// <param name="TokenFile">The absolute path of the token file.</param>
 /// <param name="SocketPath">The absolute path of the local socket.</param>
 /// <param name="DataDirectory">The absolute path of the data directory.</param>
-internal sealed record DaemonConfig(string MachineId, Uri HubUri, string TokenFile, string SocketPath, string DataDirectory)
+/// <param name="Roots">The named roots that file operations may access. Default: none, which rejects every file operation.</param>
+/// <param name="FileLimits">The limits of file operations. Default: <see cref="FileLimits.Default"/>.</param>
+/// <param name="MaxRequestsPerMinute">The largest number of file requests that one machine may make per minute.</param>
+internal sealed record DaemonConfig(
+    string MachineId,
+    Uri HubUri,
+    string TokenFile,
+    string SocketPath,
+    string DataDirectory,
+    IReadOnlyList<RootOptions>? Roots = null,
+    FileLimits? FileLimits = null,
+    int MaxRequestsPerMinute = DaemonConfig.DefaultMaxRequestsPerMinute)
 {
+    /// <summary>
+    /// The default of <see cref="MaxRequestsPerMinute"/>.
+    /// </summary>
+    public const int DefaultMaxRequestsPerMinute = 600;
+
+    /// <summary>
+    /// The configured roots, or an empty list.
+    /// </summary>
+    public IReadOnlyList<RootOptions> RootOptions => Roots ?? [];
+
+    /// <summary>
+    /// The configured limits, or the defaults.
+    /// </summary>
+    public FileLimits Limits => FileLimits ?? FileLimits.Default;
+
+    /// <summary>
+    /// Returns the path of the audit log inside <see cref="DataDirectory"/>.
+    /// </summary>
+    public string AuditLogPath => Path.Combine(DataDirectory, "audit.log");
+
     /// <summary>
     /// Returns the default configuration path, <c>$XDG_CONFIG_HOME/agent-mailbox/mailboxd.toml</c> or <c>~/.config/agent-mailbox/mailboxd.toml</c>.
     /// </summary>
@@ -71,12 +105,96 @@ internal sealed record DaemonConfig(string MachineId, Uri HubUri, string TokenFi
 
         string hubUrl = file.HubUrl ?? throw new InvalidDataException("hub_url is required.");
         string tokenFile = file.TokenFile ?? throw new InvalidDataException("token_file is required.");
+        (FileLimits limits, int maxRequests) = ReadLimits(file.Limits);
         return new DaemonConfig(
             machineId,
             ToWebSocketUri(hubUrl),
             ResolvePath(tokenFile, baseDir),
             file.SocketPath is null ? LocalSocket.DefaultPath() : ResolvePath(file.SocketPath, baseDir),
-            file.DataDir is null ? DefaultDataDirectory() : ResolvePath(file.DataDir, baseDir));
+            file.DataDir is null ? DefaultDataDirectory() : ResolvePath(file.DataDir, baseDir),
+            ReadRoots(file.Roots ?? [], baseDir),
+            limits,
+            maxRequests);
+    }
+
+    private static List<RootOptions> ReadRoots(List<RootConfigFile> roots, string baseDir)
+    {
+        var result = new List<RootOptions>();
+        foreach (RootConfigFile root in roots)
+        {
+            string name = root.Name ?? throw new InvalidDataException("Every [[root]] requires name.");
+            if (!Identifier.IsValid(name))
+            {
+                throw new InvalidDataException($"Root name '{name}' is invalid. Use 1 to 32 characters from a-z, 0-9 and '-'.");
+            }
+
+            if (result.Any(r => r.Name == name))
+            {
+                throw new InvalidDataException($"Root '{name}' is defined more than once.");
+            }
+
+            string path = root.Path ?? throw new InvalidDataException($"Root '{name}' requires path.");
+            foreach (string pattern in root.DenyExtra ?? [])
+            {
+                try
+                {
+                    Glob.Parse(pattern);
+                }
+                catch (ArgumentException ex)
+                {
+                    throw new InvalidDataException($"Root '{name}': {ex.Message}", ex);
+                }
+            }
+
+            result.Add(new RootOptions(
+                name,
+                ResolvePath(path, baseDir),
+                Machines(root.Read, name, "read"),
+                Machines(root.Write, name, "write"),
+                root.DenyExtra ?? []));
+        }
+
+        return result;
+    }
+
+    private static List<string> Machines(List<string>? machines, string root, string key)
+    {
+        foreach (string machine in machines ?? [])
+        {
+            if (machine != FileRoot.AnyMachine && !Identifier.IsValid(machine))
+            {
+                throw new InvalidDataException($"Root '{root}': {key} contains '{machine}', which is neither '*' nor a machine identifier.");
+            }
+        }
+
+        return machines ?? [];
+    }
+
+    private static (FileLimits Limits, int MaxRequestsPerMinute) ReadLimits(LimitsConfigFile? limits)
+    {
+        FileLimits result = FileLimits.Default;
+        if (limits?.MaxFileBytes is long maxFileBytes)
+        {
+            if (maxFileBytes <= 0)
+            {
+                throw new InvalidDataException("limits.max_file_bytes must be positive.");
+            }
+
+            result = result with { MaxFileBytes = maxFileBytes };
+        }
+
+        int maxRequests = DefaultMaxRequestsPerMinute;
+        if (limits?.MaxRequestsPerMinute is long perMinute)
+        {
+            if (perMinute is <= 0 or > int.MaxValue)
+            {
+                throw new InvalidDataException("limits.max_req_per_min must be a positive integer.");
+            }
+
+            maxRequests = (int)perMinute;
+        }
+
+        return (result, maxRequests);
     }
 
     /// <summary>

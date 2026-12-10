@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net.WebSockets;
 
 using AgentMailbox.Daemon.Configuration;
+using AgentMailbox.Daemon.Files;
 using AgentMailbox.Daemon.Storage;
 using AgentMailbox.Protocol;
 using AgentMailbox.Protocol.Addressing;
@@ -30,19 +31,27 @@ internal sealed class HubClient
     /// </summary>
     private static readonly TimeSpan ReviewTimeout = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// The time to wait for the answer to a file request. It exceeds the timeout of the hub, therefore
+    /// the hub reports a target that does not answer before the daemon gives up.
+    /// </summary>
+    private static readonly TimeSpan FileTimeout = TimeSpan.FromSeconds(60);
+
     private readonly DaemonConfig _config;
     private readonly DaemonStore _store;
+    private readonly FileService _files;
     private readonly DaemonLog _log;
-    private readonly ConcurrentDictionary<string, TaskCompletionSource<ReviewResponseFrame?>> _reviewRequests = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<Frame?>> _requests = new(StringComparer.Ordinal);
     private volatile FrameChannel? _channel;
 
     /// <summary>
     /// Initializes a client. The client connects when <see cref="RunAsync"/> is called.
     /// </summary>
-    public HubClient(DaemonConfig config, DaemonStore store, DaemonLog log)
+    public HubClient(DaemonConfig config, DaemonStore store, FileService files, DaemonLog log)
     {
         _config = config;
         _store = store;
+        _files = files;
         _log = log;
     }
 
@@ -83,7 +92,7 @@ internal sealed class HubClient
             finally
             {
                 _channel = null;
-                CancelReviewRequests();
+                CancelRequests();
             }
 
             try
@@ -123,12 +132,22 @@ internal sealed class HubClient
     /// <param name="frame">A <see cref="ReviewListFrame"/> or <see cref="ReviewActionFrame"/>.</param>
     /// <param name="cancellationToken">Cancels waiting.</param>
     /// <returns>The answer, or <see langword="null"/> if the daemon is not connected, the connection ends or the hub does not answer in time.</returns>
-    public async Task<ReviewResponseFrame?> RequestReviewAsync(string requestId, Frame frame, CancellationToken cancellationToken)
+    public async Task<ReviewResponseFrame?> RequestReviewAsync(string requestId, Frame frame, CancellationToken cancellationToken) =>
+        await RequestAsync(requestId, frame, ReviewTimeout, cancellationToken) as ReviewResponseFrame;
+
+    /// <summary>
+    /// Sends a file request to another machine through the hub and waits for the answer.
+    /// </summary>
+    /// <returns>The answer, or <see langword="null"/> if the daemon is not connected, the connection ends or no answer arrives in time.</returns>
+    public async Task<FileResponseFrame?> RequestFileAsync(FileRequestFrame frame, CancellationToken cancellationToken) =>
+        await RequestAsync(frame.RequestId, frame, FileTimeout, cancellationToken) as FileResponseFrame;
+
+    private async Task<Frame?> RequestAsync(string requestId, Frame frame, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        var completion = new TaskCompletionSource<ReviewResponseFrame?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!_reviewRequests.TryAdd(requestId, completion))
+        var completion = new TaskCompletionSource<Frame?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_requests.TryAdd(requestId, completion))
         {
-            throw new InvalidOperationException($"Duplicate review request {requestId}.");
+            throw new InvalidOperationException($"Duplicate request {requestId}.");
         }
 
         try
@@ -138,7 +157,7 @@ internal sealed class HubClient
                 return null;
             }
 
-            return await completion.Task.WaitAsync(ReviewTimeout, cancellationToken);
+            return await completion.Task.WaitAsync(timeout, cancellationToken);
         }
         catch (TimeoutException)
         {
@@ -146,7 +165,7 @@ internal sealed class HubClient
         }
         finally
         {
-            _reviewRequests.TryRemove(requestId, out _);
+            _requests.TryRemove(requestId, out _);
         }
     }
 
@@ -224,11 +243,16 @@ internal sealed class HubClient
                 break;
 
             case ReviewResponseFrame response:
-                if (_reviewRequests.TryGetValue(response.RequestId, out TaskCompletionSource<ReviewResponseFrame?>? completion))
-                {
-                    completion.TrySetResult(response);
-                }
+                Complete(response.RequestId, response);
+                break;
 
+            case FileResponseFrame response:
+                Complete(response.RequestId, response);
+                break;
+
+            case FileRequestFrame request:
+                // The operation runs in the background, therefore a slow search does not delay other frames.
+                _ = HandleFileRequestAsync(channel, request, cancellationToken);
                 break;
 
             default:
@@ -259,9 +283,47 @@ internal sealed class HubClient
         await channel.SendAsync(new MessageAckFrame(message.Id, DeliveryStatus.Delivered), cancellationToken);
     }
 
-    private void CancelReviewRequests()
+    private void Complete(string requestId, Frame response)
     {
-        foreach (TaskCompletionSource<ReviewResponseFrame?> completion in _reviewRequests.Values)
+        if (_requests.TryGetValue(requestId, out TaskCompletionSource<Frame?>? completion))
+        {
+            completion.TrySetResult(response);
+        }
+    }
+
+    /// <summary>
+    /// Performs a file request of another machine and sends the answer to the hub.
+    /// </summary>
+    /// <remarks>
+    /// The hub sets <see cref="FileRequestFrame.Source"/> from the authenticated session of the
+    /// requesting machine. A request without it is rejected, because the permission check requires it.
+    /// </remarks>
+    private async Task HandleFileRequestAsync(FrameChannel channel, FileRequestFrame request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            FileResponseFrame response;
+            if (request.Source is null)
+            {
+                response = new FileResponseFrame(request.RequestId, ErrorCodes.InvalidRequest, "The hub did not name the requesting machine.");
+            }
+            else
+            {
+                FileOutcome outcome = await _files.ExecuteAsync(request.Source, request.Agent, request.Query, cancellationToken);
+                response = new FileResponseFrame(request.RequestId, outcome.Error, outcome.Detail, outcome.Result);
+            }
+
+            await channel.SendAsync(response, cancellationToken);
+        }
+        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or OperationCanceledException or InvalidOperationException)
+        {
+            _log.Warn($"Could not answer file request {request.RequestId}: {ex.Message}");
+        }
+    }
+
+    private void CancelRequests()
+    {
+        foreach (TaskCompletionSource<Frame?> completion in _requests.Values)
         {
             completion.TrySetResult(null);
         }

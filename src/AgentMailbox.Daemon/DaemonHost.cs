@@ -1,9 +1,11 @@
 using System.Net.Sockets;
 
 using AgentMailbox.Daemon.Configuration;
+using AgentMailbox.Daemon.Files;
 using AgentMailbox.Daemon.HubConnection;
 using AgentMailbox.Daemon.LocalServer;
 using AgentMailbox.Daemon.Storage;
+using AgentMailbox.FileSystem.Roots;
 
 namespace AgentMailbox.Daemon;
 
@@ -16,8 +18,9 @@ internal sealed class DaemonHost : IDisposable
     private readonly LocalSocketServer _server;
 
     /// <summary>
-    /// Opens the store and prepares the components for <paramref name="config"/>.
+    /// Opens the store, resolves the roots and prepares the components for <paramref name="config"/>.
     /// </summary>
+    /// <exception cref="FileSystem.FileSystemException">Thrown if a root cannot be resolved, or roots are configured on a platform without file operations.</exception>
     public DaemonHost(DaemonConfig config, DaemonLog log)
     {
         if (OperatingSystem.IsWindows())
@@ -29,10 +32,14 @@ internal sealed class DaemonHost : IDisposable
             Directory.CreateDirectory(config.DataDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
+        // The roots are resolved once at startup, see docs/FileTool.md section 3.
+        RootSet roots = config.RootOptions.Count == 0 ? RootSet.Empty : RootSet.Create(config.RootOptions);
+        var files = new FileService(roots, config.Limits, config.MaxRequestsPerMinute, new AuditLog(config.AuditLogPath, log), TimeProvider.System);
+
         _store = new DaemonStore(config.DatabasePath, new MessageFileExport(config.DataDirectory, log));
         _store.ExportMissing();
-        Hub = new HubClient(config, _store, log);
-        _server = new LocalSocketServer(config.SocketPath, new RequestHandler(config, _store, Hub), log);
+        Hub = new HubClient(config, _store, files, log);
+        _server = new LocalSocketServer(config.SocketPath, new RequestHandler(config, _store, Hub, files), log);
     }
 
     /// <summary>

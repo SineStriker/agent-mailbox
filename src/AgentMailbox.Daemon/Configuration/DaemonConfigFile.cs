@@ -39,4 +39,16 @@ internal sealed class DaemonConfigFile
     /// </summary>
     [TomlPropertyName("data_dir")]
     public string? DataDir { get; set; }
+
+    /// <summary>
+    /// The named roots that file operations may access. Optional.
+    /// </summary>
+    [TomlPropertyName("root")]
+    public List<RootConfigFile>? Roots { get; set; }
+
+    /// <summary>
+    /// The limits of file operations. Optional.
+    /// </summary>
+    [TomlPropertyName("limits")]
+    public LimitsConfigFile? Limits { get; set; }
 }

@@ -2,10 +2,13 @@ using AgentMailbox.Cli;
 using AgentMailbox.Cli.Commands;
 using AgentMailbox.Daemon;
 using AgentMailbox.Daemon.Configuration;
+using AgentMailbox.FileSystem.Roots;
 using AgentMailbox.Hub;
 using AgentMailbox.Hub.Authentication;
 using AgentMailbox.Hub.Review;
 using AgentMailbox.Hub.Storage;
+using AgentMailbox.Protocol.Files;
+using AgentMailbox.Protocol.Local;
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -34,13 +37,31 @@ internal sealed class TestCluster : IAsyncDisposable
     /// Starts the hub on a free loopback port.
     /// </summary>
     /// <param name="webRoot">The directory of the console files. Default: an empty directory.</param>
-    public async Task StartHubAsync(string? webRoot = null)
+    /// <param name="fileRequestTimeout">The time the hub waits for the target of a file request. Default: the hub default.</param>
+    public async Task StartHubAsync(string? webRoot = null, TimeSpan? fileRequestTimeout = null)
     {
         _hub = HubApplication.Create(
-            new HubOptions(Path.Combine(_root, "hub"), "http://127.0.0.1:0", webRoot ?? Directory.CreateDirectory(Path.Combine(_root, "wwwroot")).FullName),
+            new HubOptions(
+                Path.Combine(_root, "hub"),
+                "http://127.0.0.1:0",
+                webRoot ?? Directory.CreateDirectory(Path.Combine(_root, "wwwroot")).FullName,
+                fileRequestTimeout),
             logging => logging.ClearProviders());
         await _hub.StartAsync();
         HubUrl = _hub.Services.GetRequiredService<IServer>().Features.GetRequiredFeature<IServerAddressesFeature>().Addresses.Single();
+    }
+
+    /// <summary>
+    /// Stops the hub. The daemons keep running and try to reconnect.
+    /// </summary>
+    public async Task StopHubAsync()
+    {
+        if (_hub is not null)
+        {
+            await _hub.StopAsync();
+            await _hub.DisposeAsync();
+            _hub = null;
+        }
     }
 
     /// <summary>
@@ -57,7 +78,10 @@ internal sealed class TestCluster : IAsyncDisposable
     /// <summary>
     /// Starts the daemon of a registered machine.
     /// </summary>
-    public RunningDaemon StartDaemon(string machineId)
+    /// <param name="machineId">The machine.</param>
+    /// <param name="roots">The roots that file operations may access. Default: none.</param>
+    /// <param name="maxRequestsPerMinute">The limit of file requests per machine and minute.</param>
+    public RunningDaemon StartDaemon(string machineId, IReadOnlyList<RootOptions>? roots = null, int maxRequestsPerMinute = DaemonConfig.DefaultMaxRequestsPerMinute)
     {
         string dir = MachineDirectory(machineId);
         var config = new DaemonConfig(
@@ -65,7 +89,9 @@ internal sealed class TestCluster : IAsyncDisposable
             DaemonConfig.ToWebSocketUri(HubUrl),
             Path.Combine(dir, "token"),
             Path.Combine(dir, "mailbox.sock"),
-            Path.Combine(dir, "data"));
+            Path.Combine(dir, "data"),
+            roots,
+            MaxRequestsPerMinute: maxRequestsPerMinute);
         var host = new DaemonHost(config, DaemonLog.Null);
         var stop = new CancellationTokenSource();
         var daemon = new RunningDaemon(config, host, stop, host.RunAsync(stop.Token));
@@ -96,6 +122,21 @@ internal sealed class TestCluster : IAsyncDisposable
         int exitCode = await new MailboxCommands(output, error, TextReader.Null).RunAsync(fullArgs, TestContext.Current.CancellationToken);
         return new CliResult(exitCode, output.ToString(), error.ToString());
     }
+
+    /// <summary>
+    /// Sends a file request of <paramref name="agent"/> to the daemon of <paramref name="machineId"/>, for an operation on <paramref name="target"/>.
+    /// </summary>
+    public async Task<LocalResponse> FileAsync(string machineId, string agent, string target, FileQuery query)
+    {
+        string socket = Path.Combine(MachineDirectory(machineId), "mailbox.sock");
+        await using LocalClient client = await LocalClient.ConnectAsync(socket, TestContext.Current.CancellationToken);
+        return await client.SendAsync(new FileRequest(agent, target, query), TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Returns the directory of <paramref name="machineId"/>, which holds its token, socket and data directory.
+    /// </summary>
+    public string DirectoryOf(string machineId) => MachineDirectory(machineId);
 
     /// <summary>
     /// Runs <c>mailbox review</c> with <paramref name="args"/> against the daemon of <paramref name="machineId"/>, reading input from <paramref name="terminal"/>.

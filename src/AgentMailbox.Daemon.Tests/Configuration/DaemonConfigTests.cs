@@ -1,4 +1,5 @@
 using AgentMailbox.Daemon.Configuration;
+using AgentMailbox.FileSystem.Roots;
 
 namespace AgentMailbox.Daemon.Tests.Configuration;
 
@@ -36,9 +37,9 @@ public sealed class DaemonConfigTests : IDisposable
     }
 
     [Fact]
-    public void Load_SectionsOfLaterMilestones_AreAccepted()
+    public void Load_DesignExample_ReadsRootsAndLimits()
     {
-        // The file layout of docs/Design.md section 11.2 contains sections that M1 does not read.
+        // The file layout of docs/Design.md section 11.2.
         string path = Write("""
             machine_id = "gpu2"
             hub_url = "wss://hub.example.org"
@@ -57,6 +58,94 @@ public sealed class DaemonConfigTests : IDisposable
         DaemonConfig config = DaemonConfig.Load(path);
 
         Assert.Equal(new Uri("wss://hub.example.org/ws"), config.HubUri);
+        Assert.Equal(20_000_000, config.Limits.MaxFileBytes);
+        RootOptions root = Assert.Single(config.RootOptions);
+        Assert.Equal(("repo", "/home/u/projects/foo"), (root.Name, root.Path));
+        Assert.Equal(["*"], root.Read);
+        Assert.Equal(["ws1"], root.Write);
+    }
+
+    [Fact]
+    public void Load_RootDefaults_GrantNoAccess()
+    {
+        string path = Write("""
+            machine_id = "gpu2"
+            hub_url = "ws://hub"
+            token_file = "token"
+
+            [[root]]
+            name = "repo"
+            path = "~/projects/foo"
+
+            [limits]
+            max_req_per_min = 30
+            """);
+
+        DaemonConfig config = DaemonConfig.Load(path);
+
+        RootOptions root = Assert.Single(config.RootOptions);
+        Assert.Empty(root.Read);
+        Assert.Empty(root.Write);
+        Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "projects", "foo"), root.Path);
+        Assert.Equal(30, config.MaxRequestsPerMinute);
+    }
+
+    [Theory]
+    [InlineData("name = \"Repo\"\npath = \"/x\"", "invalid")]
+    [InlineData("path = \"/x\"", "requires name")]
+    [InlineData("name = \"repo\"", "requires path")]
+    [InlineData("name = \"repo\"\npath = \"/x\"\nread = [\"WS1\"]", "neither")]
+    [InlineData("name = \"repo\"\npath = \"/x\"\ndeny_extra = [\"[abc\"]", "unterminated")]
+    public void Load_InvalidRoot_Throws(string table, string message)
+    {
+        string path = Write($"""
+            machine_id = "gpu2"
+            hub_url = "ws://hub"
+            token_file = "token"
+
+            [[root]]
+            {table}
+            """);
+
+        var ex = Assert.Throws<InvalidDataException>(() => DaemonConfig.Load(path));
+        Assert.Contains(message, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Load_DuplicateRoot_Throws()
+    {
+        string path = Write("""
+            machine_id = "gpu2"
+            hub_url = "ws://hub"
+            token_file = "token"
+
+            [[root]]
+            name = "repo"
+            path = "/a"
+
+            [[root]]
+            name = "repo"
+            path = "/b"
+            """);
+
+        Assert.Throws<InvalidDataException>(() => DaemonConfig.Load(path));
+    }
+
+    [Theory]
+    [InlineData("max_file_bytes = 0")]
+    [InlineData("max_req_per_min = -1")]
+    public void Load_InvalidLimits_Throws(string line)
+    {
+        string path = Write($"""
+            machine_id = "gpu2"
+            hub_url = "ws://hub"
+            token_file = "token"
+
+            [limits]
+            {line}
+            """);
+
+        Assert.Throws<InvalidDataException>(() => DaemonConfig.Load(path));
     }
 
     [Fact]

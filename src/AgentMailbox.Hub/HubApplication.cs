@@ -32,6 +32,7 @@ internal static class HubApplication
         });
         builder.WebHost.UseUrls(options.Urls);
         configureLogging?.Invoke(builder.Logging);
+        builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(new HubStore(options.DatabasePath));
         builder.Services.AddSingleton<ConnectionRegistry>();
         builder.Services.AddSingleton<Dispatcher>();
@@ -41,6 +42,7 @@ internal static class HubApplication
         builder.Services.AddSingleton<ReviewService>();
         builder.Services.AddSingleton<ReviewFrameHandler>();
         builder.Services.AddSingleton<ConsoleSessionStore>();
+        builder.Services.AddSingleton<FileRouter>();
         builder.Services.AddSingleton<MessageRouter>();
 
         WebApplication app = builder.Build();

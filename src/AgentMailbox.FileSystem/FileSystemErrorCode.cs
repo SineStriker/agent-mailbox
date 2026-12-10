@@ -31,11 +31,6 @@ public enum FileSystemErrorCode
     SymbolicLink,
 
     /// <summary>
-    /// The path resolves to a location outside the root.
-    /// </summary>
-    OutsideRoot,
-
-    /// <summary>
     /// The path names a directory, but the operation requires a regular file.
     /// </summary>
     NotAFile,

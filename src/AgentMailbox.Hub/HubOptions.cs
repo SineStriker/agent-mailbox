@@ -6,8 +6,15 @@ namespace AgentMailbox.Hub;
 /// <param name="DataDirectory">The directory that holds the hub database. The directory is created with mode 0700.</param>
 /// <param name="Urls">The URLs Kestrel listens on, for example <c>http://0.0.0.0:8765</c>.</param>
 /// <param name="WebRoot">The directory of the console files, or <see langword="null"/> for <see cref="DefaultWebRoot"/>.</param>
-internal sealed record HubOptions(string DataDirectory, string Urls, string? WebRoot = null)
+/// <param name="FileRequestTimeout">The time to wait for the target of a file request, or <see langword="null"/> for <see cref="DefaultFileRequestTimeout"/>.</param>
+internal sealed record HubOptions(string DataDirectory, string Urls, string? WebRoot = null, TimeSpan? FileRequestTimeout = null)
 {
+    /// <summary>
+    /// The default of <see cref="FileRequestTimeout"/>. It is shorter than the timeout of the daemon,
+    /// therefore the requesting daemon receives <c>timeout</c> rather than no answer.
+    /// </summary>
+    public static readonly TimeSpan DefaultFileRequestTimeout = TimeSpan.FromSeconds(45);
+
     /// <summary>
     /// Returns the default directory of the console files, <c>wwwroot</c> next to the hub executable.
     /// </summary>

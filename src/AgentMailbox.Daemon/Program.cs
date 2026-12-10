@@ -52,15 +52,28 @@ internal static class Program
         using PosixSignalRegistration sigint = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
         using PosixSignalRegistration sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop);
 
-        using var host = new DaemonHost(config, log);
+        DaemonHost host;
         try
         {
-            await host.RunAsync(stop.Token);
+            host = new DaemonHost(config, log);
         }
-        catch (IOException ex)
+        catch (FileSystem.FileSystemException ex)
         {
             Console.Error.WriteLine($"mailboxd: {ex.Message}");
             return 1;
+        }
+
+        using (host)
+        {
+            try
+            {
+                await host.RunAsync(stop.Token);
+            }
+            catch (IOException ex)
+            {
+                Console.Error.WriteLine($"mailboxd: {ex.Message}");
+                return 1;
+            }
         }
 
         log.Info("Stopped");

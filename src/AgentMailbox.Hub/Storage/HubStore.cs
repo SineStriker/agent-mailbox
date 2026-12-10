@@ -12,7 +12,7 @@ using Microsoft.Data.Sqlite;
 namespace AgentMailbox.Hub.Storage;
 
 /// <summary>
-/// Persists machines, messages, per-recipient delivery states, accounts, policies and review items of the hub in SQLite.
+/// Persists machines, messages, per-recipient delivery states, accounts, policies, review items and the file audit log of the hub in SQLite.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -98,6 +98,18 @@ internal sealed partial class HubStore : IDisposable
                 UNIQUE (message_id, stage, machine)
             );
             CREATE INDEX IF NOT EXISTS review_items_by_machine ON review_items (machine, status);
+            CREATE TABLE IF NOT EXISTS file_audit (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                at TEXT NOT NULL,
+                source TEXT NOT NULL,
+                agent TEXT NOT NULL,
+                target TEXT NOT NULL,
+                root TEXT NOT NULL,
+                operation TEXT NOT NULL,
+                path TEXT NOT NULL,
+                result TEXT NOT NULL,
+                sha256 TEXT
+            );
             """);
 
         // Databases of milestone M1 keep undelivered recipients in the state submitted without a copy.
