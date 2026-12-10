@@ -6,6 +6,7 @@ using System.Security.Cryptography.X509Certificates;
 using AgentMailbox.Foundation.Security;
 using AgentMailbox.Hub.Accounts;
 using AgentMailbox.Hub.Authentication;
+using AgentMailbox.Hub.Relay;
 using AgentMailbox.Hub.Review;
 using AgentMailbox.Hub.Storage;
 using AgentMailbox.Protocol;
@@ -66,6 +67,12 @@ internal static class Program
                 result.AddError("--days must be at least 1.");
             }
         });
+        var sshKey = new Option<string>("--ssh-key")
+        {
+            Description = "Public key file (.pub) of the daemon for the SSH transport. Prints the authorized_keys line instead of a token",
+            HelpName = "file",
+        };
+        var relayMachine = new Option<string>("--machine") { Description = "The machine that the SSH key authenticates", HelpName = "machine-id", Required = true };
         var output = new Option<string>("--out") { Description = "Directory of hub.crt and hub.key. Default: tls in the data directory", HelpName = "dir" };
         var machineId = new Argument<string>("machine-id") { Description = "Machine identifier" };
         var userName = new Argument<string>("user") { Description = "Hub user name" };
@@ -74,6 +81,16 @@ internal static class Program
 
         HubOptions Options(ParseResult parsed, string? listenUrls = null) =>
             new(Path.GetFullPath(parsed.GetValue(data) ?? HubOptions.DefaultDataDirectory()), listenUrls ?? HubOptions.DefaultUrls);
+
+        static Command WithOptions(Command command, params Option[] options)
+        {
+            foreach (Option option in options)
+            {
+                command.Add(option);
+            }
+
+            return command;
+        }
 
         static Command Leaf(string name, string description, Func<ParseResult, int> action, params Argument[] arguments)
         {
@@ -122,7 +139,7 @@ internal static class Program
         root.Add(serve);
         root.Add(new Command("machine", "Register machines and issue their tokens")
         {
-            Leaf("add", "Register a machine and print its token once", p => AddMachine(Options(p), p.GetValue(machineId)!), machineId),
+            WithOptions(Leaf("add", "Register a machine and print its token once", p => AddMachine(Options(p), p.GetValue(machineId)!, p.GetValue(sshKey)), machineId), sshKey),
             Leaf("list", "List the registered machines", p => ListMachines(Options(p))),
             Leaf("remove", "Remove a machine and revoke its token", p => RemoveMachine(Options(p), p.GetValue(machineId)!), machineId),
         });
@@ -158,6 +175,15 @@ internal static class Program
                 return PrintLines(owners.Select(o => $"{o.Machine} {o.User}"));
             }), ownedMachine),
         });
+        var relay = new Command("relay", "Forward one SSH connection of a daemon to the hub. Only the forced command of authorized_keys runs it") { relayMachine };
+        relay.SetAction(async (p, ct) =>
+        {
+            await using Stream input = Console.OpenStandardInput();
+            await using Stream stdout = Console.OpenStandardOutput();
+            return await RelayCommand.RunAsync(Options(p).RelaySocketPath, p.GetValue(relayMachine)!, input, stdout, Console.Error, ct);
+        });
+        root.Add(relay);
+
         var create = new Command("create", "Create a self-signed TLS certificate for serve") { names, days, output };
         create.SetAction(p => CreateCertificate(Options(p), p.GetValue(names)!, p.GetValue(days), p.GetValue(output)));
         root.Add(new Command("cert", "Manage the TLS certificate of the hub") { create });
@@ -204,7 +230,7 @@ internal static class Program
         }
     }
 
-    private static int AddMachine(HubOptions options, string machineId)
+    private static int AddMachine(HubOptions options, string machineId, string? sshKeyFile)
     {
         if (!Identifier.IsValid(machineId))
         {
@@ -218,6 +244,21 @@ internal static class Program
             return 2;
         }
 
+        string? authorizedKey = null;
+        if (sshKeyFile is not null)
+        {
+            try
+            {
+                string hubPath = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "mailbox-hub.exe" : "mailbox-hub");
+                authorizedKey = AuthorizedKeyLine.Create(File.ReadAllText(sshKeyFile), machineId, hubPath, options.DataDirectory);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException)
+            {
+                Console.Error.WriteLine($"mailbox-hub: {sshKeyFile}: {ex.Message}");
+                return 1;
+            }
+        }
+
         DataDirectory.Create(options.DataDirectory);
         using var store = new HubStore(options.DatabasePath);
         string token = MachineToken.Generate();
@@ -225,6 +266,14 @@ internal static class Program
         {
             Console.Error.WriteLine($"Machine '{machineId}' already exists.");
             return 1;
+        }
+
+        if (authorizedKey is not null)
+        {
+            // The token is not shown, because the SSH key authenticates the machine.
+            Console.WriteLine(authorizedKey);
+            Console.Error.WriteLine($"Machine '{machineId}' added. Append the line above to ~/.ssh/authorized_keys of the system user that runs the hub.");
+            return 0;
         }
 
         // The token is shown once. The hub keeps only its hash.

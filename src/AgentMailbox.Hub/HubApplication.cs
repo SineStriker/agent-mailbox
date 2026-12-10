@@ -62,6 +62,7 @@ internal static class HubApplication
         builder.Services.AddSingleton<FileRequestSender>();
         builder.Services.AddSingleton<FileReviewService>();
         builder.Services.AddHostedService<FileWriteExpiryService>();
+        builder.Services.AddHostedService<RelaySocketListener>();
         builder.Services.AddSingleton<FileRouter>();
         builder.Services.AddSingleton<MessageRouter>();
 
@@ -123,33 +124,15 @@ internal static class HubApplication
             return;
         }
 
-        ConnectionRegistry registry = context.RequestServices.GetRequiredService<ConnectionRegistry>();
-        MessageRouter router = context.RequestServices.GetRequiredService<MessageRouter>();
-        ILogger logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(HubApplication));
-
         using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync();
         await using var channel = new WebSocketFrameChannel(socket);
-        var session = new HubSession(machineId, channel);
-        HubSession? replaced = registry.Register(session);
-        replaced?.Channel.Abort();
-        logger.LogInformation("Machine {Machine} connected", machineId);
-        try
+        await SessionHost.RunAsync(context.RequestServices, new HubSession(machineId, channel), "WebSocket", async () =>
         {
-            await router.RunSessionAsync(session, context.RequestAborted);
             if (socket.State == WebSocketState.Open || socket.State == WebSocketState.CloseReceived)
             {
                 await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
             }
-        }
-        catch (Exception ex) when (ex is WebSocketException or FrameChannelException or OperationCanceledException)
-        {
-            logger.LogInformation("Machine {Machine} connection ended: {Reason}", machineId, ex.Message);
-        }
-        finally
-        {
-            registry.Unregister(session);
-            logger.LogInformation("Machine {Machine} disconnected", machineId);
-        }
+        }, context.RequestAborted);
     }
 
     private static string? ReadBearerToken(StringValues header)

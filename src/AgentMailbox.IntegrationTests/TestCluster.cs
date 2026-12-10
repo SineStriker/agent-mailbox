@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Security.Cryptography.X509Certificates;
 
 using AgentMailbox.Cli;
@@ -105,6 +106,42 @@ internal sealed class TestCluster : IAsyncDisposable
             MaxRequestsPerMinute: maxRequestsPerMinute,
             WakeDelay: wakeDelay,
             HubCertificates: hubCertificates);
+        var host = new DaemonHost(config, DaemonLog.Null);
+        var stop = new CancellationTokenSource();
+        var daemon = new RunningDaemon(config, host, stop, host.RunAsync(stop.Token));
+        _daemons[machineId] = daemon;
+        return daemon;
+    }
+
+    /// <summary>
+    /// Returns the data directory of the hub, which holds its local socket.
+    /// </summary>
+    public string HubDataDirectory => Path.Combine(_root, "hub");
+
+    /// <summary>
+    /// Starts the daemon of <paramref name="machineId"/> over the SSH transport. A script replaces ssh and runs
+    /// <c>mailbox-hub relay</c> directly, as the forced command of the hub host would.
+    /// </summary>
+    /// <param name="machineId">The machine of the daemon.</param>
+    /// <param name="relayMachine">The machine in the forced command. Default: <paramref name="machineId"/>.</param>
+    [UnsupportedOSPlatform("windows")]
+    public RunningDaemon StartSshDaemon(string machineId, string? relayMachine = null)
+    {
+        string dir = MachineDirectory(machineId);
+        string key = Path.Combine(dir, "ssh_key");
+        File.WriteAllText(key, "not used by the script\n");
+        string script = Path.Combine(dir, "fake-ssh");
+        string hub = Path.Combine(AppContext.BaseDirectory, "mailbox-hub");
+        File.WriteAllText(script, $"#!/bin/sh\nexec '{hub}' relay --machine {relayMachine ?? machineId} --data '{HubDataDirectory}'\n");
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var config = new DaemonConfig(
+            machineId,
+            new Uri("ssh://mailbox@hub.test"),
+            "",
+            Path.Combine(dir, "mailbox.sock"),
+            Path.Combine(dir, "data"),
+            SshIdentity: key,
+            SshCommand: script);
         var host = new DaemonHost(config, DaemonLog.Null);
         var stop = new CancellationTokenSource();
         var daemon = new RunningDaemon(config, host, stop, host.RunAsync(stop.Token));

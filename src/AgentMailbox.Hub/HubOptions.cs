@@ -117,4 +117,9 @@ internal sealed record HubOptions(
     /// Returns the path of the hub database inside <see cref="DataDirectory"/>.
     /// </summary>
     public string DatabasePath => Path.Combine(DataDirectory, "hub.db");
+
+    /// <summary>
+    /// Returns the path of the local socket that <c>mailbox-hub relay</c> connects to, see <c>docs/Design.md</c> section 10.
+    /// </summary>
+    public string RelaySocketPath => Path.Combine(DataDirectory, "hub.sock");
 }

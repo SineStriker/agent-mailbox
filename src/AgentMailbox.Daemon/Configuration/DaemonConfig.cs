@@ -16,13 +16,16 @@ namespace AgentMailbox.Daemon.Configuration;
 /// The validated daemon configuration.
 /// </summary>
 /// <param name="MachineId">The machine identifier registered on the hub.</param>
-/// <param name="HubUri">The WebSocket URI of the hub endpoint.</param>
-/// <param name="TokenFile">The absolute path of the token file.</param>
+/// <param name="HubUri">The WebSocket URI of the hub endpoint, or the <c>ssh://user@host[:port]</c> URI of the SSH transport.</param>
+/// <param name="TokenFile">The absolute path of the token file. Empty for the SSH transport, which authenticates with the SSH key.</param>
 /// <param name="SocketPath">The absolute path of the local socket.</param>
 /// <param name="DataDirectory">The absolute path of the data directory.</param>
 /// <param name="Roots">The named roots that file operations may access. Default: none, which rejects every file operation.</param>
 /// <param name="FileLimits">The limits of file operations. Default: <see cref="FileLimits.Default"/>.</param>
 /// <param name="MaxRequestsPerMinute">The largest number of file requests that one machine may make per minute.</param>
+/// <param name="SshIdentity">The absolute path of the private SSH key of the SSH transport.</param>
+/// <param name="SshKnownHosts">The absolute path of the known_hosts file of the SSH transport, or <see langword="null"/> for the default of ssh.</param>
+/// <param name="SshCommand">The ssh executable of the SSH transport.</param>
 /// <param name="HubCertificates">The certificates that the hub certificate must chain to, instead of the trust store of the system, or <see langword="null"/> to use the system.</param>
 /// <param name="WakeDelay">The merge window of wake commands. Default: <see cref="DefaultWakeDelay"/>.</param>
 internal sealed record DaemonConfig(
@@ -35,8 +38,16 @@ internal sealed record DaemonConfig(
     FileLimits? FileLimits = null,
     int MaxRequestsPerMinute = DaemonConfig.DefaultMaxRequestsPerMinute,
     TimeSpan? WakeDelay = null,
-    X509Certificate2Collection? HubCertificates = null)
+    X509Certificate2Collection? HubCertificates = null,
+    string? SshIdentity = null,
+    string? SshKnownHosts = null,
+    string SshCommand = "ssh")
 {
+    /// <summary>
+    /// Returns whether the daemon connects over the SSH transport.
+    /// </summary>
+    public bool UsesSsh => HubUri.Scheme == "ssh";
+
     /// <summary>
     /// The default of <see cref="WakeDelay"/>, see <c>docs/Design.md</c> section 9.2.
     /// </summary>
@@ -126,6 +137,11 @@ internal sealed record DaemonConfig(
         }
 
         string hubUrl = file.HubUrl ?? throw new InvalidDataException("hub_url is required.");
+        if (hubUrl.StartsWith("ssh://", StringComparison.OrdinalIgnoreCase))
+        {
+            return FromSshFile(file, machineId, hubUrl, baseDir);
+        }
+
         string tokenFile = file.TokenFile ?? throw new InvalidDataException("token_file is required.");
         (FileLimits limits, int maxRequests) = ReadLimits(file.Limits);
         Uri hubUri = ToWebSocketUri(hubUrl);
@@ -146,6 +162,41 @@ internal sealed record DaemonConfig(
             limits,
             maxRequests,
             HubCertificates: file.HubCertificate is null ? null : ReadCertificates(ResolvePath(file.HubCertificate, baseDir)));
+    }
+
+    /// <summary>
+    /// Reads the configuration of the SSH transport, see <c>docs/Design.md</c> section 10.
+    /// </summary>
+    private static DaemonConfig FromSshFile(DaemonConfigFile file, string machineId, string hubUrl, string baseDir)
+    {
+        if (!Uri.TryCreate(hubUrl, UriKind.Absolute, out Uri? uri) || string.IsNullOrEmpty(uri.UserInfo) || uri.UserInfo.Contains(':', StringComparison.Ordinal)
+            || string.IsNullOrEmpty(uri.Host) || uri.AbsolutePath is not ("" or "/") || uri.Query.Length > 0)
+        {
+            throw new InvalidDataException($"hub_url '{hubUrl}' must have the form ssh://user@host or ssh://user@host:port.");
+        }
+
+        // Without an explicit key, ssh falls back to the default keys of the user, which may grant more than the relay.
+        string identity = file.SshIdentity is null
+            ? throw new InvalidDataException("ssh_identity is required by an ssh hub_url.")
+            : ResolvePath(file.SshIdentity, baseDir);
+        if (file.TokenFile is not null || file.HubCertificate is not null)
+        {
+            throw new InvalidDataException("token_file and hub_certificate do not apply to an ssh hub_url, which authenticates with ssh_identity.");
+        }
+
+        (FileLimits limits, int maxRequests) = ReadLimits(file.Limits);
+        return new DaemonConfig(
+            machineId,
+            uri,
+            "",
+            file.SocketPath is null ? LocalSocket.DefaultPath() : ResolvePath(file.SocketPath, baseDir),
+            file.DataDir is null ? DefaultDataDirectory() : ResolvePath(file.DataDir, baseDir),
+            ReadRoots(file.Roots ?? [], baseDir),
+            limits,
+            maxRequests,
+            SshIdentity: identity,
+            SshKnownHosts: file.SshKnownHosts is null ? null : ResolvePath(file.SshKnownHosts, baseDir),
+            SshCommand: file.SshCommand ?? "ssh");
     }
 
     private static X509Certificate2Collection ReadCertificates(string path)

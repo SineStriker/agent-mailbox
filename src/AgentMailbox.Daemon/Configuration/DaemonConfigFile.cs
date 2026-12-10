@@ -40,6 +40,15 @@ internal sealed class DaemonConfigFile
     [TomlPropertyName("data_dir")]
     public string? DataDir { get; set; }
 
+    [TomlPropertyName("ssh_identity")]
+    public string? SshIdentity { get; set; }
+
+    [TomlPropertyName("ssh_known_hosts")]
+    public string? SshKnownHosts { get; set; }
+
+    [TomlPropertyName("ssh_command")]
+    public string? SshCommand { get; set; }
+
     [TomlPropertyName("hub_certificate")]
     public string? HubCertificate { get; set; }
 

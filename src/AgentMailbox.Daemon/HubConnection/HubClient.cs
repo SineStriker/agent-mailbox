@@ -50,7 +50,7 @@ internal sealed class HubClient
     /// </summary>
     public HubClient(DaemonConfig config, DaemonStore store, FileService files, DaemonLog log)
     {
-        _connector = HubConnector.Create(config);
+        _connector = HubConnector.Create(config, log);
         _config = config;
         _store = store;
         _files = files;
@@ -181,7 +181,13 @@ internal sealed class HubClient
     private async Task<bool> ConnectOnceAsync(CancellationToken cancellationToken)
     {
         await using FrameChannel channel = await _connector.ConnectAsync(cancellationToken);
-        if (await channel.ReceiveAsync(cancellationToken) is not HelloFrame hello)
+        Frame? first = await channel.ReceiveAsync(cancellationToken);
+        if (first is ErrorFrame rejected)
+        {
+            throw new InvalidDataException($"The hub rejected the connection: {rejected.Code}: {rejected.Detail}");
+        }
+
+        if (first is not HelloFrame hello)
         {
             throw new InvalidDataException("The hub did not send a hello frame.");
         }
@@ -189,7 +195,7 @@ internal sealed class HubClient
         if (hello.MachineId != _config.MachineId)
         {
             // Continuing would make every submission fail with sender_mismatch.
-            throw new InvalidDataException($"The token belongs to machine '{hello.MachineId}', but machine_id is '{_config.MachineId}'.");
+            throw new InvalidDataException($"The hub authenticated this daemon as machine '{hello.MachineId}', but machine_id is '{_config.MachineId}'.");
         }
 
         _channel = channel;

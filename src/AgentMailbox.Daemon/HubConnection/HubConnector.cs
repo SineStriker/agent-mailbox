@@ -16,7 +16,8 @@ internal abstract class HubConnector
     /// <summary>
     /// Returns the connector for the transport of <paramref name="config"/>.
     /// </summary>
-    public static HubConnector Create(DaemonConfig config) => new WebSocketHubConnector(config);
+    public static HubConnector Create(DaemonConfig config, DaemonLog log) =>
+        config.UsesSsh ? new SshHubConnector(config, log) : new WebSocketHubConnector(config);
 
     /// <summary>
     /// Connects and returns a channel that is ready to receive the <c>hello</c> frame. The caller disposes the channel.
