@@ -11,7 +11,7 @@ using AgentMailbox.Protocol.Local;
 namespace AgentMailbox.Cli.Commands;
 
 /// <summary>
-/// Implements <c>mailbox fs</c>, the read-only file operations of <c>docs/FileTool.md</c>.
+/// Implements the read commands of <c>mailbox fs</c>, see <c>docs/FileTool.md</c> section 10.
 /// </summary>
 /// <remarks>
 /// Every operation goes to the local daemon. The daemon performs an operation on its own machine and
@@ -27,13 +27,23 @@ internal sealed partial class MailboxCommands
         string? sub = args.Count > 1 ? args[1] : null;
         int expected = sub switch
         {
-            "stat" or "ls" or "tree" or "cat" => 3,
-            "grep" or "diff" => 4,
+            "stat" or "ls" or "tree" or "cat" or "write" or "patch" or "mkdir" or "rm" => 3,
+            "grep" or "diff" or "mv" or "sync" => 4,
             _ => -1,
         };
         if (expected < 0 || args.Count != expected)
         {
-            return UsageError("Use mailbox fs stat|ls|tree|cat <machine:root/path>, mailbox fs grep <machine:root/path> <pattern>, or mailbox fs diff <path> <path>.");
+            return UsageError("Use mailbox fs stat|ls|tree|cat|write|patch|mkdir|rm <machine:root/path>, mailbox fs grep <machine:root/path> <pattern>, or mailbox fs diff|mv|sync <path> <path>. See mailbox --help.");
+        }
+
+        if (sub is "write" or "patch" or "mkdir" or "rm" or "mv" or "sync")
+        {
+            if (parsed.Has("--json") && sub == "sync")
+            {
+                return UsageError("--json is not supported by fs sync.");
+            }
+
+            return await FileWriteAsync(client, parsed, agent, sub, cancellationToken);
         }
 
         if (parsed.Has("--json") && (sub == "diff" || (sub == "cat" && parsed.Value("--lines") is null)))

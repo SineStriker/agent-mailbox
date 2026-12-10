@@ -39,13 +39,25 @@ internal sealed partial class MailboxCommands
           mailbox fs cat <machine:root/path> [--lines <first>-<last>] [-n]
           mailbox fs grep <machine:root/path> <pattern> [--glob <glob>] [-F] [-i]
           mailbox fs diff <machine:root/path> <machine:root/path>
+          mailbox fs write <machine:root/path> --from-file <file|-> [--expect <sha256> | --new]
+          mailbox fs patch <machine:root/path> --from-file <file|-> [--expect <sha256>]
+          mailbox fs mkdir <machine:root/path> [-p]
+          mailbox fs mv <machine:root/path> <machine:root/path>
+          mailbox fs rm <machine:root/path> [--expect <sha256>]
+          mailbox fs sync <machine:root/path> <machine:root/path> [--dry-run]
 
         Review commands read the password of the hub user from the terminal, like sudo.
         The interactive review asks once, then exits when done, on q, or after 15 idle minutes.
         The user defaults to $MAILBOX_USER, then to the login name.
 
-        File commands are read-only. A path is machine:root/path, or :root/path for this machine.
-        The target machine decides access by its configured roots and never follows symbolic links.
+        A path is machine:root/path, or :root/path for this machine. The target machine decides
+        access by its configured roots, rejects writes to its deny list (.git, .ssh, shell startup
+        files, agent configuration and similar), and never follows symbolic links.
+        fs write replaces a file only if it still has the SHA-256 seen before: --expect gives it,
+        --new requires that the file does not exist, and by default the current hash is taken.
+        fs patch applies a unified diff exactly, without offsets or fuzz. fs mv moves a file
+        within one root. fs rm requires allow_rm on the root. fs sync copies the files whose
+        content differs, creates missing directories, and never deletes files.
         grep patterns use .NET regular expression syntax without backreferences or lookarounds;
         -F matches literally, -i ignores case, and --glob '*.py' limits the files searched.
         Printed paths are relative to the root.
@@ -63,9 +75,9 @@ internal sealed partial class MailboxCommands
     private const int ExitUnreachable = 3;
 
     private static readonly HashSet<string> Options =
-        ["--as", "--socket", "--to", "--cc", "--kind", "--subject", "--body", "--body-file", "--limit", "--user", "--comment", "-m", "--lines", "--depth", "--glob"];
+        ["--as", "--socket", "--to", "--cc", "--kind", "--subject", "--body", "--body-file", "--limit", "--user", "--comment", "-m", "--lines", "--depth", "--glob", "--from-file", "--expect"];
 
-    private static readonly HashSet<string> Flags = ["--all", "--json", "--help", "-h", "-l", "-n", "-F", "--fixed-strings", "-i", "--ignore-case"];
+    private static readonly HashSet<string> Flags = ["--all", "--json", "--help", "-h", "-l", "-n", "-F", "--fixed-strings", "-i", "--ignore-case", "-p", "--new", "--dry-run"];
 
     /// <summary>
     /// The parsed arguments of a command without options, used to print a response in text form.

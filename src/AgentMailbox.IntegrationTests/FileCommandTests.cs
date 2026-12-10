@@ -152,7 +152,7 @@ public sealed class FileCommandTests : IAsyncLifetime
     [InlineData("tree", "gpu2:repo", "--depth", "0")]
     [InlineData("diff", "gpu2:repo/a", "gpu2:repo/b", "--json")]
     [InlineData("grep", "gpu2:repo")]
-    [InlineData("rm", "gpu2:repo/a")]
+    [InlineData("chmod", "gpu2:repo/a")]
     public async Task InvalidUsage_ExitsWithUsageError(params string[] args)
     {
         Assert.Equal(2, (await Fs(args)).ExitCode);
