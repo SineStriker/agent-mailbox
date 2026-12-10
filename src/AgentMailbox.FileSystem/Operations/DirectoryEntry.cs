@@ -7,4 +7,5 @@ namespace AgentMailbox.FileSystem.Operations;
 /// <param name="Kind">The type of the entry.</param>
 /// <param name="Size">The size in bytes of a regular file, if requested, otherwise <see langword="null"/>.</param>
 /// <param name="ModifiedAt">The last modification time of a file or directory, if requested, otherwise <see langword="null"/>.</param>
-public sealed record DirectoryEntry(string Path, FileKind Kind, long? Size, DateTimeOffset? ModifiedAt);
+/// <param name="Sha256">The SHA-256 of a regular file, if requested and within the hashing budget, otherwise <see langword="null"/>.</param>
+public sealed record DirectoryEntry(string Path, FileKind Kind, long? Size, DateTimeOffset? ModifiedAt, string? Sha256 = null);

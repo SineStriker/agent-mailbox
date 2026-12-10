@@ -16,6 +16,7 @@ namespace AgentMailbox.Protocol.Files;
 /// <param name="FilesSearched">For <see cref="FileOperation.Search"/>: the number of files read.</param>
 /// <param name="FilesSkipped">For <see cref="FileOperation.Search"/>: the number of binary, large or inaccessible files.</param>
 /// <param name="Truncated">Whether a listing, a line range or a search stopped at a limit.</param>
+/// <param name="Results">For <see cref="FileOperation.Batch"/>: the outcome of each operation, in the order of the request.</param>
 /// <param name="PreviousSha256">For a write operation on a file: the SHA-256 before the operation, or <see langword="null"/> if the file did not exist.</param>
 public sealed record FileResult(
     FileEntryInfo? Status = null,
@@ -31,4 +32,5 @@ public sealed record FileResult(
     int? FilesSearched = null,
     int? FilesSkipped = null,
     bool Truncated = false,
-    string? PreviousSha256 = null);
+    string? PreviousSha256 = null,
+    IReadOnlyList<FileBatchEntry>? Results = null);

@@ -67,6 +67,13 @@ public enum FileOperation
     /// </summary>
     [JsonStringEnumMemberName("delete")]
     Delete,
+
+    /// <summary>
+    /// Executes several write operations on one root in order. Each operation succeeds or fails
+    /// independently, and the batch is not a transaction.
+    /// </summary>
+    [JsonStringEnumMemberName("batch")]
+    Batch,
 }
 
 /// <summary>
@@ -79,5 +86,6 @@ public static class FileOperationExtensions
     /// is subject to the review policies with the operation <c>fs_write</c>.
     /// </summary>
     public static bool IsWrite(this FileOperation operation) =>
-        operation is FileOperation.Write or FileOperation.Patch or FileOperation.CreateDirectory or FileOperation.Move or FileOperation.Delete;
+        operation is FileOperation.Write or FileOperation.Patch or FileOperation.CreateDirectory or FileOperation.Move or FileOperation.Delete
+            or FileOperation.Batch;
 }

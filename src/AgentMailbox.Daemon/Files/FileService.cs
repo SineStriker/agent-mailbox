@@ -86,6 +86,24 @@ internal sealed class FileService
             }
         }
 
+        if (query.Operation == FileOperation.Batch && outcome.Result?.Results is { } entries && query.Operations is { } operations)
+        {
+            // A batch is audited as its operations, because each changes a file on its own.
+            for (int i = 0; i < entries.Count; i++)
+            {
+                Audit(source, agent, operations[i], entries[i].Error, entries[i].Result);
+            }
+        }
+        else
+        {
+            Audit(source, agent, query, outcome.Error, outcome.Result);
+        }
+
+        return outcome;
+    }
+
+    private void Audit(string source, string agent, FileQuery query, string? error, FileResult? result)
+    {
         _audit.Append(new AuditEntry(
             _time.GetUtcNow(),
             source,
@@ -93,17 +111,21 @@ internal sealed class FileService
             Truncate(query.Root),
             OperationName(query.Operation),
             Truncate(query.Path),
-            outcome.Error ?? "ok",
-            outcome.Result?.Sha256 ?? outcome.Result?.Status?.Sha256,
-            outcome.Result?.PreviousSha256,
+            error ?? "ok",
+            result?.Sha256 ?? result?.Status?.Sha256,
+            result?.PreviousSha256,
             query.Operation == FileOperation.Move ? Truncate(query.Destination) : null));
-        return outcome;
     }
 
     private FileOutcome Execute(string source, FileQuery query, CancellationToken cancellationToken)
     {
         try
         {
+            if (query.Operation == FileOperation.Batch)
+            {
+                return Batch(source, query);
+            }
+
             if (query.Operation.IsWrite())
             {
                 return Write(source, query);
@@ -131,6 +153,50 @@ internal sealed class FileService
         {
             return FileOutcome.Fail(ErrorCodes.InvalidRequest, ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Executes the operations of a batch in order. A failed operation does not stop the others.
+    /// </summary>
+    private FileOutcome Batch(string source, FileQuery query)
+    {
+        IReadOnlyList<FileQuery> operations = query.Operations ?? [];
+        if (operations.Count is 0 or > ProtocolConstants.MaxBatchOperations)
+        {
+            throw new ArgumentException($"A batch must contain 1 to {ProtocolConstants.MaxBatchOperations} operations.");
+        }
+
+        foreach (FileQuery operation in operations)
+        {
+            if (!operation.Operation.IsWrite() || operation.Operation == FileOperation.Batch || operation.Root != query.Root)
+            {
+                throw new ArgumentException("A batch contains only write operations other than batch, on the root of the batch.");
+            }
+        }
+
+        // The root is checked once for the whole batch, so that a batch without write access fails as one request.
+        _roots.Get(query.Root, source, RootAccess.Write);
+        var entries = new List<FileBatchEntry>(operations.Count);
+        foreach (FileQuery operation in operations)
+        {
+            FileOutcome outcome;
+            try
+            {
+                outcome = Write(source, operation);
+            }
+            catch (FileSystemException ex)
+            {
+                outcome = FileOutcome.Fail(CodeOf(ex.Code), ex.Message);
+            }
+            catch (ArgumentException ex)
+            {
+                outcome = FileOutcome.Fail(ErrorCodes.InvalidRequest, ex.Message);
+            }
+
+            entries.Add(new FileBatchEntry(outcome.Result, outcome.Error, outcome.Detail));
+        }
+
+        return new FileOutcome(new FileResult(Results: entries));
     }
 
     /// <summary>
@@ -177,7 +243,7 @@ internal sealed class FileService
             throw new ArgumentException("depth must be at least 1.");
         }
 
-        DirectoryListing listing = reader.List(path, depth, query.Details, cancellationToken);
+        DirectoryListing listing = reader.List(path, depth, query.Details, cancellationToken, query.Hashes);
         return new FileResult(Entries: listing.Entries.Select(ToInfo).ToList(), Truncated: listing.Truncated);
     }
 
@@ -245,7 +311,7 @@ internal sealed class FileService
         new(status.Path, ToKind(status.Kind), status.Size, status.ModifiedAt, status.Sha256);
 
     private static FileEntryInfo ToInfo(DirectoryEntry entry) =>
-        new(entry.Path, ToKind(entry.Kind), entry.Size, entry.ModifiedAt);
+        new(entry.Path, ToKind(entry.Kind), entry.Size, entry.ModifiedAt, entry.Sha256);
 
     private static FileEntryKind ToKind(FileKind kind) => kind switch
     {

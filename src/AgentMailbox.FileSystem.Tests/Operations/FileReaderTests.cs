@@ -360,4 +360,23 @@ public sealed class FileReaderTests : IDisposable
         Assert.Empty(result.Matches);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"Search took {watch.Elapsed}.");
     }
+
+    [Fact]
+    public void List_WithHashes_ReportsHashesWithinBudget()
+    {
+        _tree.Write("a.txt", "aaaa");
+        _tree.Write("d/b.txt", "bbbb");
+        _tree.Link("link", Path.Combine(_tree.OutsidePath, "secret.txt"));
+        FileReader reader = Reader();
+        DirectoryListing listing = reader.List(P("."), int.MaxValue, details: false, TestContext.Current.CancellationToken, hashes: true);
+        Assert.Equal(Sha("aaaa"), listing.Entries.Single(e => e.Path == "a.txt").Sha256);
+        Assert.Equal(Sha("bbbb"), listing.Entries.Single(e => e.Path == "d/b.txt").Sha256);
+        Assert.Null(listing.Entries.Single(e => e.Path == "d").Sha256);
+        Assert.Equal((FileKind.SymbolicLink, (string?)null), (listing.Entries.Single(e => e.Path == "link").Kind, listing.Entries.Single(e => e.Path == "link").Sha256));
+
+        DirectoryListing limited = Reader(new FileLimits(MaxSearchBytes: 6)).List(P("."), int.MaxValue, false, TestContext.Current.CancellationToken, hashes: true);
+        Assert.Equal(1, limited.Entries.Count(e => e.Sha256 is not null));
+        Assert.Null(Ls(reader, P("."), depth: 5, details: true).Entries.Single(e => e.Path == "a.txt").Sha256);
+    }
 }
+

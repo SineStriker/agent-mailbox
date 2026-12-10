@@ -113,6 +113,12 @@ public sealed class FileServiceTests : IDisposable
     }
 
     [Fact]
+    public void DefaultWriteLimit_EqualsProtocolLimit()
+    {
+        Assert.Equal(ProtocolConstants.MaxWriteBytes, FileLimits.Default.MaxWriteBytes);
+    }
+
+    [Fact]
     public void CodeOf_CoversEveryEnumValue()
     {
         Assert.Equal(15, Enum.GetValues<FileSystemErrorCode>().Length);

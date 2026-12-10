@@ -91,9 +91,12 @@ public sealed class FileReader
     /// <param name="depth">The number of levels, at least 1. A depth of 1 lists the direct entries only.</param>
     /// <param name="details">Whether to report the size and modification time of each entry, which requires opening it.</param>
     /// <param name="cancellationToken">The token that cancels the listing.</param>
+    /// <param name="hashes">Whether to report the SHA-256 of each regular file, which implies <paramref name="details"/>. Files larger than <see cref="FileLimits.MaxFileBytes"/>, and files beyond a total of <see cref="FileLimits.MaxSearchBytes"/> bytes, are reported without a hash.</param>
     /// <exception cref="FileSystemException">Thrown if the path is not a directory or cannot be opened.</exception>
-    public DirectoryListing List(RelativePath path, int depth = 1, bool details = false, CancellationToken cancellationToken = default)
+    public DirectoryListing List(RelativePath path, int depth = 1, bool details = false, CancellationToken cancellationToken = default, bool hashes = false)
     {
+        details |= hashes;
+        long budget = hashes ? _limits.MaxSearchBytes : 0;
         ArgumentOutOfRangeException.ThrowIfLessThan(depth, 1);
         var entries = new List<DirectoryEntry>();
         var pending = new Stack<(RelativePath Path, int Level)>();
@@ -143,7 +146,7 @@ public sealed class FileReader
                     }
 
                     RelativePath childPath = directory.Append(child.Name);
-                    entries.Add(details ? Describe(open, childPath, child.Kind) : new DirectoryEntry(childPath.ToString(), child.Kind, null, null));
+                    entries.Add(details ? Describe(open, childPath, child.Kind, ref budget) : new DirectoryEntry(childPath.ToString(), child.Kind, null, null));
                     if (child.Kind == FileKind.Directory && level < depth && child.Name != GitDirectory)
                     {
                         pending.Push((childPath, level + 1));
@@ -417,7 +420,7 @@ public sealed class FileReader
         return handle;
     }
 
-    private DirectoryEntry Describe(OpenDirectory parent, RelativePath path, FileKind kind)
+    private DirectoryEntry Describe(OpenDirectory parent, RelativePath path, FileKind kind, ref long budget)
     {
         if (kind is not (FileKind.File or FileKind.Directory))
         {
@@ -429,7 +432,14 @@ public sealed class FileReader
             using SafeFileHandle handle = _native.OpenEntry(parent, path.Name);
             FileKind actual = _native.KindOf(handle);
             long? size = actual == FileKind.File ? RandomAccess.GetLength(handle) : null;
-            return new DirectoryEntry(path.ToString(), actual, size, ModifiedAt(handle));
+            string? sha256 = null;
+            if (size is long length && length <= _limits.MaxFileBytes && length <= budget)
+            {
+                budget -= length;
+                sha256 = Hash(handle, length);
+            }
+
+            return new DirectoryEntry(path.ToString(), actual, size, ModifiedAt(handle), sha256);
         }
         catch (FileSystemException ex) when (ex.Code == FileSystemErrorCode.SymbolicLink)
         {
