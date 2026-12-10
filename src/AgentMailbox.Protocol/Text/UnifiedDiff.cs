@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace AgentMailbox.Cli.Diff;
+namespace AgentMailbox.Protocol.Text;
 
 /// <summary>
 /// Computes line differences with the algorithm of Myers and formats them as a unified diff.
@@ -18,7 +18,7 @@ namespace AgentMailbox.Cli.Diff;
 /// of the search to the square of <see cref="MaxDistance"/>.
 /// </para>
 /// </remarks>
-internal static class UnifiedDiff
+public static class UnifiedDiff
 {
     /// <summary>
     /// The largest edit distance that the search explores before it reports a replacement.

@@ -1,9 +1,9 @@
-using AgentMailbox.Cli.Diff;
+using AgentMailbox.Protocol.Text;
 
-namespace AgentMailbox.IntegrationTests;
+namespace AgentMailbox.Protocol.Tests.Text;
 
 /// <summary>
-/// Tests of the CLI diff. The expected outputs were produced by GNU diff 3 with <c>diff -u --label a --label b</c>.
+/// Tests of the unified diff. The expected outputs were produced by GNU diff 3 with <c>diff -u --label a --label b</c>.
 /// </summary>
 public sealed class UnifiedDiffTests
 {
