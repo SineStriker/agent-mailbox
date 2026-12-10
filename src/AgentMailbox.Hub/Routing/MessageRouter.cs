@@ -19,16 +19,18 @@ internal sealed class MessageRouter
     private readonly HubStore _store;
     private readonly PolicyEvaluator _policies;
     private readonly Dispatcher _dispatcher;
+    private readonly ReviewFrameHandler _review;
     private readonly ILogger<MessageRouter> _logger;
 
     /// <summary>
     /// Initializes a router.
     /// </summary>
-    public MessageRouter(HubStore store, PolicyEvaluator policies, Dispatcher dispatcher, ILogger<MessageRouter> logger)
+    public MessageRouter(HubStore store, PolicyEvaluator policies, Dispatcher dispatcher, ReviewFrameHandler review, ILogger<MessageRouter> logger)
     {
         _store = store;
         _policies = policies;
         _dispatcher = dispatcher;
+        _review = review;
         _logger = logger;
     }
 
@@ -73,6 +75,8 @@ internal sealed class MessageRouter
     {
         MessageSendFrame send => HandleSendAsync(session, send.Message, cancellationToken),
         MessageAckFrame ack => HandleAckAsync(session, ack, cancellationToken),
+        ReviewListFrame list => _review.HandleAsync(session, list, cancellationToken),
+        ReviewActionFrame action => _review.HandleAsync(session, action, cancellationToken),
         _ => session.Channel.SendAsync(
             new ErrorFrame(ErrorCodes.InvalidRequest, $"A daemon must not send {frame.GetType().Name}."),
             cancellationToken),

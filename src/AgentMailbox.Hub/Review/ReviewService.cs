@@ -38,14 +38,22 @@ internal sealed class ReviewService
     /// <summary>
     /// Returns the pending items of the machines that <paramref name="userName"/> owns, oldest first.
     /// </summary>
-    public IReadOnlyList<ReviewItem> ListPending(string userName) => _store.PendingReviewItems(userName);
+    /// <param name="userName">The authenticated user.</param>
+    /// <param name="machine">Restricts the result to the items of this machine, or <see langword="null"/> for all owned machines.</param>
+    public IReadOnlyList<ReviewItem> ListPending(string userName, string? machine = null) =>
+        _store.PendingReviewItems(userName).Where(item => machine is null || item.Machine == machine).ToList();
 
     /// <summary>
     /// Approves an item, optionally after editing the subject and the body.
     /// </summary>
-    public async Task<ReviewResult> ApproveAsync(string userName, string itemId, MessageEdit? edit, CancellationToken cancellationToken)
+    /// <param name="userName">The authenticated user.</param>
+    /// <param name="itemId">The identifier of the item.</param>
+    /// <param name="edit">The edit, or <see langword="null"/> to approve the content unchanged.</param>
+    /// <param name="cancellationToken">Cancels forwarding. The decision is stored before forwarding starts.</param>
+    /// <param name="machine">Restricts the action to the items of this machine, or <see langword="null"/> for all owned machines.</param>
+    public async Task<ReviewResult> ApproveAsync(string userName, string itemId, MessageEdit? edit, CancellationToken cancellationToken, string? machine = null)
     {
-        ReviewItem? item = _store.FindReviewItem(itemId, userName);
+        ReviewItem? item = Find(userName, itemId, machine);
         if (item is null)
         {
             return new ReviewResult(ReviewOutcome.NotFound);
@@ -84,14 +92,19 @@ internal sealed class ReviewService
     /// <summary>
     /// Rejects an item and sends the rejection notice to the sending agent.
     /// </summary>
-    public async Task<ReviewResult> RejectAsync(string userName, string itemId, string comment, CancellationToken cancellationToken)
+    /// <param name="userName">The authenticated user.</param>
+    /// <param name="itemId">The identifier of the item.</param>
+    /// <param name="comment">The rejection comment, possibly empty.</param>
+    /// <param name="cancellationToken">Cancels forwarding. The decision is stored before forwarding starts.</param>
+    /// <param name="machine">Restricts the action to the items of this machine, or <see langword="null"/> for all owned machines.</param>
+    public async Task<ReviewResult> RejectAsync(string userName, string itemId, string comment, CancellationToken cancellationToken, string? machine = null)
     {
         if (comment.Length > MaxCommentLength)
         {
             return new ReviewResult(ReviewOutcome.Invalid, $"The comment exceeds {MaxCommentLength} characters.");
         }
 
-        ReviewItem? item = _store.FindReviewItem(itemId, userName);
+        ReviewItem? item = Find(userName, itemId, machine);
         if (item is null)
         {
             return new ReviewResult(ReviewOutcome.NotFound);
@@ -109,5 +122,12 @@ internal sealed class ReviewService
         await _dispatcher.DispatchAsync(notice.Id, cancellationToken);
         await _dispatcher.FlushReceiptsAsync(item.Content.From.Machine, cancellationToken);
         return new ReviewResult(ReviewOutcome.Done);
+    }
+
+    private ReviewItem? Find(string userName, string itemId, string? machine)
+    {
+        // The machine of an item never changes, therefore checking it before the decision is sufficient.
+        ReviewItem? item = _store.FindReviewItem(itemId, userName);
+        return item is not null && (machine is null || item.Machine == machine) ? item : null;
     }
 }
