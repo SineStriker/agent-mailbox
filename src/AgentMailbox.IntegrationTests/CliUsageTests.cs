@@ -1,0 +1,148 @@
+using AgentMailbox.Cli.Commands;
+
+namespace AgentMailbox.IntegrationTests;
+
+/// <summary>
+/// Tests the command line parsing of <c>mailbox</c>: exit codes, option placement and values that resemble syntax.
+/// </summary>
+public sealed class CliUsageTests : IAsyncLifetime
+{
+    private readonly TestCluster _cluster = new();
+
+    public async ValueTask InitializeAsync()
+    {
+        await _cluster.StartHubAsync();
+        _cluster.RegisterMachine("ws1");
+        _cluster.RegisterMachine("gpu2");
+        _cluster.StartDaemon("ws1");
+        _cluster.StartDaemon("gpu2");
+    }
+
+    public ValueTask DisposeAsync() => _cluster.DisposeAsync();
+
+    /// <summary>
+    /// Runs <c>mailbox</c> with <paramref name="args"/> after the socket option of ws1, without an agent name.
+    /// </summary>
+    private async Task<CliResult> RunAsync(params string[] args)
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+        string socket = Path.Combine(_cluster.DirectoryOf("ws1"), "mailbox.sock");
+        int exitCode = await new MailboxCommands(output, error, TextReader.Null, new FakeTerminal(null))
+            .RunAsync(["--socket", socket, .. args], TestContext.Current.CancellationToken);
+        return new CliResult(exitCode, output.ToString(), error.ToString());
+    }
+
+    private static void AssertUsageError(CliResult result)
+    {
+        Assert.Equal(2, result.ExitCode);
+        Assert.StartsWith("mailbox: ", result.Error, StringComparison.Ordinal);
+        Assert.Contains("Run 'mailbox --help' for usage.", result.Error, StringComparison.Ordinal);
+    }
+
+    private async Task<string> ReadAsync(string machine, string agent, string id)
+    {
+        await TestCluster.WaitUntilAsync(
+            async () => (await _cluster.MailboxAsync(machine, agent, "inbox")).Output.Contains(id, StringComparison.Ordinal),
+            $"the message reaches {agent}@{machine}");
+        return (await _cluster.MailboxAsync(machine, agent, "read", id)).Output;
+    }
+
+    [Fact]
+    public async Task Help_PrintsCommandsAndSucceeds()
+    {
+        foreach (string[] args in new[] { new[] { "--help" }, ["-h"] })
+        {
+            CliResult result = await RunAsync(args);
+            Assert.Equal(0, result.ExitCode);
+            foreach (string command in new[] { "send", "inbox", "read", "reply", "sent", "status", "review", "fs" })
+            {
+                Assert.Contains(command, result.Output, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task NoCommand_ExitsWithUsageError() => Assert.Equal(2, (await RunAsync()).ExitCode);
+
+    [Theory]
+    [InlineData("frobnicate")]
+    [InlineData("--as", "claude", "inbox", "--bogus")]
+    [InlineData("--as", "claude", "send", "--subject", "s", "--to")]
+    [InlineData("--as", "claude", "send", "--subject", "s")]
+    [InlineData("--as", "claude", "send", "--to", "codex@gpu2", "--subject", "s", "--kind", "bogus")]
+    [InlineData("--as", "claude", "send", "--to", "codex@gpu2", "--subject", "s", "--body", "b", "--body-file", "f")]
+    [InlineData("--as", "claude", "read")]
+    [InlineData("--as", "claude", "read", "a", "b")]
+    [InlineData("--as", "claude", "sent", "--limit", "x")]
+    [InlineData("--as", "claude", "fs", "tree", ":repo", "--depth", "0")]
+    [InlineData("--as", "claude", "fs", "frobnicate", ":repo")]
+    [InlineData("--as", "claude", "fs", "grep", ":repo")]
+    [InlineData("--as", "claude", "fs", "sync", ":repo/a", "gpu2:repo/a", "--json")]
+    [InlineData("--as", "claude", "fs", "write", ":repo/a", "--from-file", "-", "--expect", "abc")]
+    [InlineData("review", "approve", "01J0000000000000000000000A", "01J0000000000000000000000B", "--subject", "s")]
+    [InlineData("review", "--json")]
+    public async Task InvalidUsage_ExitsWithUsageError(params string[] args) => AssertUsageError(await RunAsync(args));
+
+    [Fact]
+    public async Task MissingAgent_ExitsWithUsageError()
+    {
+        Assert.SkipWhen(Environment.GetEnvironmentVariable("MAILBOX_AGENT") is { Length: > 0 }, "MAILBOX_AGENT is set in the test environment.");
+        CliResult result = await RunAsync("inbox");
+        AssertUsageError(result);
+        Assert.Contains("MAILBOX_AGENT", result.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UnreachableDaemon_ExitsWithThree()
+    {
+        var error = new StringWriter();
+        int exitCode = await new MailboxCommands(TextWriter.Null, error, TextReader.Null)
+            .RunAsync(["status", "--socket", Path.Combine(_cluster.DirectoryOf("ws1"), "missing.sock")], TestContext.Current.CancellationToken);
+        Assert.Equal(3, exitCode);
+        Assert.Contains("cannot connect to the daemon", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("--as", "claude", "inbox")]
+    [InlineData("inbox", "--as", "claude")]
+    [InlineData("--json", "--as", "claude", "inbox")]
+    [InlineData("inbox", "--as", "claude", "--json")]
+    public async Task GlobalOptions_AreAcceptedBeforeAndAfterCommand(params string[] args)
+    {
+        CliResult result = await RunAsync(args);
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(args.Contains("--json"), result.Output.TrimStart().StartsWith('{'));
+    }
+
+    [Fact]
+    public async Task To_AcceptsRepeatedAndCommaSeparatedRecipients()
+    {
+        CliResult sent = await RunAsync("--as", "claude", "send", "--to", "codex@gpu2,dsh@gpu2", "--to", "gemini@gpu2", "--subject", "s");
+        Assert.Equal(0, sent.ExitCode);
+        string message = await ReadAsync("gpu2", "gemini", sent.FirstLine);
+        Assert.Contains("To:       codex@gpu2, dsh@gpu2, gemini@gpu2", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Values_ThatResembleSyntax_ArePassedLiterally()
+    {
+        // A leading @ would name a response file, and a leading [ a directive, in common command line parsers.
+        CliResult sent = await RunAsync("--as", "claude", "send", "--to", "codex@gpu2", "--subject", "@codex [WIP] -1 point", "--body", "@notes.txt");
+        Assert.Equal(0, sent.ExitCode);
+        string message = await ReadAsync("gpu2", "codex", sent.FirstLine);
+        Assert.Contains("Subject:  @codex [WIP] -1 point", message, StringComparison.Ordinal);
+        Assert.EndsWith("\n@notes.txt", message.TrimEnd(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task BodyFile_ReadsStandardInput()
+    {
+        var output = new StringWriter();
+        string socket = Path.Combine(_cluster.DirectoryOf("ws1"), "mailbox.sock");
+        int exitCode = await new MailboxCommands(output, TextWriter.Null, new StringReader("from stdin"))
+            .RunAsync(["send", "--to", "codex@gpu2", "--subject", "s", "--body-file", "-", "--as", "claude", "--socket", socket], TestContext.Current.CancellationToken);
+        Assert.Equal(0, exitCode);
+        Assert.EndsWith("\nfrom stdin", (await ReadAsync("gpu2", "codex", output.ToString().Trim())).TrimEnd(), StringComparison.Ordinal);
+    }
+}
