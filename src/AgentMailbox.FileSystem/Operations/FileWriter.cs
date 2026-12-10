@@ -230,6 +230,134 @@ public sealed class FileWriter
         }
     }
 
+    /// <summary>
+    /// Checks <see cref="Write"/> without changing any file, and returns the current and the new content.
+    /// </summary>
+    /// <exception cref="FileSystemException">Thrown as by <see cref="Write"/>.</exception>
+    public WritePlan PlanWrite(RelativePath path, byte[] content, string? expectedSha256)
+    {
+        CheckTarget(path);
+        if (content.Length > _limits.MaxWriteBytes)
+        {
+            throw TooLarge(content.Length);
+        }
+
+        lock (_root.WriteLock)
+        {
+            using OpenDirectory parent = _root.OpenDirectory(_native, path.Parent);
+            Current? current = Inspect(parent, path);
+            CheckExpectation(path, current, expectedSha256);
+            return new WritePlan(current?.Content, current?.Sha256, content);
+        }
+    }
+
+    /// <summary>
+    /// Checks <see cref="Patch"/> without changing any file, and returns the current and the patched content.
+    /// </summary>
+    /// <exception cref="FileSystemException">Thrown as by <see cref="Patch"/>.</exception>
+    public WritePlan PlanPatch(RelativePath path, string patch, string? expectedSha256)
+    {
+        CheckTarget(path);
+        int patchBytes = Encoding.UTF8.GetByteCount(patch);
+        if (patchBytes > _limits.MaxWriteBytes)
+        {
+            throw TooLarge(patchBytes);
+        }
+
+        lock (_root.WriteLock)
+        {
+            using OpenDirectory parent = _root.OpenDirectory(_native, path.Parent);
+            Current current = Inspect(parent, path)
+                ?? throw new FileSystemException(FileSystemErrorCode.NotFound, $"'{path}' does not exist.");
+            if (expectedSha256 is not null && !SameHash(current.Sha256, expectedSha256))
+            {
+                throw Conflict(path);
+            }
+
+            string text;
+            try
+            {
+                text = StrictUtf8.GetString(current.Content);
+            }
+            catch (DecoderFallbackException)
+            {
+                throw new FileSystemException(FileSystemErrorCode.PatchFailed, $"'{path}' is not valid UTF-8 text.");
+            }
+
+            return new WritePlan(current.Content, current.Sha256, StrictUtf8.GetBytes(UnifiedPatch.Apply(text, patch)));
+        }
+    }
+
+    /// <summary>
+    /// Checks <see cref="CreateDirectory"/> against the deny list without changing any file.
+    /// </summary>
+    /// <exception cref="FileSystemException">Thrown with <see cref="FileSystemErrorCode.Denied"/> if a created path is denied.</exception>
+    public void PlanCreateDirectory(RelativePath path)
+    {
+        if (path.IsRoot)
+        {
+            throw new FileSystemException(FileSystemErrorCode.AlreadyExists, "The root already exists.");
+        }
+
+        for (RelativePath prefix = path; !prefix.IsRoot; prefix = prefix.Parent)
+        {
+            _root.DenyList.Check(prefix);
+        }
+    }
+
+    /// <summary>
+    /// Checks <see cref="Move"/> without changing any file, and returns the content of the source file.
+    /// </summary>
+    /// <exception cref="FileSystemException">Thrown as by <see cref="Move"/>.</exception>
+    public WritePlan PlanMove(RelativePath from, RelativePath to)
+    {
+        CheckTarget(from);
+        CheckTarget(to);
+        lock (_root.WriteLock)
+        {
+            using OpenDirectory fromParent = _root.OpenDirectory(_native, from.Parent);
+            using OpenDirectory toParent = _root.OpenDirectory(_native, to.Parent);
+            Current current = Inspect(fromParent, from)
+                ?? throw new FileSystemException(FileSystemErrorCode.NotFound, $"'{from}' does not exist.");
+            try
+            {
+                _native.OpenEntry(toParent, to.Name).Dispose();
+            }
+            catch (FileSystemException ex) when (ex.Code == FileSystemErrorCode.NotFound)
+            {
+                return new WritePlan(current.Content, current.Sha256, current.Content);
+            }
+
+            throw new FileSystemException(FileSystemErrorCode.AlreadyExists, $"'{to}' already exists.");
+        }
+    }
+
+    /// <summary>
+    /// Checks <see cref="Delete"/> without changing any file, and returns the content of the file.
+    /// </summary>
+    /// <exception cref="FileSystemException">Thrown as by <see cref="Delete"/>.</exception>
+    public WritePlan PlanDelete(RelativePath path, string? expectedSha256)
+    {
+        CheckTarget(path);
+        if (!_root.AllowRemove)
+        {
+            throw new FileSystemException(FileSystemErrorCode.Denied, $"The root '{_root.Name}' does not allow deleting files.");
+        }
+
+        lock (_root.WriteLock)
+        {
+            using OpenDirectory parent = _root.OpenDirectory(_native, path.Parent);
+            Current current = Inspect(parent, path)
+                ?? throw new FileSystemException(FileSystemErrorCode.NotFound, $"'{path}' does not exist.");
+            if (expectedSha256 is not null && !SameHash(current.Sha256, expectedSha256))
+            {
+                throw Conflict(path);
+            }
+
+            return new WritePlan(current.Content, current.Sha256, null);
+        }
+    }
+
     private void CheckTarget(RelativePath path)
     {
         if (path.IsRoot)
@@ -276,7 +404,7 @@ public sealed class FileWriter
         }
     }
 
-    private WriteResult Replace(OpenDirectory parent, RelativePath path, byte[] content, Current? current, string? expectedSha256)
+    private static void CheckExpectation(RelativePath path, Current? current, string? expectedSha256)
     {
         if (expectedSha256 is null)
         {
@@ -293,6 +421,11 @@ public sealed class FileWriter
         {
             throw Conflict(path);
         }
+    }
+
+    private WriteResult Replace(OpenDirectory parent, RelativePath path, byte[] content, Current? current, string? expectedSha256)
+    {
+        CheckExpectation(path, current, expectedSha256);
 
         string temporary = TemporaryPrefix + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)) + TemporarySuffix;
         SafeFileHandle created = _native.CreateExclusive(parent, temporary);
