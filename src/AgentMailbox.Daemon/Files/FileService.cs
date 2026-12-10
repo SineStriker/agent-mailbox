@@ -94,7 +94,9 @@ internal sealed class FileService
             OperationName(query.Operation),
             Truncate(query.Path),
             outcome.Error ?? "ok",
-            outcome.Result?.Sha256 ?? outcome.Result?.Status?.Sha256));
+            outcome.Result?.Sha256 ?? outcome.Result?.Status?.Sha256,
+            outcome.Result?.PreviousSha256,
+            query.Operation == FileOperation.Move ? Truncate(query.Destination) : null));
         return outcome;
     }
 
@@ -102,6 +104,11 @@ internal sealed class FileService
     {
         try
         {
+            if (query.Operation.IsWrite())
+            {
+                return Write(source, query);
+            }
+
             FileRoot root = _roots.Get(query.Root, source, RootAccess.Read);
             RelativePath path = RelativePath.Parse(query.Path);
             var reader = new FileReader(root, _limits);
@@ -124,6 +131,42 @@ internal sealed class FileService
         {
             return FileOutcome.Fail(ErrorCodes.InvalidRequest, ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Executes a write operation, which requires write access on the root, see <c>docs/FileTool.md</c> section 11.
+    /// </summary>
+    private FileOutcome Write(string source, FileQuery query)
+    {
+        FileRoot root = _roots.Get(query.Root, source, RootAccess.Write);
+        RelativePath path = RelativePath.Parse(query.Path);
+        var writer = new FileWriter(root, _limits);
+        WriteResult? result;
+        switch (query.Operation)
+        {
+            case FileOperation.Write:
+                result = writer.Write(path, query.Content ?? throw new ArgumentException("content is required."), query.ExpectedSha256);
+                break;
+            case FileOperation.Patch:
+                result = writer.Patch(path, query.Patch ?? throw new ArgumentException("patch is required."), query.ExpectedSha256);
+                break;
+            case FileOperation.CreateDirectory:
+                writer.CreateDirectory(path, query.Parents);
+                result = null;
+                break;
+            case FileOperation.Move:
+                result = writer.Move(path, RelativePath.Parse(query.Destination ?? throw new ArgumentException("destination is required.")));
+                break;
+            case FileOperation.Delete:
+                result = writer.Delete(path, query.ExpectedSha256);
+                break;
+            default:
+                throw new ArgumentException($"Unsupported operation {query.Operation}.");
+        }
+
+        return new FileOutcome(result is null
+            ? new FileResult(Status: new FileEntryInfo(path.ToString(), FileEntryKind.Directory))
+            : new FileResult(Status: new FileEntryInfo(result.Path, FileEntryKind.File), Sha256: result.Sha256After, PreviousSha256: result.Sha256Before));
     }
 
     private static FileResult List(FileReader reader, RelativePath path, FileQuery query, CancellationToken cancellationToken)

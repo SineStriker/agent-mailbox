@@ -112,6 +112,12 @@ internal sealed partial class HubStore : IDisposable
             );
             """);
 
+        // Databases of milestone M3 lack the columns of write operations.
+        if (!Column("file_audit", "previous_sha256"))
+        {
+            Execute("ALTER TABLE file_audit ADD COLUMN previous_sha256 TEXT; ALTER TABLE file_audit ADD COLUMN destination TEXT;");
+        }
+
         // Databases of milestone M1 keep undelivered recipients in the state submitted without a copy.
         // They passed no review, therefore they are routed with the submitted content.
         Execute("""
@@ -400,6 +406,12 @@ internal sealed partial class HubStore : IDisposable
         }
 
         return values;
+    }
+
+    private bool Column(string table, string column)
+    {
+        using SqliteCommand command = Command("SELECT COUNT(*) FROM pragma_table_info($table) WHERE name = $column", ("$table", table), ("$column", column));
+        return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) > 0;
     }
 
     private void Execute(string sql)

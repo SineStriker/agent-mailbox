@@ -57,6 +57,19 @@ internal sealed class PolicyEvaluator
         return machines;
     }
 
+    /// <summary>
+    /// Returns which review stages a file write request of <paramref name="agent"/> on <paramref name="source"/> to <paramref name="target"/> requires.
+    /// </summary>
+    /// <remarks>
+    /// A write request has no recipient agent and no message kind, therefore a rule that matches
+    /// <c>to_agent</c> or <c>kind</c> never matches it.
+    /// </remarks>
+    public (bool Outbound, bool Inbound) FileWriteReview(string source, string agent, string target)
+    {
+        var request = new PolicyRequest(source, agent, new HashSet<string>(StringComparer.Ordinal), "", PolicyRequest.FileWriteOp);
+        return (Load(source).Outbound.Evaluate(request) == ReviewMode.Review, Load(target).Inbound.Evaluate(request) == ReviewMode.Review);
+    }
+
     private ReviewPolicy Load(string machineId)
     {
         string? json = _store.GetPolicy(machineId);

@@ -17,7 +17,44 @@ public sealed class FileSerializationTests
 
         string json = JsonSerializer.Serialize(frame, ProtocolJsonContext.Default.Frame);
 
-        Assert.Equal("""{"type":"fs.request","request_id":"r1","agent":"claude","target":"gpu2","query":{"root":"repo","path":"src/a.py","operation":"read_lines","details":false,"first_line":1,"last_line":80,"literal":false,"ignore_case":false}}""", json);
+        Assert.Equal("""{"type":"fs.request","request_id":"r1","agent":"claude","target":"gpu2","query":{"root":"repo","path":"src/a.py","operation":"read_lines","details":false,"first_line":1,"last_line":80,"literal":false,"ignore_case":false,"parents":false}}""", json);
+    }
+
+    [Theory]
+    [InlineData(FileOperation.Write, "write")]
+    [InlineData(FileOperation.Patch, "patch")]
+    [InlineData(FileOperation.CreateDirectory, "mkdir")]
+    [InlineData(FileOperation.Move, "move")]
+    [InlineData(FileOperation.Delete, "delete")]
+    public void WriteOperation_UsesWireNameAndIsWrite(FileOperation operation, string name)
+    {
+        Assert.Equal($"\"{name}\"", JsonSerializer.Serialize(operation, ProtocolJsonContext.Default.FileOperation));
+        Assert.True(operation.IsWrite());
+    }
+
+    [Fact]
+    public void ReadOperations_AreNotWrites()
+    {
+        Assert.All([FileOperation.Stat, FileOperation.List, FileOperation.Read, FileOperation.ReadLines, FileOperation.Search],
+            operation => Assert.False(operation.IsWrite()));
+    }
+
+    [Fact]
+    public void WriteQuery_RoundTrip_PreservesContentAndHashes()
+    {
+        Frame frame = new FileRequestFrame("r1", "claude", "gpu2",
+            new FileQuery("repo", "a.txt", FileOperation.Write, Content: [104, 105], ExpectedSha256: "abc", Destination: "b.txt", Patch: "@@"));
+
+        string json = JsonSerializer.Serialize(frame, ProtocolJsonContext.Default.Frame);
+        FileRequestFrame back = Assert.IsType<FileRequestFrame>(JsonSerializer.Deserialize(json, ProtocolJsonContext.Default.Frame));
+
+        Assert.Contains("\"content\":\"aGk=\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"expected_sha256\":\"abc\"", json, StringComparison.Ordinal);
+        Assert.Equal([104, 105], back.Query.Content);
+        Assert.Equal(("abc", "b.txt", "@@"), (back.Query.ExpectedSha256, back.Query.Destination, back.Query.Patch));
+
+        string result = JsonSerializer.Serialize(new FileResult(Sha256: "new", PreviousSha256: "old"), ProtocolJsonContext.Default.FileResult);
+        Assert.Contains("\"previous_sha256\":\"old\"", result, StringComparison.Ordinal);
     }
 
     [Fact]

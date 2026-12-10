@@ -50,6 +50,7 @@ public sealed class DaemonConfigTests : IDisposable
             path = "/home/u/projects/foo"
             read = ["*"]
             write = ["ws1"]
+            allow_rm = true
 
             [limits]
             max_file_bytes = 20_000_000
@@ -63,6 +64,7 @@ public sealed class DaemonConfigTests : IDisposable
         Assert.Equal(("repo", "/home/u/projects/foo"), (root.Name, root.Path));
         Assert.Equal(["*"], root.Read);
         Assert.Equal(["ws1"], root.Write);
+        Assert.True(root.AllowRemove);
     }
 
     [Fact]
@@ -86,6 +88,7 @@ public sealed class DaemonConfigTests : IDisposable
         RootOptions root = Assert.Single(config.RootOptions);
         Assert.Empty(root.Read);
         Assert.Empty(root.Write);
+        Assert.False(root.AllowRemove);
         Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "projects", "foo"), root.Path);
         Assert.Equal(30, config.MaxRequestsPerMinute);
     }

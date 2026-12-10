@@ -8,7 +8,7 @@ public static class ProtocolConstants
     /// <summary>
     /// The version of the hub and daemon protocol. The hub rejects daemons with a different version.
     /// </summary>
-    public const int ProtocolVersion = 3;
+    public const int ProtocolVersion = 4;
 
     /// <summary>
     /// The reserved machine identifier of the hub. No machine can register with this identifier.

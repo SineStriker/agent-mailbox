@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text.Json;
 
+using AgentMailbox.Hub.Review;
 using AgentMailbox.Hub.Storage;
 using AgentMailbox.Protocol;
 using AgentMailbox.Protocol.Addressing;
@@ -31,14 +32,16 @@ internal sealed class FileRouter
     private readonly HubStore _store;
     private readonly TimeProvider _time;
     private readonly TimeSpan _timeout;
+    private readonly PolicyEvaluator _policies;
     private readonly ILogger<FileRouter> _logger;
     private readonly ConcurrentDictionary<string, PendingRequest> _pending = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes a router.
     /// </summary>
-    public FileRouter(ConnectionRegistry registry, HubStore store, TimeProvider time, HubOptions options, ILogger<FileRouter> logger)
+    public FileRouter(ConnectionRegistry registry, HubStore store, TimeProvider time, HubOptions options, PolicyEvaluator policies, ILogger<FileRouter> logger)
     {
+        _policies = policies;
         _registry = registry;
         _store = store;
         _time = time;
@@ -62,6 +65,11 @@ internal sealed class FileRouter
         else if (_store.FindUnknownMachines([frame.Target]).Count > 0)
         {
             (error, detail) = (ErrorCodes.UnknownMachine, $"Machine {frame.Target} is not registered.");
+        }
+        else if (frame.Query.Operation.IsWrite() && ReviewStages(session.MachineId, frame) is string stages)
+        {
+            // Holding write requests for review is not implemented. Rejecting them keeps the review that the owners configured.
+            (error, detail) = (ErrorCodes.ReviewRequired, $"The {stages} policy requires a review of this write, and reviewed writes are not supported yet.");
         }
         else if (_registry.Find(frame.Target) is not { } target)
         {
@@ -143,7 +151,9 @@ internal sealed class FileRouter
             JsonSerializer.Serialize(request.Query.Operation, ProtocolJsonContext.Default.FileOperation).Trim('"'),
             Truncate(request.Query.Path),
             response.Error ?? "ok",
-            result?.Sha256 ?? result?.Status?.Sha256));
+            result?.Sha256 ?? result?.Status?.Sha256,
+            result?.PreviousSha256,
+            request.Query.Operation == FileOperation.Move ? Truncate(request.Query.Destination) : null));
 
         try
         {
@@ -158,6 +168,18 @@ internal sealed class FileRouter
     /// <summary>
     /// Bounds a value taken from a request before it is stored.
     /// </summary>
+    private string? ReviewStages(string source, FileRequestFrame frame)
+    {
+        (bool outbound, bool inbound) = _policies.FileWriteReview(source, frame.Agent, frame.Target);
+        return (outbound, inbound) switch
+        {
+            (true, true) => "outbound and inbound",
+            (true, false) => "outbound",
+            (false, true) => "inbound",
+            _ => null,
+        };
+    }
+
     private static string Truncate(string? value) => value is null ? "" : value.Length > 4_096 ? value[..4_096] : value;
 
     /// <summary>

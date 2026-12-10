@@ -151,7 +151,10 @@ internal sealed record DaemonConfig(
                 ResolvePath(path, baseDir),
                 Machines(root.Read, name, "read"),
                 Machines(root.Write, name, "write"),
-                root.DenyExtra ?? []));
+                root.DenyExtra ?? [])
+            {
+                AllowRemove = root.AllowRemove ?? false,
+            });
         }
 
         return result;

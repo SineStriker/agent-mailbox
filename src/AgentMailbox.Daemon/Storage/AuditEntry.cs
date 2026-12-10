@@ -10,7 +10,9 @@ namespace AgentMailbox.Daemon.Storage;
 /// <param name="Operation">The operation.</param>
 /// <param name="Path">The path relative to the root, as requested.</param>
 /// <param name="Result"><c>ok</c>, or the error code.</param>
-/// <param name="Sha256">The SHA-256 of the file read, if any.</param>
+/// <param name="Sha256">The SHA-256 of the file read, or of the file after a write operation, if any.</param>
+/// <param name="PreviousSha256">The SHA-256 of the file before a write operation, if any.</param>
+/// <param name="Destination">The destination path of a move, as requested.</param>
 internal sealed record AuditEntry(
     DateTimeOffset At,
     string Source,
@@ -19,4 +21,6 @@ internal sealed record AuditEntry(
     string Operation,
     string Path,
     string Result,
-    string? Sha256 = null);
+    string? Sha256 = null,
+    string? PreviousSha256 = null,
+    string? Destination = null);

@@ -36,4 +36,10 @@ internal sealed class RootConfigFile
     /// </summary>
     [TomlPropertyName("deny_extra")]
     public List<string>? DenyExtra { get; set; }
+
+    /// <summary>
+    /// Whether machines with write access may delete regular files. Default: <see langword="false"/>.
+    /// </summary>
+    [TomlPropertyName("allow_rm")]
+    public bool? AllowRemove { get; set; }
 }

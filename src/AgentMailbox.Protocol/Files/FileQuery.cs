@@ -19,6 +19,11 @@ namespace AgentMailbox.Protocol.Files;
 /// <param name="Literal">For <see cref="FileOperation.Search"/>: whether <paramref name="Pattern"/> is literal.</param>
 /// <param name="IgnoreCase">For <see cref="FileOperation.Search"/>: whether letters match regardless of case.</param>
 /// <param name="Include">For <see cref="FileOperation.Search"/>: the glob that file paths must match.</param>
+/// <param name="Content">For <see cref="FileOperation.Write"/>: the new content, encoded as Base64 in JSON.</param>
+/// <param name="Patch">For <see cref="FileOperation.Patch"/>: the unified diff of the file.</param>
+/// <param name="ExpectedSha256">For <see cref="FileOperation.Write"/>: the SHA-256 that the current content must have, or <see langword="null"/> if the file must not exist. For <see cref="FileOperation.Patch"/> and <see cref="FileOperation.Delete"/>: the SHA-256 to check, or <see langword="null"/> to skip the check.</param>
+/// <param name="Destination">For <see cref="FileOperation.Move"/>: the new path in the same root.</param>
+/// <param name="Parents">For <see cref="FileOperation.CreateDirectory"/>: whether missing parents are created and an existing directory is accepted.</param>
 public sealed record FileQuery(
     string Root,
     string Path,
@@ -32,4 +37,9 @@ public sealed record FileQuery(
     string? Pattern = null,
     bool Literal = false,
     bool IgnoreCase = false,
-    string? Include = null);
+    string? Include = null,
+    byte[]? Content = null,
+    string? Patch = null,
+    string? ExpectedSha256 = null,
+    string? Destination = null,
+    bool Parents = false);
