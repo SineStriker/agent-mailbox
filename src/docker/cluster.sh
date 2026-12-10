@@ -2,7 +2,8 @@
 # Runs the multi-machine test environment in Docker, see docs/MultiMachineTest.md.
 #
 #   cluster.sh up      publish the programs, build the image and start hub, ws1, gpu2 and lab3
-#   cluster.sh test    run the scenarios against running containers
+#   cluster.sh test [scenario...]
+#                      run all or the named scenarios against running containers
 #   cluster.sh down    remove the containers and the network of this environment
 #   cluster.sh all     up, test and down; the environment is kept if a scenario fails
 set -euo pipefail
@@ -52,9 +53,10 @@ check() {
     return 1
 }
 
-connected() { mbx "$1" probe status | grep -q 'connected: yes'; }
-disconnected() { mbx "$1" probe status | grep -q 'connected: no'; }
-inbox_has() { mbx "$1" "$2" inbox | grep -q "$3"; }
+# Filters in pipelines read all input: grep -q and head exit early, and the writer then fails with SIGPIPE under pipefail.
+connected() { mbx "$1" probe status | grep 'connected: yes' >/dev/null; }
+disconnected() { mbx "$1" probe status | grep 'connected: no' >/dev/null; }
+inbox_has() { mbx "$1" "$2" inbox | grep -- "$3" >/dev/null; }
 contains() { grep -q -- "$2" <<<"$1"; }
 lacks() { ! grep -q -- "$2" <<<"$1"; }
 
@@ -86,7 +88,7 @@ review() {
 }
 
 # Prints the identifier of the only pending review item of machine $1. A daemon handles only the items of its own machine.
-review_item() { review "$1" "$PASSWORD" review list | grep -oE '\b[0-9A-HJKMNP-TV-Z]{26}\b' | head -n 1; }
+review_item() { review "$1" "$PASSWORD" review list | grep -oE '\b[0-9A-HJKMNP-TV-Z]{26}\b' | sed -n 1p; }
 
 approve() { review "$1" "$PASSWORD" review approve "$2"; }
 
@@ -170,19 +172,19 @@ EOF
 
 scenario_messages() {
     local id reply third
-    id=$(mbx ws1 claude send --to codex@gpu2 --subject "from ws1" --body "over wss and ssh" | head -n 1)
+    id=$(mbx ws1 claude send --to codex@gpu2 --subject "from ws1" --body "over wss and ssh" | sed -n 1p)
     wait_until "gpu2 receives the message of ws1" 30 inbox_has gpu2 codex "$id" || return 1
     check "the body arrives unchanged" contains "$(mbx gpu2 codex read "$id")" "over wss and ssh" || return 1
-    reply=$(mbx gpu2 codex reply "$id" --body "reply over ssh" | head -n 1)
+    reply=$(mbx gpu2 codex reply "$id" --body "reply over ssh" | sed -n 1p)
     wait_until "ws1 receives the reply" 30 inbox_has ws1 claude "$reply" || return 1
-    third=$(mbx lab3 dsh send --to codex@gpu2 --subject "ssh to ssh" --body x | head -n 1)
+    third=$(mbx lab3 dsh send --to codex@gpu2 --subject "ssh to ssh" --body x | sed -n 1p)
     wait_until "gpu2 receives the message of lab3" 30 inbox_has gpu2 codex "$third"
 }
 
 scenario_network_outage() {
     local id
     docker network disconnect "$NETWORK" amb-gpu2
-    id=$(mbx ws1 claude send --to codex@gpu2 --subject "during outage" --body queued | head -n 1)
+    id=$(mbx ws1 claude send --to codex@gpu2 --subject "during outage" --body queued | sed -n 1p)
     sleep 5
     if inbox_has gpu2 codex "$id"; then
         log "    failed: the message arrived while gpu2 was disconnected"
@@ -229,7 +231,7 @@ scenario_write_approved_while_offline() {
     # The relay ends with the ssh process of the daemon, and the hub then unregisters gpu2.
     sleep 3
     out=$(approve ws1 "$item" 2>&1 || true)
-    log "    approval while gpu2 is offline: $(head -n 1 <<<"$out")"
+    log "    approval while gpu2 is offline: $(grep -v "$PASSWORD" <<<"$out" | tr -d '\r' | grep . | tail -n 1)"
     check "gpu2 has not written the file while offline" bash -c "! docker exec amb-gpu2 test -e /home/dev/work/late.txt" || return 1
     start_daemon gpu2
     wait_until "gpu2 reconnects" 60 connected gpu2 || return 1
@@ -297,13 +299,15 @@ scenario_hub_restart() {
     for m in "${NODES[@]}"; do
         wait_until "$m reconnects" 90 connected "$m" || return 1
     done
-    id=$(mbx ws1 claude send --to dsh@lab3 --subject "after restart" --body x | head -n 1)
+    id=$(mbx ws1 claude send --to dsh@lab3 --subject "after restart" --body x | sed -n 1p)
     wait_until "lab3 receives a message after the restart" 30 inbox_has lab3 dsh "$id"
 }
 
+readonly SCENARIOS=(messages remote_read reviewed_write write_approved_while_offline ssh_key_restrictions plaintext_rejected network_outage hub_restart)
+
 run_tests() {
     local failed=0 s
-    for s in messages remote_read reviewed_write write_approved_while_offline ssh_key_restrictions plaintext_rejected network_outage hub_restart; do
+    for s in "${@:-${SCENARIOS[@]}}"; do
         log "Scenario $s"
         if "scenario_$s"; then
             log "    passed"
@@ -322,7 +326,7 @@ down() {
         # shellcheck disable=SC2086
         docker rm -f $ids >/dev/null
     fi
-    if docker network ls -q --filter "name=^$NETWORK\$" --filter "label=$LABEL=1" | grep -q .; then
+    if docker network ls -q --filter "name=^$NETWORK\$" --filter "label=$LABEL=1" | grep . >/dev/null; then
         docker network rm "$NETWORK" >/dev/null
     fi
     log "Environment removed"
@@ -330,7 +334,10 @@ down() {
 
 case ${1:-} in
 up) up ;;
-test) run_tests ;;
+test)
+    shift
+    run_tests "$@"
+    ;;
 down) down ;;
 all)
     up
@@ -338,7 +345,7 @@ all)
     down
     ;;
 *)
-    sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
     ;;
 esac
