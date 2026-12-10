@@ -9,6 +9,9 @@
 | M3a | `AgentMailbox.FileSystem` 类库：路径校验、root 解析、逐级打开、glob，以及只读操作 `stat`、`ls`、`tree`、`cat`、`grep` |
 | M3b | `fs.*` 帧，daemon 的 root 配置与请求执行，hub 的路由、`target_offline` 与审计日志，见第 8 节与第 9 节 |
 | M3c | CLI 命令 `mailbox fs`，包括在 CLI 侧比较两次读取结果的 `diff`，见第 10 节 |
+| M4a | 文件系统类库的写入操作与禁止列表，见第 11 节 |
+| M4b | 写入帧、daemon 执行、hub 的两道审核与结果通知，见第 12 节 |
+| M4c | CLI 命令 `write`、`patch`、`mkdir`、`mv`、`rm` 与 `sync`，见第 13 节 |
 
 ## 2. 路径
 
@@ -121,6 +124,10 @@ hub 不保存文件内容，只保存审计记录。
 | `not_a_file`、`not_a_directory` | 路径类型与操作不符 |
 | `too_large` | 文件超过 `max_file_bytes`，或结果的 JSON 超过帧大小上限 |
 | `access_denied` | 目标机器的操作系统拒绝访问 |
+| `already_exists` | 写入操作要求路径不存在，但路径已存在（M4） |
+| `conflict` | 文件当前内容的 SHA-256 与 `expected_sha256` 不符（M4） |
+| `denied` | 路径匹配禁止列表，或该 root 未启用该操作（M4） |
+| `patch_failed` | 补丁格式错误，或无法逐行一致地应用（M4） |
 | `rate_limited` | 请求方机器超过 `max_req_per_min` |
 | `unsupported` | 目标机器的平台不支持文件操作 |
 | `io_error` | 其他输入输出错误 |
@@ -160,4 +167,92 @@ hub 不保存文件内容，只保存审计记录。
 - `--json` 打印 daemon 的原始应答，不适用于整文件的 `cat` 与 `diff`，二者由多次请求组成。
 - 退出码与其他命令相同：0 成功，1 请求被拒绝，2 用法错误，3 无法连接 daemon。`grep` 无匹配与 `diff` 有差异时退出码均为 0。
 - CLI 自身不打开任何被访问的文件，本机文件同样经 daemon 读取，因此本机与远程路径的权限和审计一致。
+
+## 11. 写入操作
+
+### 11.1 操作
+
+| 操作 | 行为 |
+|---|---|
+| `write` | 写入整个文件。请求携带 `expected_sha256`，目标文件当前的哈希与之不符时返回 `conflict`。该值为 null 表示文件必须不存在。内容不超过 2 MiB。父目录必须已存在 |
+| `patch` | 在目标机器上应用 unified diff。上下文必须逐行一致，不做模糊匹配，无法完整应用时返回 `patch_failed`，文件不变。可选携带 `expected_sha256` |
+| `mkdir` | 创建一级目录，父目录必须已存在。可选 `parents` 逐级创建 |
+| `mv` | 在同一 root 内重命名**普通文件**，目标路径必须不存在。目录的重命名不在 M4 范围内，原因是移动目录会使其中所有文件的路径同时改变，禁止列表需要检查整棵子树 |
+| `rm` | 删除普通文件，不递归，不删除目录。root 配置 `allow_rm = true` 时才可用，默认关闭 |
+
+所有写入操作需要 root 的 `write` 授权。写权限不包含读权限，但 `patch` 需要读取目标文件，因此由目标 daemon 在内部读取，不向请求方返回内容。
+
+### 11.2 原子写入
+
+1. 逐级打开父目录，不跟随符号链接，与读取相同。
+2. 打开目标文件（不跟随链接）并校验 `expected_sha256`。目标必须是普通文件或不存在，是符号链接时返回 `symbolic_link`。
+3. 在父目录中以 `O_CREAT | O_EXCL | O_NOFOLLOW` 创建临时文件 `.mailbox-<16 位十六进制随机数>.tmp`，写入内容，设置权限，`fsync` 后关闭。Windows 使用 `CREATE_NEW` 与 `FILE_FLAG_OPEN_REPARSE_POINT`。
+4. 以 `renameat` 将临时文件替换为目标文件，然后对父目录执行 `fsync`。`expected_sha256` 为 null 时，Linux 使用 `renameat2(RENAME_NOREPLACE)`，macOS 使用 `renameatx_np(RENAME_EXCL)`，Windows 使用不带 `MOVEFILE_REPLACE_EXISTING` 的 `MoveFileExW`，因此「文件必须不存在」的检查没有竞态。Linux 上不支持 `RENAME_NOREPLACE` 的文件系统返回 `EINVAL`，此时改用 `linkat` 建立硬链接再删除临时文件名，`linkat` 同样在目标存在时原子地失败。
+5. 第 3 步之后任一步失败时删除临时文件。
+
+- 同一 daemon 对同一 root 的写入操作逐个执行。检查与重命名之间的窗口因此只对本机其他进程开放，而本机进程本来就能直接修改这些文件。
+
+- 第 3 步与第 4 步之间，本机其他进程对目标文件的修改会被覆盖。该窗口在 POSIX 上无法以普通文件操作消除，因此记录为已知限制。
+- 以重命名替换文件，因此目标文件是硬链接时，只替换该名称，不修改共享同一 inode 的其他文件。
+- 覆盖已有文件时保留其权限位，但去除 setuid、setgid 与 sticky 位。新文件的权限为 `0666` 去除 umask，**从不带可执行位**。Windows 上不处理权限。
+- `patch` 要求目标文件为有效的 UTF-8，以免替换无效字节而改动补丁之外的内容。补丁的格式规则：hunk 必须从头部所写的行号开始，不允许偏移；上下文行与删除行必须逐字节一致，包括 `\r`；行数必须与头部一致；只能包含一个文件。
+- 不创建符号链接，也不跟随符号链接，与 `docs/Design.md` 第 6.2 节一致。
+
+### 11.3 禁止列表
+
+- 写入、`patch`、`mkdir`（包括 `-p` 创建的每一级）、`mv`（源路径与目标路径）与 `rm` 都检查禁止列表，检查在访问任何文件之前进行。读取不检查。
+- 默认禁止列表的每一项在**任意深度**匹配，即等价于前缀 `**/`，以覆盖子模块与嵌套仓库。匹配对象是**绝对路径**，即 root 解析后的路径加上相对路径，因此 root 位于 `.git` 内时拒绝其中的一切写入，root 为 `~/.config` 时拒绝 `fish/config.fish`。
+- 所有平台都按大小写不敏感匹配，例如 `.GIT/hooks` 同样被拒绝。macOS、Windows 与部分 Linux 文件系统（如 ext4 的 casefold 目录、WSL 中挂载的 Windows 分区）不区分大小写。.NET 的不变区域性大小写转换不把 ASCII 以外的字符映射为 ASCII 字母，因此 `ſ`（U+017F）、`ı`（U+0131）、`İ`（U+0130）、`K`（U+212A，开尔文符号）与 `Å`（U+212B）单独折叠为对应字母。
+- 默认列表为 `docs/Design.md` 第 6.2 节的内容，并有以下扩充：
+
+| 模式 | 扩充理由 |
+|---|---|
+| `.git/**`（替代 `.git/hooks/**` 与 `.git/config`） | `.git` 内还有 `info/attributes`、`modules/*/hooks` 等可导致命令执行的文件，经文件工具写入 `.git` 不属于正常协作 |
+| `.bash_profile`、`.bash_login`、`.bash_logout`、`.login`、`.logout`、`.zprofile`、`.zshenv`、`.zlogin`、`.zlogout`、`.cshrc`、`.tcshrc`、`.config/fish/**` | 设计中的「等 shell 启动文件」的具体清单，包括退出登录时执行的文件 |
+| `CLAUDE.local.md`、`GEMINI.md`、`.gemini/**`、`.mcp.json`、`.cursor/**` | 其他 agent 的配置与工具定义 |
+| `.vscode/**`（替代 `.vscode/tasks.json`） | `settings.json` 等文件可以配置编辑器自动运行的程序路径 |
+
+- `deny_extra` 追加模式，模式规则与第 6 节的 glob 相同，但不自动加 `**/` 前缀。默认列表不能在配置中删除个别项，原因是删除默认项等于在该机器上恢复间接执行的途径。
+
+## 12. 写入请求与审核
+
+### 12.1 流程
+
+1. 发起方 daemon 向 hub 发送写入请求。本机写入不经过 hub，也不审核，只检查 root 授权与禁止列表并记录审计，原因是本机 agent 本来就能直接写本机文件。
+2. hub 依次判定发起方机器的出站策略与目标机器的入站策略，`op` 为 `fs_write`。
+3. 两道均为 `auto` 时，hub 立即转发给目标 daemon，请求同步完成，与读取相同。
+4. 需要审核时，hub 保存审核项（包括写入内容），向发起方返回 `pending_review` 与审核项编号。出站审核通过后再判定入站审核，与消息相同。
+5. 审核全部通过后，hub 将请求转发给目标 daemon。目标离线时，hub 在其重新连接后转发。审核通过后 7 天内仍未执行的请求作废，并通知发起方。
+6. 执行结果（成功及新哈希、`conflict`、禁止列表拒绝等）或驳回意见，以 `review@hub` 的系统消息发给发起方 agent。
+
+### 12.2 审核项中的 diff
+
+- `patch` 的审核项直接显示该补丁，即实际执行的内容。
+- `write` 的审核项需要显示相对于目标文件当前内容的 diff。hub 不保存目标机器的文件，因此需要审核时，hub 向目标 daemon 请求一次**预览**：目标 daemon 计算当前内容与新内容的 diff 并返回，hub 将其与当前哈希一同存入审核项。执行时以该哈希作为 `expected_sha256`，审核期间文件被修改则返回 `conflict`，因此负责人批准的 diff 与实际执行的结果一致。
+- 预览会向审核人展示目标文件的现有内容。发起方机器对该 root 没有读权限时，预览只显示新内容的全文，不显示 diff，以免审核人借此看到发起方无权读取的内容。
+
+### 12.3 sync
+
+- 一次 `sync` 对同一台目标机器的所有写入合并为一个审核项，内含每个文件的 diff，一次批准或驳回全部。
+- 目标 daemon 逐个文件执行，每个文件单独原子替换，整体不是事务。结果通知列出每个文件的结果。
+
+### 12.4 审计
+
+- 写入记录增加 `sha256_before` 与 `sha256_after`，与 `docs/Design.md` 第 6.2 节一致。
+- 审核项编号写入两端的审计记录。
+
+## 13. CLI（M4）
+
+```bash
+mailbox fs write gpu2:repo/src/a.py --from-file a.py [--expect <sha256>|--new]
+mailbox fs patch gpu2:repo/src/a.py < change.diff
+mailbox fs mkdir gpu2:repo/src/new [-p]
+mailbox fs mv gpu2:repo/a.txt gpu2:repo/b.txt
+mailbox fs rm gpu2:repo/old.txt
+mailbox fs sync ws1:repo/src/ gpu2:repo/src/ [--dry-run]
+```
+
+- `write` 不带 `--expect` 与 `--new` 时，CLI 先读取目标文件的哈希作为 `expected_sha256`，因此与读取之后的修改仍会冲突。
+- `sync` 比较两侧文件的 SHA-256，只传输内容不同的文件，创建缺少的目录，**不删除**目标侧多出的文件。`--dry-run` 只列出计划。超过 2 MiB 的文件不同步并列出。
+- `--from-file` 读取的是 agent 本机的任意文件，由 CLI 以 agent 自身的权限读取，与 agent 直接读取该文件等价。
 

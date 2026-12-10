@@ -60,6 +60,14 @@ M1（基本收发）与 M2（审核）已实现。M2 分为 M2a（hub 侧审核�
 - 测试：CLI 端到端 17 个（含 2.5 MB 文件的分块读取、本机与远程文件的 `diff`、符号链接与 `..` 的错误输出、用法错误），`diff` 单元测试 7 个，预期输出取自 GNU diff。另以 400 组随机输入生成补丁，并用 GNU `patch` 应用，结果均与目标文件一致；该检查依赖外部程序，没有保留在测试集中。
 - 读取期间文件被修改时的检测（各块的哈希不一致，或拼接结果的哈希不符）没有自动化测试，原因是测试无法在两次分块请求之间修改文件。
 
+## M4a 已实现
+
+- 文件系统类库的写入操作 `FileWriter`：`Write`（原子替换，校验 `expected_sha256`）、`Patch`（严格应用 unified diff）、`CreateDirectory`、`Move`（只移动普通文件）与 `Delete`（需 root 允许），以及禁止列表 `DenyList`。详见 `docs/FileTool.md` 第 11 节。
+- 各平台的原生调用：Linux 与 macOS 使用 `openat(O_CREAT|O_EXCL|O_NOFOLLOW)`、`renameat`、`renameat2` 或 `renameatx_np`、`unlinkat`、`mkdirat` 与 `fsync`，Windows 使用 `CreateFileW(CREATE_NEW)`、`MoveFileExW`、`DeleteFileW` 与 `CreateDirectoryW`。
+- 测试：写入的路径逃逸测试（经目录链接与文件链接写入、移动、删除，悬空链接，硬链接），禁止列表（嵌套仓库、大小写、Unicode 折叠字符、root 位于被禁止目录内），各操作的行为，补丁格式与错误，以及原生调用不跟随链接、不覆盖已有文件。另以 400 组随机输入由 GNU `diff -u` 生成补丁并应用，结果均与目标一致；该检查依赖外部程序，没有保留在测试集中。
+- 缺陷重放：去掉禁止列表检查、只匹配相对路径、大小写敏感、不折叠 `ſ`、把符号链接当作不存在、保留 setuid 位、不校验哈希、忽略 `allow_rm`、临时文件不带 `O_EXCL`、不覆盖重命名退化为覆盖，均被测试发现。`FileWriter` 中重命名的不覆盖标志被改为覆盖时测试仍然通过，原因是重命名之前已检查目标不存在；该标志只防御检查与重命名之间的竞态，由原生层的测试覆盖。
+- 只在 Linux x64 上运行过。Windows 与 macOS 的写入调用依据官方文档编写，尚未运行。
+
 ## 与设计的差异
 
 | 内容 | 状态 |
