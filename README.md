@@ -91,6 +91,18 @@ mailbox fs sync :repo/src gpu2:repo/src --dry-run                # 只复制内�
 
 文件工具不跟随符号链接，也不写入禁止列表中的路径，例如 `.git`、`.ssh`、shell 启动文件与 agent 配置文件。删除文件需要在 root 中设置 `allow_rm = true`。详见 `docs/FileTool.md`。
 
+## 唤醒
+
+新消息到达时，daemon 执行 agent 登记的唤醒命令。命令只从环境变量 `MAILBOX_AGENT` 与 `MAILBOX_UNREAD` 取得 agent 名与未读消息数，不取得消息内容：
+
+```bash
+mailbox wake set --as claude -- claude -p --resume <session-id> "New mailbox messages arrived. Run 'mailbox inbox --as claude' to read them."
+mailbox wake show --as claude
+mailbox wake clear --as claude
+```
+
+`mailbox wake --help` 列出 Claude Code、Codex 与 tmux 的登记步骤。人正在交互使用的会话不以唤醒命令恢复，agent 改为在后台运行 `mailbox wait`，该命令在有未读消息时退出。详见 `docs/Design.md` 第 9 节。
+
 ## 审核
 
 hub 管理员在 hub 所在机器上维护用户、负责人与审核策略：

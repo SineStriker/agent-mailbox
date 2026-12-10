@@ -246,7 +246,7 @@ mailbox fs sync ws1:repo/src/ gpu2:repo/src/ --dry-run
 | agent 取得 token 后绕过 daemon 直连 hub | 审核由 hub 执行，直连 hub 无法绕过审核。agent 可以冒充本机身份，但不能越过本机的权限 |
 | agent 自行批准审核项 | 审核操作需要负责人密码，agent 不知道该密码，见 7.3 节 |
 | 写入文件间接导致代码执行 | 默认禁止列表，见 6.2 节 |
-| 消息内容中的提示注入 | 唤醒 agent 的提示**不包含消息正文**，只说明新消息的数量。agent 的使用说明中规定消息内容是数据而非指令来源 |
+| 消息内容中的提示注入 | daemon 传给唤醒命令的信息只有 agent 名与未读消息数，**不包含消息正文**，见 9.2 节。agent 的使用说明中规定消息内容是数据而非指令来源 |
 
 ### 8.1 已知且暂不处理的风险
 
@@ -263,35 +263,47 @@ mailbox fs sync ws1:repo/src/ gpu2:repo/src/ --dry-run
 
 ## 9. 唤醒
 
-`mailboxd` 收到发给本机某个 agent 的消息后，按该 agent 的配置执行唤醒。同一个 agent 的多条新消息合并为一次唤醒，agent 正在运行时不重复唤醒。
+`mailboxd` 收到发给本机某个 agent 的消息后，执行该 agent 登记的唤醒命令。mailbox 不包含任何 agent 的实现细节：恢复哪个会话、以何种权限运行、人正在使用该会话时如何处理，均由唤醒命令负责。唤醒命令可以直接调用 agent 的命令行，也可以是负责人编写的脚本或可执行程序。
 
-```toml
-[[agent]]
-name = "claude"
-wake = "exec"
-cmd  = ["claude", "-p", "--resume", "{session}", "{prompt}"]
-session_file = "~/.mailbox/sessions/claude"   # session id registered by the agent
-cwd  = "/home/u/repo"
+### 9.1 登记
 
-[[agent]]
-name = "codex"
-wake = "exec"
-cmd  = ["codex", "exec", "resume", "{session}", "{prompt}"]   # requires a git repository
-
-[[agent]]
-name = "dsh"
-wake = "tmux"                     # fallback for interactive sessions
-target = "agents:dsh"             # tmux session:window
+```sh
+mailbox wake set [--as <agent>] -- <program> [<arg>...]
+mailbox wake show [--as <agent>]
+mailbox wake clear [--as <agent>]
 ```
 
-| 模式 | 实现方式 | 适用对象 |
-|---|---|---|
-| `exec` | 以非交互方式恢复会话，将提示作为输入传给 agent | Claude Code（`claude -p --resume`）、Codex（`codex exec resume`） |
-| `wait` | agent 在后台运行 `mailbox wait`，该命令在新消息到达时退出，agent 随之被重新调起 | 支持在后台命令结束时重新调起 agent 的 harness，例如 Claude Code |
-| `tmux` | 以 `tmux send-keys` 向 agent 的交互会话输入提示 | 所有交互式 agent，作为后备方案 |
-| `none` | 只记录，不唤醒 | 不需要唤醒的 agent |
+- 每个 agent 至多登记一条唤醒命令，再次登记时替换原有命令。命令为参数序列，原样保存，执行时不经过 shell。工作目录为执行 `wake set` 时的当前目录。
+- 登记只能通过本机 socket 完成。hub 与 daemon 之间的协议中没有登记或执行命令的请求，登记内容也不上报 hub。
+- 登记保存在 daemon 的数据库中，daemon 重启后仍然有效。
+- 会话编号等参数无法自动取得时，由负责人取得后写入登记的命令。`mailbox wake --help` 规定负责人需要执行的步骤，需要被唤醒的 agent 读取该说明即可完成登记。
+- `exec` 方式恢复会话时，agent 的权限级别（例如是否跳过权限确认）由负责人在登记的命令中指定，mailbox 不预设该权限。
 
-`exec` 模式下 agent 的权限级别（例如是否跳过权限确认）由负责人在 `cmd` 中指定，mailbox 不预设该权限。
+登记示例：
+
+```sh
+# Claude Code: resume a session non-interactively
+mailbox wake set --as claude -- claude -p --resume <session-id> "New mailbox messages arrived. Run 'mailbox inbox --as claude' to read them."
+
+# Codex: resume a session non-interactively (requires a git repository)
+mailbox wake set --as codex -- codex exec resume <session-id> "New mailbox messages arrived. Run 'mailbox inbox --as codex' to read them."
+
+# Any interactive agent in tmux
+mailbox wake set --as dsh -- tmux send-keys -t agents:dsh "New mailbox messages arrived. Run 'mailbox inbox --as dsh' to read them." Enter
+```
+
+### 9.2 执行
+
+- **触发**：某个 agent 的收件箱新增消息后，daemon 等待 2 秒的合并窗口，然后执行该 agent 的唤醒命令。合并窗口内到达的多条消息只触发一次。
+- **传递的信息**：daemon 只通过环境变量 `MAILBOX_AGENT`（agent 名）与 `MAILBOX_UNREAD`（未读消息数）向命令传递信息，标准输入为空。命令的参数与环境变量中**不包含消息的正文、主题与发件人**，因此发送方只能决定命令的执行时机，不能影响命令的内容。
+- **并发**：同一个 agent 同时至多运行一次唤醒命令。运行期间到达的消息在本次运行结束后合并触发一次。daemon 不限制命令的运行时间。
+- **输出**：命令的标准输出与标准错误写入数据目录下的 `wake/<agent>.log`。每次执行前，该文件超过 1 MiB 时轮换为 `wake/<agent>.log.1`。
+- **失败**：命令无法启动或以非 0 退出码结束时，daemon 记录日志，不重试，下一条消息到达时再次触发。
+- 未登记唤醒命令的 agent 只接收消息，不被唤醒。
+
+### 9.3 等待新消息
+
+`mailbox wait [--as <agent>]` 在该 agent 有未读消息时立即退出，否则阻塞到新消息到达后退出，退出码为 0，输出未读消息数。该命令适用于 agent 正在交互会话中运行的情形：harness 支持在后台命令结束时重新调起 agent 时（例如 Claude Code 的后台命令），agent 在后台运行 `mailbox wait`，新消息到达时随之被调起，不需要会话编号，也不与人正在使用的会话冲突。
 
 ## 10. hub 与 daemon 之间的协议
 
@@ -416,7 +428,7 @@ src/
 | M2 | 用户与负责人，控制台的登录、机器、策略、审核队列页面，出站与入站审核，终端审核命令，驳回意见回传 | 两台机器的负责人分别审核出站与入站消息，在控制台与终端中均能编辑后批准，未登录时无法批准 |
 | M3 | 只读文件操作：`stat`、`ls`、`cat`、`grep`、`diff`，具名根目录与路径安全检查，审计日志 | 路径逃逸测试全部通过 |
 | M4 | 写入文件操作：`write`、`patch`、`sync`，乐观并发控制，禁止列表，远程写入的两道审核 | 禁止列表测试全部通过，并发写入冲突被正确拒绝 |
-| M5 | 唤醒：`exec`、`wait`、`tmux` 三种模式 | Claude Code 与 Codex 能够被唤醒，dsh 至少能以 `tmux` 模式唤醒 |
+| M5 | 唤醒：唤醒命令的登记与执行，`mailbox wait` | Claude Code 能以登记的命令与 `mailbox wait` 两种方式被唤醒，tmux 示例可用 |
 | M6 | MCP server，控制台的总览、消息、审计日志页面，文件预留（lease，参考 mcp_agent_mail） | 待定 |
 
 ## 14. 待定事项
