@@ -69,19 +69,24 @@ public sealed class Glob
     /// <summary>
     /// Returns whether <paramref name="path"/> matches the pattern.
     /// </summary>
-    public bool IsMatch(RelativePath path)
+    public bool IsMatch(RelativePath path) => IsMatch(path.Segments);
+
+    /// <summary>
+    /// Returns whether the path made of <paramref name="components"/> matches the pattern.
+    /// </summary>
+    internal bool IsMatch(IReadOnlyList<string> components)
     {
-        if (path.IsRoot)
+        if (components.Count == 0)
         {
             return false;
         }
 
         if (_nameOnly)
         {
-            return _segments[0] == AnyComponents || MatchSegment(_segments[0], path.Name);
+            return _segments[0] == AnyComponents || MatchSegment(_segments[0], components[^1]);
         }
 
-        return MatchPath(path.Segments);
+        return MatchPath(components);
     }
 
     /// <summary>

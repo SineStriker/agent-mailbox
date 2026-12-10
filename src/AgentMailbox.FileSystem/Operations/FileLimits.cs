@@ -9,13 +9,15 @@ namespace AgentMailbox.FileSystem.Operations;
 /// <param name="MaxMatches">The largest number of matches returned by one search.</param>
 /// <param name="MaxSearchBytes">The largest total size of the files read by one search.</param>
 /// <param name="MaxLineChars">The length at which a line in a search result is cut.</param>
+/// <param name="MaxWriteBytes">The largest content of one write, and the largest patch.</param>
 public sealed record FileLimits(
     long MaxFileBytes = 20_000_000,
     int ChunkBytes = 1 << 20,
     int MaxEntries = 10_000,
     int MaxMatches = 1_000,
     long MaxSearchBytes = 256_000_000,
-    int MaxLineChars = 1_000)
+    int MaxLineChars = 1_000,
+    int MaxWriteBytes = 2 << 20)
 {
     /// <summary>
     /// The default limits.

@@ -46,6 +46,26 @@ public enum FileSystemErrorCode
     TooLarge,
 
     /// <summary>
+    /// The path exists, but the operation requires that it does not.
+    /// </summary>
+    AlreadyExists,
+
+    /// <summary>
+    /// The current content of the file differs from the expected SHA-256.
+    /// </summary>
+    Conflict,
+
+    /// <summary>
+    /// The path matches the deny list, or the operation is disabled for the root.
+    /// </summary>
+    Denied,
+
+    /// <summary>
+    /// The patch does not apply exactly to the current content of the file.
+    /// </summary>
+    PatchFailed,
+
+    /// <summary>
     /// The operating system denied access.
     /// </summary>
     AccessDenied,

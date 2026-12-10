@@ -84,4 +84,62 @@ public sealed class UnixNativeFilesTests : IDisposable
         Assert.Equal(FileKind.SymbolicLink, kinds["dangling"]);
         Assert.Equal(4, kinds.Count);
     }
+
+    private static FileSystemErrorCode CodeOf(Action action) => Assert.Throws<FileSystemException>(action).Code;
+
+    [Fact]
+    public void CreateExclusive_ExistingFileOrLink_IsRejectedWithoutFollowing()
+    {
+        _tree.Write("a.txt", "keep");
+        string planted = Path.Combine(_tree.OutsidePath, "planted.txt");
+        _tree.Link("dangling", planted);
+        NativeFiles native = NativeFiles.Current;
+        using OpenDirectory root = native.OpenRoot(_tree.RootPath);
+        Assert.Equal(FileSystemErrorCode.AlreadyExists, CodeOf(() => native.CreateExclusive(root, "a.txt").Dispose()));
+        Assert.Equal(FileSystemErrorCode.AlreadyExists, CodeOf(() => native.CreateExclusive(root, "dangling").Dispose()));
+        Assert.False(File.Exists(planted));
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(_tree.RootPath, "a.txt")));
+    }
+
+    [Fact]
+    public void Rename_WithoutReplace_KeepsExistingDestination()
+    {
+        _tree.Write("a.txt", "a");
+        _tree.Write("b.txt", "b");
+        NativeFiles native = NativeFiles.Current;
+        using OpenDirectory root = native.OpenRoot(_tree.RootPath);
+        Assert.Equal(FileSystemErrorCode.AlreadyExists, CodeOf(() => native.Rename(root, "a.txt", root, "b.txt", replace: false)));
+        Assert.Equal("b", File.ReadAllText(Path.Combine(_tree.RootPath, "b.txt")));
+        native.Rename(root, "a.txt", root, "b.txt", replace: true);
+        Assert.Equal("a", File.ReadAllText(Path.Combine(_tree.RootPath, "b.txt")));
+        Assert.False(File.Exists(Path.Combine(_tree.RootPath, "a.txt")));
+    }
+
+    [Fact]
+    public void Rename_OverLink_ReplacesLinkNotTarget()
+    {
+        _tree.Write("a.txt", "a");
+        _tree.Link("link", Path.Combine(_tree.OutsidePath, "secret.txt"));
+        NativeFiles native = NativeFiles.Current;
+        using OpenDirectory root = native.OpenRoot(_tree.RootPath);
+        native.Rename(root, "a.txt", root, "link", replace: true);
+        Assert.Equal(TempTree.Secret, File.ReadAllText(Path.Combine(_tree.OutsidePath, "secret.txt")));
+        Assert.Null(new FileInfo(Path.Combine(_tree.RootPath, "link")).LinkTarget);
+    }
+
+    [Fact]
+    public void DeleteFileAndCreateDirectory_DoNotFollowLinks()
+    {
+        Directory.CreateDirectory(Path.Combine(_tree.RootPath, "dir"));
+        _tree.Link("out", _tree.OutsidePath);
+        NativeFiles native = NativeFiles.Current;
+        using OpenDirectory root = native.OpenRoot(_tree.RootPath);
+        Assert.Throws<FileSystemException>(() => native.DeleteFile(root, "dir"));
+        Assert.True(Directory.Exists(Path.Combine(_tree.RootPath, "dir")));
+        Assert.Equal(FileSystemErrorCode.AlreadyExists, CodeOf(() => native.CreateDirectory(root, "dir")));
+        Assert.Equal(FileSystemErrorCode.AlreadyExists, CodeOf(() => native.CreateDirectory(root, "out")));
+        native.DeleteFile(root, "out");
+        Assert.True(File.Exists(Path.Combine(_tree.OutsidePath, "secret.txt")));
+    }
 }
+

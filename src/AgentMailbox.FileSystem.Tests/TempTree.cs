@@ -45,6 +45,10 @@ internal sealed class TempTree : IDisposable
 
     public FileRoot Root(string? path = null) => Roots(path).Get("repo", "ws1", RootAccess.Read);
 
+    public FileRoot WritableRoot(string? path = null, bool allowRemove = false, params string[] denyExtra) =>
+        RootSet.Create([new RootOptions("repo", path ?? RootPath, [], ["*"], denyExtra) { AllowRemove = allowRemove }])
+            .Get("repo", "ws1", RootAccess.Write);
+
     public void Dispose()
     {
         Directory.Delete(Base, recursive: true);

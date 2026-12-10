@@ -101,6 +101,26 @@ public static class ErrorCodes
     public const string TooLarge = "too_large";
 
     /// <summary>
+    /// The path exists, but the operation requires that it does not.
+    /// </summary>
+    public const string AlreadyExists = "already_exists";
+
+    /// <summary>
+    /// The current content of the file differs from the expected SHA-256.
+    /// </summary>
+    public const string Conflict = "conflict";
+
+    /// <summary>
+    /// The path matches the deny list of the target machine, or the operation is disabled for the root.
+    /// </summary>
+    public const string Denied = "denied";
+
+    /// <summary>
+    /// The patch does not apply exactly to the current content of the file.
+    /// </summary>
+    public const string PatchFailed = "patch_failed";
+
+    /// <summary>
     /// The operating system of the target machine denied access.
     /// </summary>
     public const string AccessDenied = "access_denied";

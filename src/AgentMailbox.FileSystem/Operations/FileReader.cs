@@ -381,27 +381,7 @@ public sealed class FileReader
         return lines;
     }
 
-    /// <summary>
-    /// Opens the directory <paramref name="path"/> from the root.
-    /// </summary>
-    private OpenDirectory OpenDirectory(RelativePath path)
-    {
-        OpenDirectory directory = _root.Open(_native);
-        foreach (string segment in path.Segments)
-        {
-            try
-            {
-                directory = _native.Descend(directory, segment);
-            }
-            catch
-            {
-                directory.Dispose();
-                throw;
-            }
-        }
-
-        return directory;
-    }
+    private OpenDirectory OpenDirectory(RelativePath path) => _root.OpenDirectory(_native, path);
 
     /// <summary>
     /// Opens the regular file <paramref name="path"/> from the root.
@@ -480,40 +460,9 @@ public sealed class FileReader
         return size;
     }
 
-    private static string Hash(SafeFileHandle handle, long size)
-    {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var buffer = new byte[81_920];
-        long offset = 0;
-        while (offset < size)
-        {
-            int read = RandomAccess.Read(handle, buffer.AsSpan(0, (int)Math.Min(buffer.Length, size - offset)), offset);
-            if (read == 0)
-            {
-                break;
-            }
+    private static string Hash(SafeFileHandle handle, long size) => FileContent.Hash(handle, size);
 
-            hash.AppendData(buffer, 0, read);
-            offset += read;
-        }
-
-        return Convert.ToHexStringLower(hash.GetHashAndReset());
-    }
-
-    private static void ReadExactly(SafeFileHandle handle, byte[] buffer, long offset)
-    {
-        int total = 0;
-        while (total < buffer.Length)
-        {
-            int read = RandomAccess.Read(handle, buffer.AsSpan(total), offset + total);
-            if (read == 0)
-            {
-                throw new FileSystemException(FileSystemErrorCode.IOError, "The file became shorter while it was read.");
-            }
-
-            total += read;
-        }
-    }
+    private static void ReadExactly(SafeFileHandle handle, byte[] buffer, long offset) => FileContent.ReadExactly(handle, buffer, offset);
 
     private static DateTimeOffset ModifiedAt(SafeFileHandle handle) => new(File.GetLastWriteTimeUtc(handle), TimeSpan.Zero);
 }

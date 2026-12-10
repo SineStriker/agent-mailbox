@@ -35,6 +35,13 @@ internal sealed partial class WindowsNativeFiles : NativeFiles
     private const uint OpenReparsePoint = 0x00200000;
 
     private const uint DiskFileType = 1;
+    private const uint GenericWrite = 0x40000000;
+    private const uint CreateNew = 1;
+    private const uint NormalAttribute = 0x80;
+    private const uint ReplaceExisting = 0x1;
+    private const uint WriteThrough = 0x8;
+    private const int FileExistsError = 80;
+    private const int AlreadyExistsError = 183;
 
     private const int FileNotFoundError = 2;
     private const int PathNotFoundError = 3;
@@ -137,6 +144,53 @@ internal sealed partial class WindowsNativeFiles : NativeFiles
     }
 
     /// <inheritdoc />
+    public override SafeFileHandle CreateExclusive(OpenDirectory parent, string name)
+    {
+        // CREATE_NEW fails for any existing entry, including a reparse point, and does not follow it.
+        return Create(Child(parent, name), GenericWrite, CreateNew, NormalAttribute | OpenReparsePoint, 0, name);
+    }
+
+    /// <inheritdoc />
+    public override void Rename(OpenDirectory fromParent, string from, OpenDirectory toParent, string to, bool replace)
+    {
+        // The ancestors of both paths stay open without delete sharing, therefore the paths cannot be redirected.
+        if (!MoveFileEx(Child(fromParent, from), Child(toParent, to), (replace ? ReplaceExisting : 0) | WriteThrough))
+        {
+            throw Error(Marshal.GetLastPInvokeError(), to);
+        }
+    }
+
+    /// <inheritdoc />
+    public override void DeleteFile(OpenDirectory parent, string name)
+    {
+        if (!DeleteFileW(Child(parent, name)))
+        {
+            throw Error(Marshal.GetLastPInvokeError(), name);
+        }
+    }
+
+    /// <inheritdoc />
+    public override void CreateDirectory(OpenDirectory parent, string name)
+    {
+        if (!CreateDirectoryW(Child(parent, name), 0))
+        {
+            throw Error(Marshal.GetLastPInvokeError(), name);
+        }
+    }
+
+    /// <inheritdoc />
+    public override void Flush(SafeFileHandle handle)
+    {
+        // FlushFileBuffers requires write access. Directory handles are opened for reading only and are skipped.
+        if (!FlushFileBuffers(handle) && Marshal.GetLastPInvokeError() != AccessDeniedError)
+        {
+            throw Error(Marshal.GetLastPInvokeError(), ".");
+        }
+    }
+
+    private static string Child(OpenDirectory parent, string name) => parent.Path.TrimEnd('\\') + "\\" + name;
+
+    /// <inheritdoc />
     public override FileKind KindOf(SafeFileHandle handle)
     {
         // A disk file has the file type FILE_TYPE_DISK. Pipes and character devices are reported as other.
@@ -167,25 +221,31 @@ internal sealed partial class WindowsNativeFiles : NativeFiles
         : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..]
         : @"\\?\" + path;
 
-    private static SafeFileHandle Create(string path, uint flags, uint share, string name)
+    private static SafeFileHandle Create(string path, uint flags, uint share, string name) =>
+        Create(path, GenericRead, OpenExisting, flags, share, name);
+
+    private static SafeFileHandle Create(string path, uint access, uint disposition, uint flags, uint share, string name)
     {
-        SafeFileHandle handle = CreateFile(path, GenericRead, share, 0, OpenExisting, flags, 0);
+        SafeFileHandle handle = CreateFile(path, access, share, 0, disposition, flags, 0);
         if (handle.IsInvalid)
         {
             int error = Marshal.GetLastPInvokeError();
             handle.Dispose();
-            throw error switch
-            {
-                FileNotFoundError or PathNotFoundError => new FileSystemException(FileSystemErrorCode.NotFound, $"'{name}' does not exist."),
-                AccessDeniedError => new FileSystemException(FileSystemErrorCode.AccessDenied, $"Access to '{name}' is denied."),
-                SharingViolationError => new FileSystemException(FileSystemErrorCode.IOError, $"'{name}' is in use by another process."),
-                InvalidNameError => new FileSystemException(FileSystemErrorCode.InvalidPath, $"'{name}' is not a valid name."),
-                _ => new FileSystemException(FileSystemErrorCode.IOError, $"Cannot open '{name}': {Marshal.GetPInvokeErrorMessage(error)}"),
-            };
+            throw Error(error, name);
         }
 
         return handle;
     }
+
+    private static FileSystemException Error(int error, string name) => error switch
+    {
+        FileNotFoundError or PathNotFoundError => new FileSystemException(FileSystemErrorCode.NotFound, $"'{name}' does not exist."),
+        AccessDeniedError => new FileSystemException(FileSystemErrorCode.AccessDenied, $"Access to '{name}' is denied."),
+        SharingViolationError => new FileSystemException(FileSystemErrorCode.IOError, $"'{name}' is in use by another process."),
+        InvalidNameError => new FileSystemException(FileSystemErrorCode.InvalidPath, $"'{name}' is not a valid name."),
+        FileExistsError or AlreadyExistsError => new FileSystemException(FileSystemErrorCode.AlreadyExists, $"'{name}' already exists."),
+        _ => new FileSystemException(FileSystemErrorCode.IOError, $"Cannot access '{name}': {Marshal.GetPInvokeErrorMessage(error)}"),
+    };
 
     private static unsafe string FinalPath(SafeFileHandle handle)
     {
@@ -218,6 +278,22 @@ internal sealed partial class WindowsNativeFiles : NativeFiles
 
     [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
     private static partial SafeFileHandle CreateFile(string path, uint access, uint share, nint security, uint disposition, uint flags, nint template);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "MoveFileExW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool MoveFileEx(string from, string to, uint flags);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "DeleteFileW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DeleteFileW(string path);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "CreateDirectoryW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CreateDirectoryW(string path, nint security);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "FlushFileBuffers", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool FlushFileBuffers(SafeFileHandle handle);
 
     [LibraryImport("kernel32.dll", EntryPoint = "GetFileType")]
     private static partial uint GetFileType(SafeFileHandle handle);

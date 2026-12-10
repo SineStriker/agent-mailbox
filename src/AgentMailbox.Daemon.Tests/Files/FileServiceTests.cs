@@ -115,6 +115,6 @@ public sealed class FileServiceTests : IDisposable
     [Fact]
     public void CodeOf_CoversEveryEnumValue()
     {
-        Assert.Equal(11, Enum.GetValues<FileSystemErrorCode>().Length);
+        Assert.Equal(15, Enum.GetValues<FileSystemErrorCode>().Length);
     }
 }

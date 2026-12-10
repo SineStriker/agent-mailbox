@@ -16,8 +16,15 @@ internal sealed partial class UnixNativeFiles : NativeFiles
 {
     private const int NotFoundError = 2;
     private const int AccessError = 13;
+    private const int ExistsError = 17;
+    private const int InvalidArgumentError = 22;
     private const int NotDirectoryError = 20;
     private const int IsDirectoryError = 21;
+    private const int WriteOnly = 0x1;
+    private const int NewFileMode = 0x1B6;
+    private const int NewDirectoryMode = 0x1FF;
+    private const uint LinuxNoReplace = 0x1;
+    private const uint MacNoReplace = 0x4;
 
     private const int EmptyPathFlag = 0x1000;
     private const uint TypeMask = 0x1;
@@ -93,6 +100,78 @@ internal sealed partial class UnixNativeFiles : NativeFiles
     {
         int fd = OpenAt(Descriptor(parent.Handle), name, _platform.NoFollow | _platform.NonBlock | _platform.CloseOnExec);
         return Check(fd, name, expectDirectory: false);
+    }
+
+    /// <inheritdoc />
+    public override SafeFileHandle CreateExclusive(OpenDirectory parent, string name)
+    {
+        int flags = WriteOnly | _platform.Create | _platform.Exclusive | _platform.NoFollow | _platform.CloseOnExec;
+        int fd = _platform.IsMacOS && RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+            ? OpenAtVariadicApple(Descriptor(parent.Handle), name, flags, 0, 0, 0, 0, 0, NewFileMode)
+            : OpenAtWithMode(Descriptor(parent.Handle), name, flags, NewFileMode);
+        if (fd < 0)
+        {
+            throw Error(Marshal.GetLastPInvokeError(), name);
+        }
+
+        return new SafeFileHandle(fd, ownsHandle: true);
+    }
+
+    /// <inheritdoc />
+    public override void Rename(OpenDirectory fromParent, string from, OpenDirectory toParent, string to, bool replace)
+    {
+        int fromFd = Descriptor(fromParent.Handle);
+        int toFd = Descriptor(toParent.Handle);
+        int result = replace ? RenameAt(fromFd, from, toFd, to)
+            : _platform.IsMacOS ? RenameAtExclusiveApple(fromFd, from, toFd, to, MacNoReplace)
+            : RenameAt2(fromFd, from, toFd, to, LinuxNoReplace);
+        if (result != 0)
+        {
+            int error = Marshal.GetLastPInvokeError();
+            if (replace || _platform.IsMacOS || error != InvalidArgumentError)
+            {
+                throw Error(error, to);
+            }
+
+            // Some Linux file systems do not support RENAME_NOREPLACE. A hard link fails atomically if
+            // the destination exists, and removing the source name then completes the rename.
+            if (LinkAt(fromFd, from, toFd, to, 0) != 0)
+            {
+                throw Error(Marshal.GetLastPInvokeError(), to);
+            }
+
+            if (UnlinkAt(fromFd, from, 0) != 0)
+            {
+                throw Error(Marshal.GetLastPInvokeError(), from);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public override void DeleteFile(OpenDirectory parent, string name)
+    {
+        if (UnlinkAt(Descriptor(parent.Handle), name, 0) != 0)
+        {
+            throw Error(Marshal.GetLastPInvokeError(), name);
+        }
+    }
+
+    /// <inheritdoc />
+    public override void CreateDirectory(OpenDirectory parent, string name)
+    {
+        if (MkdirAt(Descriptor(parent.Handle), name, NewDirectoryMode) != 0)
+        {
+            throw Error(Marshal.GetLastPInvokeError(), name);
+        }
+    }
+
+    /// <inheritdoc />
+    public override void Flush(SafeFileHandle handle)
+    {
+        if (FSync(Descriptor(handle)) != 0)
+        {
+            throw Error(Marshal.GetLastPInvokeError(), ".");
+        }
     }
 
     /// <inheritdoc />
@@ -236,6 +315,7 @@ internal sealed partial class UnixNativeFiles : NativeFiles
             NotFoundError => new FileSystemException(FileSystemErrorCode.NotFound, $"'{name}' does not exist."),
             AccessError => new FileSystemException(FileSystemErrorCode.AccessDenied, $"Access to '{name}' is denied."),
             NotDirectoryError => new FileSystemException(FileSystemErrorCode.NotADirectory, $"'{name}' is not a directory."),
+            ExistsError => new FileSystemException(FileSystemErrorCode.AlreadyExists, $"'{name}' already exists."),
             IsDirectoryError => new FileSystemException(FileSystemErrorCode.NotAFile, $"'{name}' is a directory."),
             _ => new FileSystemException(FileSystemErrorCode.IOError, $"Cannot open '{name}': {Marshal.GetPInvokeErrorMessage(error)}"),
         };
@@ -251,6 +331,42 @@ internal sealed partial class UnixNativeFiles : NativeFiles
 
     [LibraryImport("libc", EntryPoint = "openat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static partial int OpenAt(int directory, string path, int flags);
+
+    /// <summary>
+    /// Calls <c>openat</c> with the mode in the variadic position, for Linux, where variadic integer
+    /// arguments are passed like named ones. The same holds for macOS on x64.
+    /// </summary>
+    [LibraryImport("libc", EntryPoint = "openat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int OpenAtWithMode(int directory, string path, int flags, int mode);
+
+    /// <summary>
+    /// Calls <c>openat</c> with the mode in the variadic position, for Apple arm64, where variadic
+    /// arguments are passed on the stack. The five unused parameters fill the remaining argument
+    /// registers, therefore <paramref name="mode"/> is passed on the stack, where <c>openat</c> reads it.
+    /// </summary>
+    [LibraryImport("libc", EntryPoint = "openat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int OpenAtVariadicApple(int directory, string path, int flags, nint unused1, nint unused2, nint unused3, nint unused4, nint unused5, int mode);
+
+    [LibraryImport("libc", EntryPoint = "renameat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int RenameAt(int fromDirectory, string from, int toDirectory, string to);
+
+    [LibraryImport("libc", EntryPoint = "renameat2", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int RenameAt2(int fromDirectory, string from, int toDirectory, string to, uint flags);
+
+    [LibraryImport("libc", EntryPoint = "renameatx_np", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int RenameAtExclusiveApple(int fromDirectory, string from, int toDirectory, string to, uint flags);
+
+    [LibraryImport("libc", EntryPoint = "linkat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int LinkAt(int fromDirectory, string from, int toDirectory, string to, int flags);
+
+    [LibraryImport("libc", EntryPoint = "unlinkat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int UnlinkAt(int directory, string path, int flags);
+
+    [LibraryImport("libc", EntryPoint = "mkdirat", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+    private static partial int MkdirAt(int directory, string path, int mode);
+
+    [LibraryImport("libc", EntryPoint = "fsync", SetLastError = true)]
+    private static partial int FSync(int descriptor);
 
     [LibraryImport("libc", EntryPoint = "statx", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
     private static unsafe partial int StatX(int directory, string path, int flags, uint mask, byte* buffer);

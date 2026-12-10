@@ -99,6 +99,43 @@ internal abstract class NativeFiles
     public abstract SafeFileHandle OpenEntry(OpenDirectory parent, string name);
 
     /// <summary>
+    /// Creates the regular file <paramref name="name"/> in <paramref name="parent"/> and opens it for writing.
+    /// </summary>
+    /// <remarks>
+    /// The creation fails if any entry with the name exists, including a symbolic link. The new file
+    /// has the permissions <c>0666</c> reduced by the umask, therefore it is never executable.
+    /// </remarks>
+    /// <exception cref="FileSystemException">Thrown with <see cref="FileSystemErrorCode.AlreadyExists"/> if the name exists.</exception>
+    public abstract SafeFileHandle CreateExclusive(OpenDirectory parent, string name);
+
+    /// <summary>
+    /// Renames <paramref name="from"/> in <paramref name="fromParent"/> to <paramref name="to"/> in <paramref name="toParent"/>.
+    /// </summary>
+    /// <param name="fromParent">The directory of the source entry.</param>
+    /// <param name="from">The name of the source entry.</param>
+    /// <param name="toParent">The directory of the destination entry.</param>
+    /// <param name="to">The name of the destination entry.</param>
+    /// <param name="replace">Whether an existing destination is replaced. If <see langword="false"/>, the check and the rename are one atomic step.</param>
+    /// <exception cref="FileSystemException">Thrown with <see cref="FileSystemErrorCode.AlreadyExists"/> if <paramref name="replace"/> is <see langword="false"/> and the destination exists.</exception>
+    public abstract void Rename(OpenDirectory fromParent, string from, OpenDirectory toParent, string to, bool replace);
+
+    /// <summary>
+    /// Removes the entry <paramref name="name"/> of <paramref name="parent"/>, which must not be a directory.
+    /// </summary>
+    public abstract void DeleteFile(OpenDirectory parent, string name);
+
+    /// <summary>
+    /// Creates the directory <paramref name="name"/> in <paramref name="parent"/> with the permissions <c>0777</c> reduced by the umask.
+    /// </summary>
+    /// <exception cref="FileSystemException">Thrown with <see cref="FileSystemErrorCode.AlreadyExists"/> if the name exists.</exception>
+    public abstract void CreateDirectory(OpenDirectory parent, string name);
+
+    /// <summary>
+    /// Writes the buffered data of a file or directory to the storage device.
+    /// </summary>
+    public abstract void Flush(SafeFileHandle handle);
+
+    /// <summary>
     /// Returns the type of the file or directory open as <paramref name="handle"/>.
     /// </summary>
     public abstract FileKind KindOf(SafeFileHandle handle);

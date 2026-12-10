@@ -227,6 +227,10 @@ internal sealed class FileService
         FileSystemErrorCode.TooLarge => ErrorCodes.TooLarge,
         FileSystemErrorCode.AccessDenied => ErrorCodes.AccessDenied,
         FileSystemErrorCode.Unsupported => ErrorCodes.Unsupported,
+        FileSystemErrorCode.AlreadyExists => ErrorCodes.AlreadyExists,
+        FileSystemErrorCode.Conflict => ErrorCodes.Conflict,
+        FileSystemErrorCode.Denied => ErrorCodes.Denied,
+        FileSystemErrorCode.PatchFailed => ErrorCodes.PatchFailed,
         _ => ErrorCodes.IOError,
     };
 
