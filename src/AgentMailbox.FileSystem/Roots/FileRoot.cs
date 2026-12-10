@@ -1,0 +1,58 @@
+using AgentMailbox.FileSystem.Native;
+
+namespace AgentMailbox.FileSystem.Roots;
+
+/// <summary>
+/// A named root whose directory has been resolved.
+/// </summary>
+public sealed class FileRoot
+{
+    /// <summary>
+    /// The wildcard that grants access to every machine.
+    /// </summary>
+    public const string AnyMachine = "*";
+
+    private readonly HashSet<string> _readers;
+    private readonly HashSet<string> _writers;
+
+    internal FileRoot(RootOptions options, string resolvedPath)
+    {
+        Name = options.Name;
+        ResolvedPath = resolvedPath;
+        _readers = new HashSet<string>(options.Read, StringComparer.Ordinal);
+        _writers = new HashSet<string>(options.Write, StringComparer.Ordinal);
+        DenyExtra = options.DenyExtra;
+    }
+
+    /// <summary>
+    /// The name of the root.
+    /// </summary>
+    public string Name { get; }
+
+    /// <summary>
+    /// The absolute path of the root directory with symbolic links resolved.
+    /// </summary>
+    public string ResolvedPath { get; }
+
+    /// <summary>
+    /// Glob patterns appended to the default deny list.
+    /// </summary>
+    public IReadOnlyList<string> DenyExtra { get; }
+
+    /// <summary>
+    /// Returns whether <paramref name="machine"/> has <paramref name="access"/> on this root.
+    /// </summary>
+    /// <remarks>
+    /// Write access does not imply read access. Each permission lists its machines explicitly.
+    /// </remarks>
+    public bool Allows(string machine, RootAccess access)
+    {
+        HashSet<string> machines = access == RootAccess.Read ? _readers : _writers;
+        return machines.Contains(AnyMachine) || machines.Contains(machine);
+    }
+
+    /// <summary>
+    /// Opens the root directory for one operation.
+    /// </summary>
+    internal OpenDirectory Open(NativeFiles native) => native.OpenRoot(ResolvedPath);
+}
