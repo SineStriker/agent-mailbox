@@ -63,7 +63,7 @@ internal sealed class FileService
     /// <summary>
     /// Performs <paramref name="query"/> for <paramref name="agent"/> on <paramref name="source"/> and records it in the audit log.
     /// </summary>
-    public async Task<FileOutcome> ExecuteAsync(string source, string agent, FileQuery query, CancellationToken cancellationToken)
+    public async Task<FileOutcome> ExecuteAsync(string source, string agent, FileQuery query, CancellationToken cancellationToken, string? writeId = null)
     {
         FileOutcome outcome;
         if (!Identifier.IsValid(source) || !Identifier.IsValid(agent))
@@ -92,18 +92,18 @@ internal sealed class FileService
             // A batch is audited as its operations, because each changes a file on its own.
             for (int i = 0; i < entries.Count; i++)
             {
-                Audit(source, agent, operations[i], entries[i].Error, entries[i].Result, query.Preview);
+                Audit(source, agent, operations[i], entries[i].Error, entries[i].Result, query.Preview, writeId);
             }
         }
         else
         {
-            Audit(source, agent, query, outcome.Error, outcome.Result, query.Preview);
+            Audit(source, agent, query, outcome.Error, outcome.Result, query.Preview, writeId);
         }
 
         return outcome;
     }
 
-    private void Audit(string source, string agent, FileQuery query, string? error, FileResult? result, bool preview = false)
+    private void Audit(string source, string agent, FileQuery query, string? error, FileResult? result, bool preview = false, string? writeId = null)
     {
         _audit.Append(new AuditEntry(
             _time.GetUtcNow(),
@@ -115,7 +115,8 @@ internal sealed class FileService
             error ?? (preview ? "preview" : "ok"),
             result?.Sha256 ?? result?.Status?.Sha256,
             result?.PreviousSha256,
-            query.Operation == FileOperation.Move ? Truncate(query.Destination) : null));
+            query.Operation == FileOperation.Move ? Truncate(query.Destination) : null,
+            writeId));
     }
 
     private FileOutcome Execute(string source, FileQuery query, CancellationToken cancellationToken)

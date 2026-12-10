@@ -15,8 +15,8 @@ internal sealed partial class HubStore
         {
             using SqliteCommand command = Command(
                 """
-                INSERT INTO file_audit (at, source, agent, target, root, operation, path, result, sha256, previous_sha256, destination)
-                VALUES ($at, $source, $agent, $target, $root, $operation, $path, $result, $sha256, $previous, $destination)
+                INSERT INTO file_audit (at, source, agent, target, root, operation, path, result, sha256, previous_sha256, destination, write_id)
+                VALUES ($at, $source, $agent, $target, $root, $operation, $path, $result, $sha256, $previous, $destination, $write)
                 """,
                 ("$at", record.At.ToString("O", CultureInfo.InvariantCulture)),
                 ("$source", record.Source),
@@ -28,7 +28,8 @@ internal sealed partial class HubStore
                 ("$result", record.Result),
                 ("$sha256", record.Sha256),
                 ("$previous", record.PreviousSha256),
-                ("$destination", record.Destination));
+                ("$destination", record.Destination),
+                ("$write", record.WriteId));
             command.ExecuteNonQuery();
         }
     }
@@ -41,7 +42,7 @@ internal sealed partial class HubStore
         lock (_lock)
         {
             using SqliteCommand command = Command(
-                "SELECT at, source, agent, target, root, operation, path, result, sha256, previous_sha256, destination FROM file_audit ORDER BY id DESC LIMIT $limit",
+                "SELECT at, source, agent, target, root, operation, path, result, sha256, previous_sha256, destination, write_id FROM file_audit ORDER BY id DESC LIMIT $limit",
                 ("$limit", limit.ToString(CultureInfo.InvariantCulture)));
             using SqliteDataReader reader = command.ExecuteReader();
             var records = new List<FileAuditRecord>();
@@ -58,7 +59,8 @@ internal sealed partial class HubStore
                     reader.GetString(7),
                     reader.IsDBNull(8) ? null : reader.GetString(8),
                     reader.IsDBNull(9) ? null : reader.GetString(9),
-                    reader.IsDBNull(10) ? null : reader.GetString(10)));
+                    reader.IsDBNull(10) ? null : reader.GetString(10),
+                    reader.IsDBNull(11) ? null : reader.GetString(11)));
             }
 
             return records;

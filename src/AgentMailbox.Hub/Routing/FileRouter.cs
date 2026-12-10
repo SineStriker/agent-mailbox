@@ -35,8 +35,8 @@ internal sealed class FileRouter
 
     public async Task HandleRequestAsync(HubSession session, FileRequestFrame frame, CancellationToken cancellationToken)
     {
-        // The value of Source sent by the daemon is ignored. The authenticated machine of the session replaces it.
-        FileRequestFrame request = frame with { Source = session.MachineId };
+        // The values of Source and WriteId sent by the daemon are ignored. The authenticated machine of the session replaces Source.
+        FileRequestFrame request = frame with { Source = session.MachineId, WriteId = null };
         string? error = null;
         string? detail = null;
         if (!Identifier.IsValid(frame.Agent) || !Identifier.IsValid(frame.Target))

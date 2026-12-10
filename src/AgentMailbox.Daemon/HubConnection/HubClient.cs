@@ -309,7 +309,7 @@ internal sealed class HubClient
             }
             else
             {
-                FileOutcome outcome = await _files.ExecuteAsync(request.Source, request.Agent, request.Query, cancellationToken);
+                FileOutcome outcome = await _files.ExecuteAsync(request.Source, request.Agent, request.Query, cancellationToken, request.WriteId);
                 response = new FileResponseFrame(request.RequestId, outcome.Error, outcome.Detail, outcome.Result);
             }
 

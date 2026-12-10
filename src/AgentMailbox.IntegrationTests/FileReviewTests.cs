@@ -111,6 +111,12 @@ public sealed class FileReviewTests : IAsyncLifetime
         string notice = await WaitForNoticeAsync("Done: file write to gpu2:repo");
         Assert.Contains($"ok      write repo/train.py sha256 {Sha("import torch\nlr = 0.01\n")}", notice, StringComparison.Ordinal);
         Assert.Equal("import torch\nlr = 0.01\n", File.ReadAllText(Gpu("train.py")));
+
+        // Both audit logs name the write in the preview and in the execution, and the hub also when it holds the write.
+        Assert.Equal(["preview", "pending_review", "ok"],
+            _cluster.HubStore.FileAudit(10).Reverse().Where(r => r.WriteId == writeId).Select(r => r.Result));
+        string[] lines = await File.ReadAllLinesAsync(Path.Combine(_cluster.DirectoryOf("gpu2"), "data", "audit.log"), TestContext.Current.CancellationToken);
+        Assert.Equal(2, lines.Count(line => line.Contains($"\"write_id\":\"{writeId}\"", StringComparison.Ordinal)));
         Assert.Equal(ReviewOutcome.AlreadyDecided, (await _cluster.Review.ApproveAsync("bob", item.Id, null, TestContext.Current.CancellationToken)).Outcome);
     }
 

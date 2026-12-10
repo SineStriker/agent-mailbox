@@ -126,7 +126,8 @@ internal sealed class FileRequestSender
             result,
             value?.Sha256 ?? value?.Status?.Sha256,
             value?.PreviousSha256,
-            query.Operation == FileOperation.Move ? Truncate(query.Destination) : null));
+            query.Operation == FileOperation.Move ? Truncate(query.Destination) : null,
+            request.WriteId));
     }
 
     private static string Truncate(string? value) => value is null ? "" : value.Length > 4_096 ? value[..4_096] : value;

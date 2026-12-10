@@ -152,6 +152,12 @@ internal sealed partial class HubStore : IDisposable
             Execute("ALTER TABLE file_audit ADD COLUMN previous_sha256 TEXT; ALTER TABLE file_audit ADD COLUMN destination TEXT;");
         }
 
+        // Databases of milestone M4c lack the reference to the review of a write.
+        if (!Column("file_audit", "write_id"))
+        {
+            Execute("ALTER TABLE file_audit ADD COLUMN write_id TEXT;");
+        }
+
         // Databases of milestone M1 keep undelivered recipients in the state submitted without a copy.
         // They passed no review, therefore they are routed with the submitted content.
         Execute("""

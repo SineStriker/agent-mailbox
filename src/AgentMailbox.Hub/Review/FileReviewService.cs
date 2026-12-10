@@ -71,13 +71,14 @@ internal sealed class FileReviewService
     public async Task<FileResponseFrame> HoldAsync(FileRequestFrame request, bool outbound, CancellationToken cancellationToken)
     {
         string source = request.Source!;
+        string writeId = MessageId.New(_time.GetUtcNow());
+        request = request with { WriteId = writeId };
         FileResponseFrame preview = await _sender.SendAsync(request with { Query = request.Query with { Preview = true } }, cancellationToken);
         if (preview.Error is not null || preview.Result is not { } result)
         {
             return preview;
         }
 
-        string writeId = MessageId.New(_time.GetUtcNow());
         FileQuery pinned;
         var shown = new StringBuilder();
         List<FileBatchEntry>? entries = null;
@@ -239,7 +240,7 @@ internal sealed class FileReviewService
                 return;
             }
 
-            var request = new FileRequestFrame(writeId, write.Agent, write.Target, write.Query, write.Source);
+            var request = new FileRequestFrame(writeId, write.Agent, write.Target, write.Query, write.Source, writeId);
             FileResponseFrame response = await _sender.SendAsync(request, CancellationToken.None);
             if (response.Error == ErrorCodes.TargetOffline)
             {
