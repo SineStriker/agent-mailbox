@@ -26,7 +26,10 @@ internal static class HubApplication
     {
         DataDirectory.Create(options.DataDirectory);
 
-        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
+        {
+            WebRootPath = options.WebRoot ?? HubOptions.DefaultWebRoot,
+        });
         builder.WebHost.UseUrls(options.Urls);
         configureLogging?.Invoke(builder.Logging);
         builder.Services.AddSingleton(new HubStore(options.DatabasePath));
@@ -43,10 +46,35 @@ internal static class HubApplication
         WebApplication app = builder.Build();
         ConnectionRegistry sessions = app.Services.GetRequiredService<ConnectionRegistry>();
         app.Lifetime.ApplicationStopping.Register(sessions.AbortAll);
+        app.Use(AddSecurityHeaders);
+        app.UseStaticFiles();
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
         app.Map(ProtocolConstants.WebSocketPath, AcceptDaemonAsync);
         app.MapConsoleApi();
+
+        // The console is a single-page application. Paths without a file extension that match no
+        // endpoint, such as /review, return its index page. ConsoleEndpoints maps unknown API paths
+        // to 404, therefore those are never answered with the page.
+        app.MapFallbackToFile("index.html");
         return app;
+    }
+
+    /// <summary>
+    /// Adds the security headers of the console to every response.
+    /// </summary>
+    /// <remarks>
+    /// The content security policy allows scripts and styles only from the hub. Message bodies under
+    /// review are untrusted and the console renders them as text, so the policy is a second barrier
+    /// against script injection. <c>frame-ancestors 'none'</c> prevents clickjacking of review actions.
+    /// </remarks>
+    private static Task AddSecurityHeaders(HttpContext context, Func<Task> next)
+    {
+        IHeaderDictionary headers = context.Response.Headers;
+        headers.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+        headers.XContentTypeOptions = "nosniff";
+        headers.XFrameOptions = "DENY";
+        headers["Referrer-Policy"] = "no-referrer";
+        return next();
     }
 
     private static async Task AcceptDaemonAsync(HttpContext context)

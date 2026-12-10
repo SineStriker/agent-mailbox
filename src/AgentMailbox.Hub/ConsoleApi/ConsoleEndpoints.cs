@@ -68,6 +68,9 @@ internal static class ConsoleEndpoints
         session.MapGet("/machines", ListMachines);
         session.MapGet("/machines/{id}/policy", GetPolicy);
         session.MapPut("/machines/{id}/policy", PutPolicyAsync);
+
+        // An unknown API path returns a JSON error rather than the index page of the console.
+        api.Map("/{**path}", () => Error(StatusCodes.Status404NotFound, ErrorCodes.NotFound, "Unknown API path."));
     }
 
     private static async ValueTask<object?> CheckRequestAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)

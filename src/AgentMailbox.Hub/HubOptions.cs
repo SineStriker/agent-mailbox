@@ -5,8 +5,18 @@ namespace AgentMailbox.Hub;
 /// </summary>
 /// <param name="DataDirectory">The directory that holds the hub database. The directory is created with mode 0700.</param>
 /// <param name="Urls">The URLs Kestrel listens on, for example <c>http://0.0.0.0:8765</c>.</param>
-internal sealed record HubOptions(string DataDirectory, string Urls)
+/// <param name="WebRoot">The directory of the console files, or <see langword="null"/> for <see cref="DefaultWebRoot"/>.</param>
+internal sealed record HubOptions(string DataDirectory, string Urls, string? WebRoot = null)
 {
+    /// <summary>
+    /// Returns the default directory of the console files, <c>wwwroot</c> next to the hub executable.
+    /// </summary>
+    /// <remarks>
+    /// The directory is resolved against the executable rather than the working directory, so that an
+    /// installed hub serves its own console from any working directory.
+    /// </remarks>
+    public static string DefaultWebRoot => Path.Combine(AppContext.BaseDirectory, "wwwroot");
+
     /// <summary>
     /// The default listening URL.
     /// </summary>

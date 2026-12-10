@@ -33,10 +33,11 @@ internal sealed class TestCluster : IAsyncDisposable
     /// <summary>
     /// Starts the hub on a free loopback port.
     /// </summary>
-    public async Task StartHubAsync()
+    /// <param name="webRoot">The directory of the console files. Default: an empty directory.</param>
+    public async Task StartHubAsync(string? webRoot = null)
     {
         _hub = HubApplication.Create(
-            new HubOptions(Path.Combine(_root, "hub"), "http://127.0.0.1:0"),
+            new HubOptions(Path.Combine(_root, "hub"), "http://127.0.0.1:0", webRoot ?? Directory.CreateDirectory(Path.Combine(_root, "wwwroot")).FullName),
             logging => logging.ClearProviders());
         await _hub.StartAsync();
         HubUrl = _hub.Services.GetRequiredService<IServer>().Features.GetRequiredFeature<IServerAddressesFeature>().Addresses.Single();

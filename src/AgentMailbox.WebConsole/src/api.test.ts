@@ -1,0 +1,140 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import { ApiError, ConsoleApi, csrfHeader } from './api'
+
+interface Call {
+  path: string
+  init: RequestInit
+}
+
+/** Returns a client whose fetch records the calls and answers with the given responses in order. */
+function client(...responses: Response[]) {
+  const calls: Call[] = []
+  const api = new ConsoleApi(async (path, init) => {
+    calls.push({ path, init })
+    const response = responses.shift()
+    if (!response) {
+      throw new TypeError('Failed to fetch')
+    }
+    return response
+  })
+  return { api, calls }
+}
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+const headers = (call: Call | undefined) => (call?.init.headers ?? {}) as Record<string, string>
+
+describe('ConsoleApi', () => {
+  it('sends the CSRF header on requests other than GET only', async () => {
+    const { api, calls } = client(json([]), new Response(null, { status: 204 }))
+
+    await api.reviewItems()
+    await api.approve('01JF3ZABCDEFGHJKMNPQRSTVWX')
+
+    expect(headers(calls[0])[csrfHeader]).toBeUndefined()
+    expect(headers(calls[1])[csrfHeader]).toBe('1')
+    expect(calls[1]?.init.method).toBe('POST')
+  })
+
+  it('sends credentials only to the same origin', async () => {
+    const { api, calls } = client(json([]))
+
+    await api.machines()
+
+    expect(calls[0]?.init.credentials).toBe('same-origin')
+  })
+
+  it('sends the login as JSON', async () => {
+    const { api, calls } = client(json({ user: 'alice', machines: ['ws1'] }))
+
+    expect(await api.login('alice', 'secret')).toEqual({ user: 'alice', machines: ['ws1'] })
+    expect(calls[0]?.path).toBe('/api/login')
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ user: 'alice', password: 'secret' })
+  })
+
+  it('sends only the edited fields when approving', async () => {
+    const { api, calls } = client(new Response(null, { status: 204 }))
+
+    await api.approve('id', { subject: 'New' })
+
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ subject: 'New' })
+  })
+
+  it('omits an empty rejection comment', async () => {
+    const { api, calls } = client(new Response(null, { status: 204 }), new Response(null, { status: 204 }))
+
+    await api.reject('id', '')
+    await api.reject('id', 'Too expensive.')
+
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({})
+    expect(JSON.parse(calls[1]?.init.body as string)).toEqual({ comment: 'Too expensive.' })
+  })
+
+  it('escapes identifiers in paths', async () => {
+    const { api, calls } = client(new Response(null, { status: 204 }), json({}))
+
+    await api.approve('../machines/ws1/policy')
+    await api.policy('a/b')
+
+    expect(calls[0]?.path).toBe('/api/review/items/..%2Fmachines%2Fws1%2Fpolicy/approve')
+    expect(calls[1]?.path).toBe('/api/machines/a%2Fb/policy')
+  })
+
+  it('sends the policy text unchanged and returns the normalized policy', async () => {
+    const { api, calls } = client(json({ outbound: { default: 'auto', rules: [] } }))
+
+    const saved = await api.setPolicy('ws1', '{ "outbound": { "default": "auto" } }')
+
+    expect(calls[0]?.init.method).toBe('PUT')
+    expect(calls[0]?.init.body).toBe('{ "outbound": { "default": "auto" } }')
+    expect(JSON.parse(saved)).toEqual({ outbound: { default: 'auto', rules: [] } })
+  })
+
+  it('reports API errors with their code and detail', async () => {
+    const { api } = client(json({ code: 'already_decided', detail: 'Review item x was already decided.' }, 409))
+
+    const error = await api.approve('x').catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ status: 409, code: 'already_decided', message: 'Review item x was already decided.' })
+  })
+
+  it('reports a non-JSON error body by status', async () => {
+    const { api } = client(new Response('<html>Bad Gateway</html>', { status: 502, statusText: 'Bad Gateway' }))
+
+    await expect(api.machines()).rejects.toMatchObject({ status: 502, code: 'http_502' })
+  })
+
+  it('reports a network failure', async () => {
+    const { api } = client()
+
+    await expect(api.machines()).rejects.toMatchObject({ status: 0, code: 'network' })
+  })
+
+  it('reports an ended session to the application', async () => {
+    const { api } = client(json({ code: 'unauthorized', detail: 'Not logged in.' }, 401))
+    const onUnauthorized = vi.fn()
+    api.onUnauthorized = onUnauthorized
+
+    await expect(api.reviewItems()).rejects.toMatchObject({ status: 401 })
+    expect(onUnauthorized).toHaveBeenCalledOnce()
+  })
+
+  it('returns null for a missing session without reporting it', async () => {
+    const { api } = client(json({ code: 'unauthorized', detail: 'Not logged in.' }, 401))
+    const onUnauthorized = vi.fn()
+    api.onUnauthorized = onUnauthorized
+
+    expect(await api.session()).toBeNull()
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it('does not report a failed login as an ended session', async () => {
+    const { api } = client(json({ code: 'unauthorized', detail: 'Wrong user name or password.' }, 401))
+    const onUnauthorized = vi.fn()
+    api.onUnauthorized = onUnauthorized
+
+    await expect(api.login('alice', 'wrong')).rejects.toMatchObject({ code: 'unauthorized' })
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+})

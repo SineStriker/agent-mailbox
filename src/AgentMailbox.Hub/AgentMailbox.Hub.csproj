@@ -12,6 +12,11 @@
     <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>
 
+  <!-- The console files are built by src/AgentMailbox.WebConsole into wwwroot and served next to the executable. -->
+  <ItemGroup>
+    <Content Update="wwwroot/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="AgentMailbox.Hub.Tests" />
     <InternalsVisibleTo Include="AgentMailbox.IntegrationTests" />

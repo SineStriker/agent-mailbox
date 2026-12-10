@@ -6,3 +6,6 @@ obj/
 .vs/
 .vscode/
 .cache/
+
+# Build output of src/AgentMailbox.WebConsole
+src/AgentMailbox.Hub/wwwroot/
