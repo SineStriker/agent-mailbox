@@ -1,0 +1,290 @@
+using System.Net;
+using System.Text.Json;
+
+using AgentMailbox.Hub.Accounts;
+using AgentMailbox.Hub.Review;
+
+namespace AgentMailbox.IntegrationTests;
+
+/// <summary>
+/// Tests the console API end to end over HTTP.
+/// </summary>
+public sealed class ConsoleApiTests : IAsyncLifetime
+{
+    private readonly TestCluster _cluster = new();
+    private ConsoleClient _alice = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        await _cluster.StartHubAsync();
+        _cluster.RegisterMachine("ws1");
+        _cluster.RegisterMachine("gpu2");
+
+        // alice owns ws1, bob owns gpu2.
+        Assert.True(_cluster.HubStore.AddUser("alice", PasswordHasher.Hash("password-a", 1_000)));
+        Assert.True(_cluster.HubStore.AddUser("bob", PasswordHasher.Hash("password-b", 1_000)));
+        Assert.True(_cluster.HubStore.AddOwner("ws1", "alice"));
+        Assert.True(_cluster.HubStore.AddOwner("gpu2", "bob"));
+        Assert.True(_cluster.HubStore.SetPolicy("ws1", ReviewPolicy.Parse("""{ "outbound": { "default": "review" } }""").ToJson()));
+        _cluster.StartDaemon("ws1");
+        _cluster.StartDaemon("gpu2");
+
+        _alice = new ConsoleClient(_cluster.HubUrl);
+        Assert.Equal(HttpStatusCode.OK, (await _alice.LoginAsync("alice", "password-a")).Status);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _alice.Dispose();
+        await _cluster.DisposeAsync();
+    }
+
+    private async Task<(string MessageId, string ItemId)> SendHeldAsync()
+    {
+        CliResult sent = await _cluster.MailboxAsync("ws1", "claude", "send", "--to", "codex@gpu2", "--subject", "Run the benchmark", "--body", "Use the full dataset.");
+        Assert.Equal(0, sent.ExitCode);
+        string id = sent.FirstLine;
+        await TestCluster.WaitUntilAsync(
+            () => Task.FromResult(_cluster.Review.ListPending("alice").Any(item => item.Content.Id == id)),
+            "the message is held for review");
+        return (id, _cluster.Review.ListPending("alice").Single(item => item.Content.Id == id).Id);
+    }
+
+    private Task WaitForInboxAsync(string machine, string agent, string text) => TestCluster.WaitUntilAsync(
+        async () => (await _cluster.MailboxAsync(machine, agent, "inbox")).Output.Contains(text, StringComparison.Ordinal),
+        $"the inbox of {agent}@{machine} contains {text}");
+
+    [Fact]
+    public async Task Login_SetsAStrictHttpOnlyCookieAndReturnsOwnedMachines()
+    {
+        using var client = new ConsoleClient(_cluster.HubUrl);
+
+        ApiResponse login = await client.LoginAsync("alice", "password-a");
+
+        Assert.Equal(HttpStatusCode.OK, login.Status);
+        Assert.Equal("alice", login.Json.GetProperty("user").GetString());
+        Assert.Equal(["ws1"], login.Json.GetProperty("machines").EnumerateArray().Select(m => m.GetString()));
+        Assert.NotNull(login.SetCookie);
+        Assert.Contains("mailbox_session=", login.SetCookie, StringComparison.Ordinal);
+        Assert.Contains("httponly", login.SetCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("samesite=strict", login.SetCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/session")).Status);
+    }
+
+    [Theory]
+    [InlineData("alice", "password-b")]
+    [InlineData("nobody", "password-a")]
+    public async Task Login_WrongCredentials_Returns401WithoutCookie(string user, string password)
+    {
+        using var client = new ConsoleClient(_cluster.HubUrl);
+
+        ApiResponse login = await client.LoginAsync(user, password);
+
+        Assert.Equal((HttpStatusCode.Unauthorized, "unauthorized"), (login.Status, login.ErrorCode));
+        Assert.Null(login.SetCookie);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/session")).Status);
+    }
+
+    [Fact]
+    public async Task Login_RepeatedFailures_LockTheUser()
+    {
+        using var client = new ConsoleClient(_cluster.HubUrl);
+        for (int i = 0; i < PasswordAuthenticator.MaxConsecutiveFailures; i++)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.LoginAsync("bob", "wrong-password")).Status);
+        }
+
+        ApiResponse login = await client.LoginAsync("bob", "password-b");
+
+        Assert.Equal((HttpStatusCode.TooManyRequests, "rate_limited"), (login.Status, login.ErrorCode));
+    }
+
+    [Fact]
+    public async Task Login_MalformedBody_Returns400()
+    {
+        using var client = new ConsoleClient(_cluster.HubUrl);
+
+        ApiResponse login = await client.PostAsync("/api/login", """{ "user": "alice" }""");
+
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid_request"), (login.Status, login.ErrorCode));
+    }
+
+    [Fact]
+    public async Task PostWithoutCsrfHeader_IsRejected()
+    {
+        (_, string itemId) = await SendHeldAsync();
+        using var client = new ConsoleClient(_cluster.HubUrl);
+
+        ApiResponse login = await client.SendAsync(HttpMethod.Post, "/api/login", """{ "user": "alice", "password": "password-a" }""", csrf: false);
+        ApiResponse approve = await _alice.SendAsync(HttpMethod.Post, $"/api/review/items/{itemId}/approve", csrf: false);
+
+        Assert.Equal((HttpStatusCode.Forbidden, "csrf"), (login.Status, login.ErrorCode));
+        Assert.Equal((HttpStatusCode.Forbidden, "csrf"), (approve.Status, approve.ErrorCode));
+        Assert.Single(_cluster.Review.ListPending("alice"));
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/session")]
+    [InlineData("GET", "/api/review/items")]
+    [InlineData("GET", "/api/machines")]
+    [InlineData("GET", "/api/machines/ws1/policy")]
+    [InlineData("POST", "/api/review/items/01JF3ZABCDEFGHJKMNPQRSTVWX/approve")]
+    [InlineData("PUT", "/api/machines/ws1/policy")]
+    public async Task WithoutSession_Returns401(string method, string path)
+    {
+        using var client = new ConsoleClient(_cluster.HubUrl);
+
+        ApiResponse response = await client.SendAsync(new HttpMethod(method), path, method == "GET" ? null : "{}");
+
+        Assert.Equal((HttpStatusCode.Unauthorized, "unauthorized"), (response.Status, response.ErrorCode));
+    }
+
+    [Fact]
+    public async Task ReviewItems_ListsPendingItemsOfOwnedMachines()
+    {
+        (string id, string itemId) = await SendHeldAsync();
+
+        ApiResponse items = await _alice.GetAsync("/api/review/items");
+
+        JsonElement item = Assert.Single(items.Json.EnumerateArray());
+        Assert.Equal(itemId, item.GetProperty("item_id").GetString());
+        Assert.Equal("outbound", item.GetProperty("stage").GetString());
+        Assert.Equal(id, item.GetProperty("message").GetProperty("id").GetString());
+        Assert.Equal("Use the full dataset.", item.GetProperty("message").GetProperty("body").GetString());
+    }
+
+    [Fact]
+    public async Task Approve_DeliversAndASecondDecisionConflicts()
+    {
+        (string id, string itemId) = await SendHeldAsync();
+
+        ApiResponse approve = await _alice.PostAsync($"/api/review/items/{itemId}/approve");
+        ApiResponse again = await _alice.PostAsync($"/api/review/items/{itemId}/reject", """{ "comment": "late" }""");
+
+        Assert.Equal(HttpStatusCode.NoContent, approve.Status);
+        Assert.Equal((HttpStatusCode.Conflict, "already_decided"), (again.Status, again.ErrorCode));
+        await WaitForInboxAsync("gpu2", "codex", id);
+    }
+
+    [Fact]
+    public async Task Approve_WithEdit_DeliversTheEditedMessage()
+    {
+        (_, string itemId) = await SendHeldAsync();
+
+        ApiResponse approve = await _alice.PostAsync($"/api/review/items/{itemId}/approve", """{ "subject": "Run the small benchmark" }""");
+
+        Assert.Equal(HttpStatusCode.NoContent, approve.Status);
+        await WaitForInboxAsync("gpu2", "codex", "Run the small benchmark");
+    }
+
+    [Fact]
+    public async Task Approve_InvalidEdit_Returns400AndKeepsItemPending()
+    {
+        (_, string itemId) = await SendHeldAsync();
+
+        ApiResponse approve = await _alice.PostAsync($"/api/review/items/{itemId}/approve", """{ "subject": "" }""");
+
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid_request"), (approve.Status, approve.ErrorCode));
+        Assert.Single(_cluster.Review.ListPending("alice"));
+    }
+
+    [Fact]
+    public async Task Approve_UnknownField_Returns400()
+    {
+        (_, string itemId) = await SendHeldAsync();
+
+        ApiResponse approve = await _alice.PostAsync($"/api/review/items/{itemId}/approve", """{ "to": ["evil@gpu2"] }""");
+
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid_request"), (approve.Status, approve.ErrorCode));
+        Assert.Single(_cluster.Review.ListPending("alice"));
+    }
+
+    [Fact]
+    public async Task Reject_SendsNoticeWithComment()
+    {
+        (_, string itemId) = await SendHeldAsync();
+
+        ApiResponse reject = await _alice.PostAsync($"/api/review/items/{itemId}/reject", """{ "comment": "Too expensive." }""");
+
+        Assert.Equal(HttpStatusCode.NoContent, reject.Status);
+        await WaitForInboxAsync("ws1", "claude", "Rejected: Run the benchmark");
+    }
+
+    [Fact]
+    public async Task NonOwner_CannotSeeOrDecideOrReadPolicies()
+    {
+        (_, string itemId) = await SendHeldAsync();
+        using var bob = new ConsoleClient(_cluster.HubUrl);
+        Assert.Equal(HttpStatusCode.OK, (await bob.LoginAsync("bob", "password-b")).Status);
+
+        Assert.Empty((await bob.GetAsync("/api/review/items")).Json.EnumerateArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.PostAsync($"/api/review/items/{itemId}/approve")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.PostAsync($"/api/review/items/{itemId}/reject")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.GetAsync("/api/machines/ws1/policy")).Status);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await bob.SendAsync(HttpMethod.Put, "/api/machines/ws1/policy", """{ "outbound": { "default": "auto" } }""")).Status);
+        Assert.Single(_cluster.Review.ListPending("alice"));
+        Assert.Contains("\"review\"", _cluster.HubStore.GetPolicy("ws1"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Machines_ReportsOnlineStateAndPendingCount()
+    {
+        await SendHeldAsync();
+
+        JsonElement machine = Assert.Single((await _alice.GetAsync("/api/machines")).Json.EnumerateArray());
+
+        Assert.Equal("ws1", machine.GetProperty("id").GetString());
+        Assert.True(machine.GetProperty("online").GetBoolean());
+        Assert.Equal(1, machine.GetProperty("pending_reviews").GetInt32());
+    }
+
+    [Fact]
+    public async Task Policy_PutReplacesThePolicyAndTakesEffect()
+    {
+        ApiResponse put = await _alice.SendAsync(HttpMethod.Put, "/api/machines/ws1/policy", """{ "outbound": { "default": "auto" } }""");
+
+        Assert.Equal(HttpStatusCode.OK, put.Status);
+        Assert.Equal("auto", (await _alice.GetAsync("/api/machines/ws1/policy")).Json.GetProperty("outbound").GetProperty("default").GetString());
+        CliResult sent = await _cluster.MailboxAsync("ws1", "claude", "send", "--to", "codex@gpu2", "--subject", "Unreviewed", "--body", "b");
+        await WaitForInboxAsync("gpu2", "codex", sent.FirstLine);
+    }
+
+    [Fact]
+    public async Task Policy_PutInvalid_Returns400AndKeepsThePolicy()
+    {
+        string before = _cluster.HubStore.GetPolicy("ws1")!;
+
+        ApiResponse put = await _alice.SendAsync(HttpMethod.Put, "/api/machines/ws1/policy", """{ "outbound": { "default": "auto" }, "inbund": {} }""");
+
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid_request"), (put.Status, put.ErrorCode));
+        Assert.Equal(before, _cluster.HubStore.GetPolicy("ws1"));
+    }
+
+    [Fact]
+    public async Task Logout_EndsTheSession()
+    {
+        Assert.Equal(HttpStatusCode.NoContent, (await _alice.PostAsync("/api/logout")).Status);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _alice.GetAsync("/api/session")).Status);
+    }
+
+    [Fact]
+    public async Task PasswordChange_EndsExistingSessions()
+    {
+        Assert.True(_cluster.HubStore.SetPassword("alice", PasswordHasher.Hash("password-new", 1_000)));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _alice.GetAsync("/api/session")).Status);
+    }
+
+    [Fact]
+    public async Task Responses_AreNotCached()
+    {
+        ApiResponse session = await _alice.GetAsync("/api/session");
+
+        Assert.Equal(HttpStatusCode.OK, session.Status);
+        using var http = new HttpClient();
+        using HttpResponseMessage raw = await http.GetAsync(new Uri(new Uri(_cluster.HubUrl), "/api/session"), TestContext.Current.CancellationToken);
+        Assert.Equal("no-store", raw.Headers.CacheControl?.ToString());
+    }
+}

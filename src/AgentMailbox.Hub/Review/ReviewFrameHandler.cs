@@ -37,7 +37,7 @@ internal sealed class ReviewFrameHandler
     {
         ReviewResponseFrame response = Authenticate(session, frame.RequestId, frame.User, frame.Password)
             ?? new ReviewResponseFrame(frame.RequestId, Entries: _review.ListPending(frame.User, session.MachineId)
-                .Select(item => new ReviewEntry(item.Id, item.Stage, item.Machine, item.Content, item.CreatedAt))
+                .Select(item => item.ToEntry())
                 .ToList());
         await session.Channel.SendAsync(response, cancellationToken);
     }

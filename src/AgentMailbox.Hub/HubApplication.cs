@@ -5,6 +5,7 @@ using AgentMailbox.Hub.Authentication;
 using AgentMailbox.Hub.Review;
 using AgentMailbox.Hub.Routing;
 using AgentMailbox.Hub.Storage;
+using AgentMailbox.Hub.WebConsole;
 using AgentMailbox.Protocol;
 
 using Microsoft.Extensions.Primitives;
@@ -36,6 +37,7 @@ internal static class HubApplication
         builder.Services.AddSingleton<PasswordAuthenticator>();
         builder.Services.AddSingleton<ReviewService>();
         builder.Services.AddSingleton<ReviewFrameHandler>();
+        builder.Services.AddSingleton<ConsoleSessionStore>();
         builder.Services.AddSingleton<MessageRouter>();
 
         WebApplication app = builder.Build();
@@ -43,6 +45,7 @@ internal static class HubApplication
         app.Lifetime.ApplicationStopping.Register(sessions.AbortAll);
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
         app.Map(ProtocolConstants.WebSocketPath, AcceptDaemonAsync);
+        app.MapConsoleApi();
         return app;
     }
 

@@ -40,4 +40,9 @@ internal sealed record ReviewItem(
     /// The state of a rejected item.
     /// </summary>
     public const string Rejected = "rejected";
+
+    /// <summary>
+    /// Returns the form of the item presented to owners.
+    /// </summary>
+    public ReviewEntry ToEntry() => new(Id, Stage, Machine, Content, CreatedAt);
 }

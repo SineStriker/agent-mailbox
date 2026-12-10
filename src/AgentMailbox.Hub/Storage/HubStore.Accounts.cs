@@ -117,4 +117,23 @@ internal sealed partial class HubStore
             return owners;
         }
     }
+
+    /// <summary>
+    /// Returns the machines that <paramref name="userName"/> owns, sorted.
+    /// </summary>
+    public IReadOnlyList<string> OwnedMachines(string userName)
+    {
+        lock (_lock)
+        {
+            using SqliteCommand command = Command("SELECT machine FROM owners WHERE user_name = $user ORDER BY machine", ("$user", userName));
+            using SqliteDataReader reader = command.ExecuteReader();
+            var machines = new List<string>();
+            while (reader.Read())
+            {
+                machines.Add(reader.GetString(0));
+            }
+
+            return machines;
+        }
+    }
 }
