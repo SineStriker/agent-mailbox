@@ -46,6 +46,14 @@ npm run build
 
    然后运行 `mailboxd`。
 
+   hub 所在机器上的 agent 同样经由本机的 daemon 收发消息。hub 以独立的系统用户运行，该机器的 daemon 以普通方式注册，经由 loopback 连接 hub。hub 同时在 loopback 上以 HTTP 监听，例如 `--urls "https://0.0.0.0:8765;http://127.0.0.1:8766"`，daemon 的配置为：
+
+   ```toml
+   machine_id = "hubhost"
+   hub_url = "http://127.0.0.1:8766"
+   token_file = "token"
+   ```
+
    也可以经由 SSH 连接 hub，不使用 token 与 TLS 证书。hub 以专用系统用户（例如 `mailbox`）运行，以 `mailbox-hub machine add ws1 --ssh-key ws1.pub` 注册机器，并将输出的一行追加到该用户的 `~/.ssh/authorized_keys`。该行将公钥限定为只能启动 `mailbox-hub relay`，持有私钥也无法在 hub 主机上执行命令。daemon 的配置为：
 
    ```toml

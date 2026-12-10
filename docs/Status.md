@@ -112,6 +112,11 @@ M1（基本收发）与 M2（审核）已实现。M2 分为 M2a（hub 侧审核�
 - 测试：端到端 4 个（出站审核项通知发起方机器并带数量、入站审核项只通知目标机器、审核项处理后不再通知且新审核项再次通知、重连后重新通知）；通知文本、各平台命令与文本校验 10 个；配置默认关闭 1 个。缺陷重放：数量未增加也发送、向所有机器发送总数，均被测试发现。第一次重放未被发现，原因是测试只等待序列出现而不检查其后没有多余的通知，已补充该检查。
 - 未实测：WSL toast。本机 WSL 与 Windows 的互操作在测试时不可用（`UtilAcceptVsock` 超时），toast 脚本未能运行。本机未安装 `notify-send`，macOS 无测试环境。
 
+## 多机测试环境与同机部署
+
+- `src/docker/cluster.sh` 以 Docker 启动 hub 与三台机器并执行 8 个场景，说明见 `docs/MultiMachineTest.md`。脚本尚未运行：编写时本机的 Docker 引擎无响应。
+- 同机部署采用 loopback WebSocket，不实现新的传输方式，取舍见 `docs/claude/SameMachineTransport.md`。README 补充了同机部署的配置示例；hub 同时监听 HTTPS 与 loopback HTTP 已以构建的程序实测。
+
 ## 通用类库
 
 - 与业务无关的组件移入三个通用类库：`Foundation.Text`（unified diff 的生成与严格应用、glob、ULID）、`Foundation.IO`（逐级打开、不跟随符号链接的原生文件访问）与 `Foundation.Security`（密码哈希）。各类库以自身的异常类型报告错误，`FileSystem` 经由 `NativeFileAccess` 将其转换为文件系统的错误码。项目依赖见 `docs/Development.md` 的结构一节。
