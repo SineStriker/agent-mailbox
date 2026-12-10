@@ -44,7 +44,8 @@ internal sealed class TestCluster : IAsyncDisposable
     /// <param name="time">The clock of the hub. Default: the system clock.</param>
     /// <param name="tls">The PEM files of the certificate and key. If set, the hub listens on https.</param>
     /// <param name="allowHttp">The value of <see cref="HubOptions.AllowHttp"/>.</param>
-    public async Task StartHubAsync(string? webRoot = null, TimeSpan? fileRequestTimeout = null, TimeProvider? time = null, (string Certificate, string Key)? tls = null, bool allowHttp = false)
+    /// <param name="reviewNotifyInterval">The value of <see cref="HubOptions.ReviewNotifyInterval"/>.</param>
+    public async Task StartHubAsync(string? webRoot = null, TimeSpan? fileRequestTimeout = null, TimeProvider? time = null, (string Certificate, string Key)? tls = null, bool allowHttp = false, TimeSpan? reviewNotifyInterval = null)
     {
         _hub = HubApplication.Create(
             new HubOptions(
@@ -54,7 +55,8 @@ internal sealed class TestCluster : IAsyncDisposable
                 fileRequestTimeout,
                 tls?.Certificate,
                 tls?.Key,
-                allowHttp),
+                allowHttp,
+                reviewNotifyInterval),
             logging => logging.ClearProviders(),
             time);
         await _hub.StartAsync();

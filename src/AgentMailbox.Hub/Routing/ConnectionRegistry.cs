@@ -43,6 +43,11 @@ internal sealed class ConnectionRegistry
     public HubSession? Find(string machineId) => _sessions.GetValueOrDefault(machineId);
 
     /// <summary>
+    /// Returns a snapshot of the registered sessions.
+    /// </summary>
+    public IReadOnlyList<HubSession> Sessions() => [.. _sessions.Values];
+
+    /// <summary>
     /// Aborts every session.
     /// </summary>
     /// <remarks>

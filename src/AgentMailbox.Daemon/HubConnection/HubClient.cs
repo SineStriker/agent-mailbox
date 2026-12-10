@@ -66,6 +66,11 @@ internal sealed class HubClient
     public event Action<IReadOnlyList<string>>? MessageReceived;
 
     /// <summary>
+    /// Raised with the number of pending review items of the machine when the hub reports that the number increased.
+    /// </summary>
+    public event Action<int>? ReviewPending;
+
+    /// <summary>
     /// Returns whether the client is connected and authenticated.
     /// </summary>
     public bool IsConnected => _channel is not null;
@@ -252,6 +257,10 @@ internal sealed class HubClient
 
             case FileResponseFrame response:
                 Complete(response.RequestId, response);
+                break;
+
+            case ReviewNotifyFrame notify:
+                ReviewPending?.Invoke(notify.Pending);
                 break;
 
             case FileRequestFrame request:

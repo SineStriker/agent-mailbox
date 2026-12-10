@@ -4,6 +4,7 @@ using AgentMailbox.Daemon.Configuration;
 using AgentMailbox.Daemon.Files;
 using AgentMailbox.Daemon.HubConnection;
 using AgentMailbox.Daemon.LocalServer;
+using AgentMailbox.Daemon.Notification;
 using AgentMailbox.Daemon.Storage;
 using AgentMailbox.Daemon.Wake;
 using AgentMailbox.FileSystem.Roots;
@@ -43,6 +44,11 @@ internal sealed class DaemonHost : IDisposable
         Hub = new HubClient(config, _store, files, log);
         _wake = new WakeService(_store, config.WakeLogDirectory, config.WakeDelayOrDefault, log);
         Hub.MessageReceived += _wake.OnMessageReceived;
+        if (config.DesktopNotifications)
+        {
+            Hub.ReviewPending += new DesktopNotifier(config.MachineId, log).Show;
+        }
+
         _server = new LocalSocketServer(config.SocketPath, new RequestHandler(config, _store, Hub, files, _wake), log);
     }
 

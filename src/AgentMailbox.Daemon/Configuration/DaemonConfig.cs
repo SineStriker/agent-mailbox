@@ -26,6 +26,7 @@ namespace AgentMailbox.Daemon.Configuration;
 /// <param name="SshIdentity">The absolute path of the private SSH key of the SSH transport.</param>
 /// <param name="SshKnownHosts">The absolute path of the known_hosts file of the SSH transport, or <see langword="null"/> for the default of ssh.</param>
 /// <param name="SshCommand">The ssh executable of the SSH transport.</param>
+/// <param name="DesktopNotifications">Whether the daemon shows a desktop notification when review items of the machine are pending. Default: off.</param>
 /// <param name="HubCertificates">The certificates that the hub certificate must chain to, instead of the trust store of the system, or <see langword="null"/> to use the system.</param>
 /// <param name="WakeDelay">The merge window of wake commands. Default: <see cref="DefaultWakeDelay"/>.</param>
 internal sealed record DaemonConfig(
@@ -41,7 +42,8 @@ internal sealed record DaemonConfig(
     X509Certificate2Collection? HubCertificates = null,
     string? SshIdentity = null,
     string? SshKnownHosts = null,
-    string SshCommand = "ssh")
+    string SshCommand = "ssh",
+    bool DesktopNotifications = false)
 {
     /// <summary>
     /// Returns whether the daemon connects over the SSH transport.
@@ -161,7 +163,8 @@ internal sealed record DaemonConfig(
             ReadRoots(file.Roots ?? [], baseDir),
             limits,
             maxRequests,
-            HubCertificates: file.HubCertificate is null ? null : ReadCertificates(ResolvePath(file.HubCertificate, baseDir)));
+            HubCertificates: file.HubCertificate is null ? null : ReadCertificates(ResolvePath(file.HubCertificate, baseDir)),
+            DesktopNotifications: file.DesktopNotifications ?? false);
     }
 
     /// <summary>
@@ -196,7 +199,8 @@ internal sealed record DaemonConfig(
             maxRequests,
             SshIdentity: identity,
             SshKnownHosts: file.SshKnownHosts is null ? null : ResolvePath(file.SshKnownHosts, baseDir),
-            SshCommand: file.SshCommand ?? "ssh");
+            SshCommand: file.SshCommand ?? "ssh",
+            DesktopNotifications: file.DesktopNotifications ?? false);
     }
 
     private static X509Certificate2Collection ReadCertificates(string path)

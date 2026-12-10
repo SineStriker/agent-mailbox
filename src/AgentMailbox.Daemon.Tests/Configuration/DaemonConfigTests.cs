@@ -40,6 +40,19 @@ public sealed class DaemonConfigTests : IDisposable
     }
 
     [Fact]
+    public void Load_DesktopNotifications_DefaultsToOff()
+    {
+        const string Base = """
+            machine_id = "ws1"
+            hub_url = "wss://hub.example.org"
+            token_file = "token"
+
+            """;
+        Assert.False(DaemonConfig.Load(Write(Base)).DesktopNotifications);
+        Assert.True(DaemonConfig.Load(Write(Base + "desktop_notifications = true\n")).DesktopNotifications);
+    }
+
+    [Fact]
     public void Load_DesignExample_ReadsRootsAndLimits()
     {
         // The file layout of docs/Design.md section 11.2.

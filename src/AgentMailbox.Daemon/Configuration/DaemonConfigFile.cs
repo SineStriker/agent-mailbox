@@ -40,6 +40,9 @@ internal sealed class DaemonConfigFile
     [TomlPropertyName("data_dir")]
     public string? DataDir { get; set; }
 
+    [TomlPropertyName("desktop_notifications")]
+    public bool? DesktopNotifications { get; set; }
+
     [TomlPropertyName("ssh_identity")]
     public string? SshIdentity { get; set; }
 

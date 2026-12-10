@@ -50,6 +50,32 @@ internal sealed partial class HubStore
     }
 
     /// <summary>
+    /// Returns the number of pending message and file review items of each machine that has any.
+    /// </summary>
+    public IReadOnlyDictionary<string, int> PendingReviewCounts()
+    {
+        lock (_lock)
+        {
+            using SqliteCommand command = Command(
+                """
+                SELECT machine, COUNT(*) FROM (
+                    SELECT machine FROM review_items WHERE status = 'pending'
+                    UNION ALL
+                    SELECT machine FROM file_review_items WHERE status = 'pending')
+                GROUP BY machine
+                """);
+            using SqliteDataReader reader = command.ExecuteReader();
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            while (reader.Read())
+            {
+                counts[reader.GetString(0)] = reader.GetInt32(1);
+            }
+
+            return counts;
+        }
+    }
+
+    /// <summary>
     /// Returns an item of a machine that <paramref name="userName"/> owns, or <see langword="null"/>.
     /// </summary>
     public ReviewItem? FindReviewItem(string itemId, string userName)

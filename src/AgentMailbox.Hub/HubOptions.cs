@@ -11,6 +11,7 @@ namespace AgentMailbox.Hub;
 /// <param name="FileRequestTimeout">The time to wait for the target of a file request, or <see langword="null"/> for <see cref="DefaultFileRequestTimeout"/>.</param>
 /// <param name="CertificatePath">The PEM file of the TLS certificate, required by <c>https</c> URLs.</param>
 /// <param name="KeyPath">The PEM file of the private key of the TLS certificate.</param>
+/// <param name="ReviewNotifyInterval">The interval at which the hub checks for new review items to notify, or <see langword="null"/> for <see cref="DefaultReviewNotifyInterval"/>.</param>
 /// <param name="AllowHttp">Whether <c>http</c> URLs may listen on addresses other than loopback, which requires a TLS-terminating reverse proxy in front of the hub.</param>
 internal sealed record HubOptions(
     string DataDirectory,
@@ -19,8 +20,19 @@ internal sealed record HubOptions(
     TimeSpan? FileRequestTimeout = null,
     string? CertificatePath = null,
     string? KeyPath = null,
-    bool AllowHttp = false)
+    bool AllowHttp = false,
+    TimeSpan? ReviewNotifyInterval = null)
 {
+    /// <summary>
+    /// The default of <see cref="ReviewNotifyInterval"/>.
+    /// </summary>
+    public static readonly TimeSpan DefaultReviewNotifyInterval = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Returns <see cref="ReviewNotifyInterval"/> or its default.
+    /// </summary>
+    public TimeSpan ReviewNotifyIntervalOrDefault => ReviewNotifyInterval ?? DefaultReviewNotifyInterval;
+
     /// <summary>
     /// Checks the listening URLs against the TLS settings.
     /// </summary>
