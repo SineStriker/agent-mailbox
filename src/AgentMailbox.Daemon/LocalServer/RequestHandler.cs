@@ -1,0 +1,143 @@
+using AgentMailbox.Daemon.Configuration;
+using AgentMailbox.Daemon.HubConnection;
+using AgentMailbox.Daemon.Storage;
+using AgentMailbox.Protocol;
+using AgentMailbox.Protocol.Addressing;
+using AgentMailbox.Protocol.Local;
+using AgentMailbox.Protocol.Messages;
+
+namespace AgentMailbox.Daemon.LocalServer;
+
+/// <summary>
+/// Answers the requests that the CLI sends over the local socket.
+/// </summary>
+internal sealed class RequestHandler
+{
+    private readonly DaemonConfig _config;
+    private readonly DaemonStore _store;
+    private readonly HubClient _hub;
+
+    /// <summary>
+    /// Initializes a handler.
+    /// </summary>
+    public RequestHandler(DaemonConfig config, DaemonStore store, HubClient hub)
+    {
+        _config = config;
+        _store = store;
+        _hub = hub;
+    }
+
+    /// <summary>
+    /// Returns the response to <paramref name="request"/>.
+    /// </summary>
+    public async Task<LocalResponse> HandleAsync(LocalRequest request, CancellationToken cancellationToken)
+    {
+        string? agent = request switch
+        {
+            SendRequest r => r.Agent,
+            InboxRequest r => r.Agent,
+            ReadRequest r => r.Agent,
+            SentRequest r => r.Agent,
+            _ => null,
+        };
+        if (agent is not null && !Identifier.IsValid(agent))
+        {
+            return new ErrorResponse(ErrorCodes.MissingAgent,
+                $"Invalid agent name '{agent}'. Set {ProtocolConstants.AgentEnvironmentVariable} or pass --as.");
+        }
+
+        return request switch
+        {
+            SendRequest r => await SendAsync(r, cancellationToken),
+            InboxRequest r => new InboxResponse(_store.Inbox(r.Agent, r.IncludeRead)),
+            ReadRequest r => await ReadAsync(r, cancellationToken),
+            SentRequest r => new SentResponse(_store.Sent(r.Agent, Math.Clamp(r.Limit, 1, 500))),
+            StatusRequest => new StatusResponse(_config.MachineId, _config.HubUri.ToString(), _hub.IsConnected, _store.QueuedCount()),
+            _ => new ErrorResponse(ErrorCodes.InvalidRequest, $"Unsupported request {request.GetType().Name}."),
+        };
+    }
+
+    private async Task<LocalResponse> SendAsync(SendRequest request, CancellationToken cancellationToken)
+    {
+        var invalid = new List<string>();
+        List<AgentAddress> to = ParseAddresses(request.To, invalid);
+        List<AgentAddress> cc = ParseAddresses(request.Cc, invalid);
+        if (invalid.Count > 0)
+        {
+            return new ErrorResponse(ErrorCodes.InvalidRequest, $"Invalid recipient address: {string.Join(", ", invalid)}. Use agent@machine.");
+        }
+
+        var from = new AgentAddress(request.Agent, _config.MachineId);
+        cc.RemoveAll(address => address == from);
+
+        string id = MessageId.New();
+        string thread = id;
+        if (request.InReplyTo is not null)
+        {
+            if (!MessageId.IsValid(request.InReplyTo))
+            {
+                return new ErrorResponse(ErrorCodes.InvalidRequest, $"Invalid message identifier '{request.InReplyTo}'.");
+            }
+
+            thread = _store.FindThread(request.InReplyTo) ?? request.InReplyTo;
+        }
+
+        var message = new MailMessage
+        {
+            Id = id,
+            Thread = thread,
+            InReplyTo = request.InReplyTo,
+            From = from,
+            To = to,
+            Cc = cc,
+            Kind = request.Kind,
+            Subject = request.Subject.Trim(),
+            Body = request.Body,
+            CreatedAt = DateTimeOffset.UtcNow,
+        };
+
+        string? violation = MessageValidator.Validate(message);
+        if (violation is not null)
+        {
+            return new ErrorResponse(ErrorCodes.InvalidRequest, violation);
+        }
+
+        _store.QueueOutgoing(message);
+        await _hub.TrySubmitAsync(message, cancellationToken);
+        return new SendResponse(message.Id, DeliveryStatus.Queued);
+    }
+
+    private async Task<LocalResponse> ReadAsync(ReadRequest request, CancellationToken cancellationToken)
+    {
+        (MailMessage Message, bool NewlyRead)? result = _store.Read(request.Agent, request.MessageId);
+        if (result is not { } found)
+        {
+            return new ErrorResponse(ErrorCodes.NotFound, $"Message {request.MessageId} is not in the mailbox of {request.Agent}.");
+        }
+
+        if (found.NewlyRead)
+        {
+            await _hub.TryReportReadAsync(found.Message.Id, request.Agent, cancellationToken);
+        }
+
+        return new ReadResponse(found.Message);
+    }
+
+    private static List<AgentAddress> ParseAddresses(IEnumerable<string> texts, List<string> invalid)
+    {
+        var addresses = new List<AgentAddress>();
+        foreach (string text in texts)
+        {
+            if (AgentAddress.TryParse(text.Trim()) is { } address)
+            {
+                addresses.Add(address);
+            }
+            else
+            {
+                invalid.Add(text);
+            }
+        }
+
+        return addresses;
+    }
+}

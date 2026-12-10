@@ -1,0 +1,230 @@
+using System.Globalization;
+using System.Net.WebSockets;
+
+using AgentMailbox.Daemon.Configuration;
+using AgentMailbox.Daemon.Storage;
+using AgentMailbox.Protocol;
+using AgentMailbox.Protocol.Addressing;
+using AgentMailbox.Protocol.Frames;
+using AgentMailbox.Protocol.Messages;
+using AgentMailbox.Protocol.Transport;
+
+namespace AgentMailbox.Daemon.HubConnection;
+
+/// <summary>
+/// Maintains the WebSocket connection to the hub and exchanges frames with it.
+/// </summary>
+/// <remarks>
+/// The client reconnects with exponential backoff. After each connection it resubmits queued
+/// messages and unreported read states, because frames sent before a disconnection may be lost.
+/// The hub treats repeated submissions as idempotent.
+/// </remarks>
+internal sealed class HubClient
+{
+    private static readonly TimeSpan MinBackoff = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(30);
+
+    private readonly DaemonConfig _config;
+    private readonly DaemonStore _store;
+    private readonly DaemonLog _log;
+    private volatile FrameChannel? _channel;
+
+    /// <summary>
+    /// Initializes a client. The client connects when <see cref="RunAsync"/> is called.
+    /// </summary>
+    public HubClient(DaemonConfig config, DaemonStore store, DaemonLog log)
+    {
+        _config = config;
+        _store = store;
+        _log = log;
+    }
+
+    /// <summary>
+    /// Raised after a received message is stored in at least one new inbox entry.
+    /// </summary>
+    public event Action<MailMessage>? MessageReceived;
+
+    /// <summary>
+    /// Returns whether the client is connected and authenticated.
+    /// </summary>
+    public bool IsConnected => _channel is not null;
+
+    /// <summary>
+    /// Connects and reconnects to the hub until <paramref name="cancellationToken"/> is canceled.
+    /// </summary>
+    public async Task RunAsync(CancellationToken cancellationToken)
+    {
+        TimeSpan backoff = MinBackoff;
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                bool authenticated = await ConnectOnceAsync(cancellationToken);
+                if (authenticated)
+                {
+                    backoff = MinBackoff;
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex) when (ex is WebSocketException or IOException or InvalidDataException or UnauthorizedAccessException or HttpRequestException)
+            {
+                _log.Warn($"Hub connection failed: {ex.Message}");
+            }
+            finally
+            {
+                _channel = null;
+            }
+
+            try
+            {
+                await Task.Delay(backoff, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            backoff = TimeSpan.FromTicks(Math.Min(backoff.Ticks * 2, MaxBackoff.Ticks));
+        }
+    }
+
+    /// <summary>
+    /// Submits <paramref name="message"/> if connected. A message that cannot be sent stays queued and is resubmitted after the next connection.
+    /// </summary>
+    public Task TrySubmitAsync(MailMessage message, CancellationToken cancellationToken) =>
+        TrySendAsync(new MessageSendFrame(message), cancellationToken);
+
+    /// <summary>
+    /// Reports a read state if connected.
+    /// </summary>
+    public async Task TryReportReadAsync(string messageId, string agent, CancellationToken cancellationToken)
+    {
+        if (await TrySendAsync(new MessageAckFrame(messageId, DeliveryStatus.Read, agent), cancellationToken))
+        {
+            _store.MarkReadReported(messageId, agent);
+        }
+    }
+
+    /// <summary>
+    /// Connects once and handles frames until the connection ends.
+    /// </summary>
+    /// <returns>Whether the hub authenticated the daemon.</returns>
+    private async Task<bool> ConnectOnceAsync(CancellationToken cancellationToken)
+    {
+        string token = (await File.ReadAllTextAsync(_config.TokenFile, cancellationToken)).Trim();
+        using var socket = new ClientWebSocket();
+        socket.Options.SetRequestHeader("Authorization", $"Bearer {token}");
+        socket.Options.SetRequestHeader(ProtocolConstants.ProtocolVersionHeader, ProtocolConstants.ProtocolVersion.ToString(CultureInfo.InvariantCulture));
+        socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
+        await socket.ConnectAsync(_config.HubUri, cancellationToken);
+
+        var channel = new FrameChannel(socket);
+        if (await channel.ReceiveAsync(cancellationToken) is not HelloFrame hello)
+        {
+            throw new InvalidDataException("The hub did not send a hello frame.");
+        }
+
+        if (hello.MachineId != _config.MachineId)
+        {
+            // Continuing would make every submission fail with sender_mismatch.
+            throw new InvalidDataException($"The token belongs to machine '{hello.MachineId}', but machine_id is '{_config.MachineId}'.");
+        }
+
+        _channel = channel;
+        _log.Info($"Connected to {_config.HubUri} as {_config.MachineId}");
+
+        foreach (MailMessage message in _store.QueuedOutgoing())
+        {
+            await channel.SendAsync(new MessageSendFrame(message), cancellationToken);
+        }
+
+        foreach ((string messageId, string agent) in _store.UnreportedReads())
+        {
+            await channel.SendAsync(new MessageAckFrame(messageId, DeliveryStatus.Read, agent), cancellationToken);
+            _store.MarkReadReported(messageId, agent);
+        }
+
+        while (await channel.ReceiveAsync(cancellationToken) is Frame frame)
+        {
+            await HandleAsync(channel, frame, cancellationToken);
+        }
+
+        _log.Info("The hub closed the connection");
+        return true;
+    }
+
+    private async Task HandleAsync(FrameChannel channel, Frame frame, CancellationToken cancellationToken)
+    {
+        switch (frame)
+        {
+            case MessageSubmittedFrame submitted:
+                _store.MarkSubmitted(submitted.MessageId);
+                break;
+
+            case ErrorFrame { MessageId: string messageId } error:
+                _log.Warn($"The hub rejected message {messageId}: {error.Code}: {error.Detail}");
+                _store.MarkFailed(messageId, $"{error.Code}: {error.Detail}");
+                break;
+
+            case ErrorFrame error:
+                _log.Warn($"The hub reported an error: {error.Code}: {error.Detail}");
+                break;
+
+            case MessageDeliverFrame deliver:
+                await HandleDeliveryAsync(channel, deliver.Message, cancellationToken);
+                break;
+
+            case MessageReceiptFrame receipt:
+                _store.UpdateReceipt(receipt.MessageId, receipt.Recipient, receipt.Status);
+                break;
+
+            default:
+                _log.Warn($"Ignored unexpected frame {frame.GetType().Name}");
+                break;
+        }
+    }
+
+    private async Task HandleDeliveryAsync(FrameChannel channel, MailMessage message, CancellationToken cancellationToken)
+    {
+        string[] agents = message.AllRecipients()
+            .Where(r => r.Machine == _config.MachineId)
+            .Select(r => r.Agent)
+            .ToArray();
+        if (agents.Length == 0)
+        {
+            _log.Warn($"Ignored message {message.Id} without a recipient on this machine");
+            return;
+        }
+
+        if (_store.StoreIncoming(message, agents))
+        {
+            _log.Info($"Received message {message.Id} from {message.From}");
+            MessageReceived?.Invoke(message);
+        }
+
+        // A repeated delivery is acknowledged again because the previous acknowledgement may have been lost.
+        await channel.SendAsync(new MessageAckFrame(message.Id, DeliveryStatus.Delivered), cancellationToken);
+    }
+
+    private async Task<bool> TrySendAsync(Frame frame, CancellationToken cancellationToken)
+    {
+        FrameChannel? channel = _channel;
+        if (channel is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            await channel.SendAsync(frame, cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+}

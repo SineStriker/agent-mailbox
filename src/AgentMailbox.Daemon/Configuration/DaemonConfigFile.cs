@@ -1,0 +1,42 @@
+using Tomlyn.Serialization;
+
+namespace AgentMailbox.Daemon.Configuration;
+
+/// <summary>
+/// The TOML representation of the daemon configuration file, see <c>docs/Design.md</c> section 11.2.
+/// </summary>
+/// <remarks>
+/// The type mirrors the file layout. <see cref="DaemonConfig"/> holds the validated values.
+/// </remarks>
+internal sealed class DaemonConfigFile
+{
+    /// <summary>
+    /// The machine identifier registered on the hub.
+    /// </summary>
+    [TomlPropertyName("machine_id")]
+    public string? MachineId { get; set; }
+
+    /// <summary>
+    /// The base URL of the hub, with scheme <c>ws</c>, <c>wss</c>, <c>http</c> or <c>https</c>.
+    /// </summary>
+    [TomlPropertyName("hub_url")]
+    public string? HubUrl { get; set; }
+
+    /// <summary>
+    /// The file that contains the machine token.
+    /// </summary>
+    [TomlPropertyName("token_file")]
+    public string? TokenFile { get; set; }
+
+    /// <summary>
+    /// The path of the local socket. Optional.
+    /// </summary>
+    [TomlPropertyName("socket_path")]
+    public string? SocketPath { get; set; }
+
+    /// <summary>
+    /// The directory of the daemon database. Optional.
+    /// </summary>
+    [TomlPropertyName("data_dir")]
+    public string? DataDir { get; set; }
+}

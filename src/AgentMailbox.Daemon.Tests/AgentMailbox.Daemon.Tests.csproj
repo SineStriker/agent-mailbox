@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../AgentMailbox.Daemon/AgentMailbox.Daemon.csproj" />
+  </ItemGroup>
+</Project>

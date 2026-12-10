@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>mailboxd</AssemblyName>
+    <RootNamespace>AgentMailbox.Daemon</RootNamespace>
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../AgentMailbox.Protocol/AgentMailbox.Protocol.csproj" />
+    <ProjectReference Include="../AgentMailbox.FileSystem/AgentMailbox.FileSystem.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="Tomlyn" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentMailbox.Daemon.Tests" />
+    <InternalsVisibleTo Include="AgentMailbox.IntegrationTests" />
+  </ItemGroup>
+</Project>
