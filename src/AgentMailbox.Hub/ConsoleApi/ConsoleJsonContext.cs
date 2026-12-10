@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 using AgentMailbox.Protocol.Review;
 
-namespace AgentMailbox.Hub.WebConsole;
+namespace AgentMailbox.Hub.ConsoleApi;
 
 /// <summary>
 /// The source-generated JSON context of the console API.

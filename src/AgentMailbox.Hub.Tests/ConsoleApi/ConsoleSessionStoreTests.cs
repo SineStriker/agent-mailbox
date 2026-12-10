@@ -1,10 +1,10 @@
 using AgentMailbox.Hub.Accounts;
+using AgentMailbox.Hub.ConsoleApi;
 using AgentMailbox.Hub.Storage;
-using AgentMailbox.Hub.WebConsole;
 
 using Microsoft.Data.Sqlite;
 
-namespace AgentMailbox.Hub.Tests.WebConsole;
+namespace AgentMailbox.Hub.Tests.ConsoleApi;
 
 public sealed class ConsoleSessionStoreTests : IDisposable
 {

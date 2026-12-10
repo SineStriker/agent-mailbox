@@ -1,4 +1,4 @@
-namespace AgentMailbox.Hub.WebConsole;
+namespace AgentMailbox.Hub.ConsoleApi;
 
 /// <summary>
 /// The body of <c>POST /api/review/items/{id}/approve</c>.

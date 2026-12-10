@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace AgentMailbox.Hub.WebConsole;
+namespace AgentMailbox.Hub.ConsoleApi;
 
 /// <summary>
 /// The body of <c>POST /api/login</c>.

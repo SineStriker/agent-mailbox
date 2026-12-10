@@ -1,4 +1,4 @@
-namespace AgentMailbox.Hub.WebConsole;
+namespace AgentMailbox.Hub.ConsoleApi;
 
 /// <summary>
 /// The body of an error response of the console API.

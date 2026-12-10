@@ -1,4 +1,4 @@
-namespace AgentMailbox.Hub.WebConsole;
+namespace AgentMailbox.Hub.ConsoleApi;
 
 /// <summary>
 /// A login session of the console.

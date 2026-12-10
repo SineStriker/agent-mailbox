@@ -2,10 +2,10 @@ using System.Net.WebSockets;
 
 using AgentMailbox.Hub.Accounts;
 using AgentMailbox.Hub.Authentication;
+using AgentMailbox.Hub.ConsoleApi;
 using AgentMailbox.Hub.Review;
 using AgentMailbox.Hub.Routing;
 using AgentMailbox.Hub.Storage;
-using AgentMailbox.Hub.WebConsole;
 using AgentMailbox.Protocol;
 
 using Microsoft.Extensions.Primitives;

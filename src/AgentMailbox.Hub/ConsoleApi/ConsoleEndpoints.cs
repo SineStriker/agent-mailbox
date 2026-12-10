@@ -12,7 +12,7 @@ using AgentMailbox.Protocol.Review;
 
 using Microsoft.AspNetCore.Http.Features;
 
-namespace AgentMailbox.Hub.WebConsole;
+namespace AgentMailbox.Hub.ConsoleApi;
 
 /// <summary>
 /// Maps the JSON API of the console, specified in <c>docs/Review.md</c> section 8.
@@ -29,7 +29,7 @@ namespace AgentMailbox.Hub.WebConsole;
 /// <c>docs/Design.md</c> section 7.1. A machine or an item that the user does not own is reported as not found.
 /// </para>
 /// </remarks>
-internal static class ConsoleApi
+internal static class ConsoleEndpoints
 {
     /// <summary>
     /// The name of the session cookie.
@@ -110,7 +110,7 @@ internal static class ConsoleApi
             return invalid!;
         }
 
-        ILogger logger = loggers.CreateLogger(typeof(ConsoleApi));
+        ILogger logger = loggers.CreateLogger(typeof(ConsoleEndpoints));
         switch (authenticator.Check(request.User, request.Password))
         {
             case LoginOutcome.Locked:
@@ -236,7 +236,7 @@ internal static class ConsoleApi
             return MachineNotFound(id);
         }
 
-        loggers.CreateLogger(typeof(ConsoleApi)).LogInformation("{User} changed the review policy of {Machine}", User(http), id);
+        loggers.CreateLogger(typeof(ConsoleEndpoints)).LogInformation("{User} changed the review policy of {Machine}", User(http), id);
         return Results.Text(json, "application/json", Encoding.UTF8);
     }
 

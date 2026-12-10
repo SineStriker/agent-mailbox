@@ -1,4 +1,4 @@
-namespace AgentMailbox.Hub.WebConsole;
+namespace AgentMailbox.Hub.ConsoleApi;
 
 /// <summary>
 /// Describes the logged-in user.

@@ -3,7 +3,7 @@ using System.Text;
 
 using AgentMailbox.Hub.Storage;
 
-namespace AgentMailbox.Hub.WebConsole;
+namespace AgentMailbox.Hub.ConsoleApi;
 
 /// <summary>
 /// Keeps the console sessions in memory, as specified in <c>docs/Review.md</c> section 8.
