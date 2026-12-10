@@ -46,6 +46,15 @@ npm run build
 
    然后运行 `mailboxd`。
 
+   也可以经由 SSH 连接 hub，不使用 token 与 TLS 证书。hub 以专用系统用户（例如 `mailbox`）运行，以 `mailbox-hub machine add ws1 --ssh-key ws1.pub` 注册机器，并将输出的一行追加到该用户的 `~/.ssh/authorized_keys`。该行将公钥限定为只能启动 `mailbox-hub relay`，持有私钥也无法在 hub 主机上执行命令。daemon 的配置为：
+
+   ```toml
+   machine_id = "ws1"
+   hub_url = "ssh://mailbox@hub.example.org"
+   ssh_identity = "ssh/ws1"          # 专用私钥，不要使用用户的默认私钥
+   ssh_known_hosts = "ssh/known_hosts"
+   ```
+
 3. agent 使用 `mailbox` 命令收发消息：
 
    ```bash

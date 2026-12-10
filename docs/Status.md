@@ -100,6 +100,12 @@ M1（基本收发）与 M2（审核）已实现。M2 分为 M2a（hub 侧审核�
 - 测试：证书的生成、PEM 读写与私钥权限；以真实 TLS 握手校验受信任证书、其他证书、主机名不符与过期证书；hub 的监听地址校验；daemon 配置的明文拒绝与证书读取；端到端的 TLS 收发、证书不受信任时不连接、HTTPS 与代理模式下 cookie 的 `Secure`。缺陷重放：忽略主机名不符、接受任意证书链，均被测试发现。
 - 实测：以构建的程序生成证书，hub 以 HTTPS 监听，daemon 以 `hub_certificate` 连接成功；curl 以该证书登录控制台，cookie 为 `secure; samesite=strict; httponly`；不信任该证书的 curl 拒绝连接。
 
+## SSH 传输已实现
+
+- `hub_url` 为 `ssh://user@host[:port]` 时，daemon 以固定选项调用本机的 `ssh`，连接 hub 主机上运行 hub 的系统用户。`mailbox-hub machine add <id> --ssh-key <公钥>` 输出带有 `restrict` 与强制命令 `mailbox-hub relay` 的 `authorized_keys` 行。relay 将连接转发到 hub 数据目录下权限为 `0600` 的 `hub.sock`，机器 ID 只取自强制命令。WebSocket 与 SSH 两种连接共用同一会话逻辑。详见 `docs/Design.md` 第 10 节。
+- 测试：以脚本代替 `ssh`、直接运行构建的 relay 的端到端测试 12 个（`hub.sock` 权限、SSH 与 WebSocket daemon 互发消息、hub 重启后重连、未注册的机器、强制命令与 `machine_id` 不符、开场行无效、协议版本不符、hub 未运行、非法机器 ID）；`authorized_keys` 行的生成与公钥、路径校验 12 个；daemon 的 SSH 配置、`ssh` 参数与私钥缺失 11 个。缺陷重放：hub 接受未注册的机器、daemon 不检查私钥存在，均被测试发现。
+- 未实测：真实的 sshd。端到端测试不经过 sshd，强制命令、`restrict` 与登录 shell 的行为留待 Docker 多机环境验证。
+
 ## 通用类库
 
 - 与业务无关的组件移入三个通用类库：`Foundation.Text`（unified diff 的生成与严格应用、glob、ULID）、`Foundation.IO`（逐级打开、不跟随符号链接的原生文件访问）与 `Foundation.Security`（密码哈希）。各类库以自身的异常类型报告错误，`FileSystem` 经由 `NativeFileAccess` 将其转换为文件系统的错误码。项目依赖见 `docs/Development.md` 的结构一节。
