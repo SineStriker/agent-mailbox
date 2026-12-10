@@ -68,6 +68,17 @@ internal sealed partial class DaemonStore : IDisposable
                 working_directory TEXT NOT NULL,
                 registered_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS agents (
+                agent TEXT PRIMARY KEY,
+                harness TEXT,
+                harness_version TEXT,
+                model TEXT,
+                description TEXT,
+                workdir TEXT,
+                session TEXT,
+                registered_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
             """);
     }
 
@@ -413,19 +424,19 @@ internal sealed partial class DaemonStore : IDisposable
         command.ExecuteNonQuery();
     }
 
-    private int Run(string sql, params (string Name, object Value)[] parameters)
+    private int Run(string sql, params (string Name, object? Value)[] parameters)
     {
         using SqliteCommand command = Command(sql, parameters);
         return command.ExecuteNonQuery();
     }
 
-    private SqliteCommand Command(string sql, params (string Name, object Value)[] parameters)
+    private SqliteCommand Command(string sql, params (string Name, object? Value)[] parameters)
     {
         SqliteCommand command = _connection.CreateCommand();
         command.CommandText = sql;
-        foreach ((string name, object value) in parameters)
+        foreach ((string name, object? value) in parameters)
         {
-            command.Parameters.AddWithValue(name, value);
+            command.Parameters.AddWithValue(name, value ?? DBNull.Value);
         }
 
         return command;

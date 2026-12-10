@@ -61,6 +61,18 @@ internal static class MailboxCommandLine
         """;
 
     /// <summary>
+    /// The help text of <c>mailbox agent</c>, see <c>docs/Design.md</c> section 4.1.
+    /// </summary>
+    private const string AgentDescriptionText = """
+        Register the profile of an agent with the daemon of this machine.
+        The harness, its version, the model and the description are reported to the hub, and the machines
+        that the owners allow to see this machine show them in 'mailbox agents'. The working directory and
+        the session stay on this machine. The profile is informational: review and file access never depend on it.
+
+        Example: mailbox agent set --as claude --harness claude-code --model claude-opus-5-5 --description "Runs GPU benchmarks"
+        """;
+
+    /// <summary>
     /// Returns the command tree. Each invocation of a command calls <paramref name="run"/> with the handler of that command.
     /// </summary>
     /// <param name="run">Connects to the daemon and calls the handler. The flag specifies whether the command requires an agent name.</param>
@@ -106,6 +118,14 @@ internal static class MailboxCommandLine
             Leaf("show", "Show the wake command", static (c, client, p, agent, ct) => c.WakeShowAsync(client, p, agent, ct)),
             Leaf("clear", "Remove the wake command", static (c, client, p, agent, ct) => c.WakeClearAsync(client, p, agent, ct)),
         });
+        root.Add(new Command("agent", AgentDescriptionText)
+        {
+            Leaf("set", "Create or change the profile. Only the given fields change", static (c, client, p, agent, ct) => c.AgentSetAsync(client, p, agent, ct), true,
+                Harness, HarnessVersion, Model, AgentDescription, Workdir, Session),
+            Leaf("show", "Show the profile", static (c, client, p, agent, ct) => c.AgentShowAsync(client, p, agent, ct)),
+            Leaf("clear", "Remove the profile. The wake command is kept", static (c, client, p, agent, ct) => c.AgentClearAsync(client, p, agent, ct)),
+        });
+        root.Add(Leaf("agents", "List the machines that this machine may see, their agents and roots", static (c, client, p, _, ct) => c.AgentsAsync(client, p, ct), false));
         root.Add(CreateReview(run));
         root.Add(CreateFiles(Leaf));
         return root;

@@ -154,6 +154,36 @@ internal static class CliOptions
         Description = "Print the planned operations without changing files",
     };
 
+    public static readonly Option<string> Harness = new("--harness")
+    {
+        Description = "The program that runs the agent, for example claude-code, codex or tmux. An empty value clears the field",
+    };
+
+    public static readonly Option<string> HarnessVersion = new("--harness-version")
+    {
+        Description = "The version of the harness",
+    };
+
+    public static readonly Option<string> Model = new("--model")
+    {
+        Description = "The model of the agent, for example claude-opus-5-5",
+    };
+
+    public static readonly Option<string> AgentDescription = new("--description")
+    {
+        Description = "One sentence about the duties of the agent, at most 200 characters. Other machines may see it",
+    };
+
+    public static readonly Option<string> Workdir = new("--workdir")
+    {
+        Description = "The absolute working directory of the agent. Not reported to the hub",
+    };
+
+    public static readonly Option<string> Session = new("--session")
+    {
+        Description = "The session identifier of the agent. Not reported to the hub",
+    };
+
     public static readonly Argument<string> MessageId = new("message-id") { Description = "Message identifier" };
 
     public static readonly Argument<string> ItemId = new("item-id") { Description = "Review item identifier" };

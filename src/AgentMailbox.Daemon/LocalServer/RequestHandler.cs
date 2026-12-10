@@ -5,6 +5,7 @@ using AgentMailbox.Daemon.Storage;
 using AgentMailbox.Daemon.Wake;
 using AgentMailbox.Protocol;
 using AgentMailbox.Protocol.Addressing;
+using AgentMailbox.Protocol.Agents;
 using AgentMailbox.Protocol.Frames;
 using AgentMailbox.Protocol.Local;
 using AgentMailbox.Protocol.Messages;
@@ -51,6 +52,9 @@ internal sealed class RequestHandler
             WakeShowRequest r => r.Agent,
             WakeClearRequest r => r.Agent,
             WaitRequest r => r.Agent,
+            AgentSetRequest r => r.Agent,
+            AgentShowRequest r => r.Agent,
+            AgentClearRequest r => r.Agent,
             _ => null,
         };
         if (agent is not null && !Identifier.IsValid(agent))
@@ -69,9 +73,13 @@ internal sealed class RequestHandler
             ReviewListRequest r => await ReviewListAsync(r, cancellationToken),
             ReviewActionRequest r => await ReviewActionAsync(r, cancellationToken),
             FileRequest r => await FileAsync(r, cancellationToken),
-            WakeSetRequest r => SetWake(r),
+            WakeSetRequest r => await ReportingAsync(SetWake(r), cancellationToken),
             WakeShowRequest r => new WakeResponse(r.Agent, _store.GetWake(r.Agent)),
-            WakeClearRequest r => new WakeResponse(r.Agent, _store.ClearWake(r.Agent)),
+            WakeClearRequest r => await ReportingAsync(new WakeResponse(r.Agent, _store.ClearWake(r.Agent)), cancellationToken),
+            AgentSetRequest r => await ReportingAsync(SetProfile(r), cancellationToken),
+            AgentShowRequest r => new AgentResponse(r.Agent, _store.GetProfile(r.Agent), _store.GetWake(r.Agent) is not null),
+            AgentClearRequest r => await ReportingAsync(new AgentResponse(r.Agent, _store.ClearProfile(r.Agent), _store.GetWake(r.Agent) is not null), cancellationToken),
+            DirectoryRequest => await DirectoryAsync(cancellationToken),
             WaitRequest r => new WaitResponse(await _wake.WaitAsync(r.Agent, cancellationToken)),
             _ => new ErrorResponse(ErrorCodes.InvalidRequest, $"Unsupported request {request.GetType().Name}."),
         };
@@ -113,6 +121,56 @@ internal sealed class RequestHandler
         _store.SetWake(request.Agent, command);
         return new WakeResponse(request.Agent, command);
     }
+
+    /// <summary>
+    /// Reports the machine information to the hub if <paramref name="response"/> indicates a change, then returns <paramref name="response"/>.
+    /// </summary>
+    private async Task<LocalResponse> ReportingAsync(LocalResponse response, CancellationToken cancellationToken)
+    {
+        if (response is not ErrorResponse)
+        {
+            await _hub.ReportInfoAsync(cancellationToken);
+        }
+
+        return response;
+    }
+
+    private LocalResponse SetProfile(AgentSetRequest request)
+    {
+        static bool Empty(string? value) => string.IsNullOrEmpty(value);
+        string? invalid =
+            !Empty(request.Harness) && !AgentProfileRules.IsToken(request.Harness!) ? "harness"
+            : !Empty(request.HarnessVersion) && !AgentProfileRules.IsToken(request.HarnessVersion!) ? "harness version"
+            : !Empty(request.Model) && !AgentProfileRules.IsToken(request.Model!) ? "model"
+            : null;
+        if (invalid is not null)
+        {
+            return new ErrorResponse(ErrorCodes.InvalidRequest, $"The {invalid} must have 1 to 64 characters from A-Z a-z 0-9 . _ - /.");
+        }
+
+        if (request.Description is not null && !AgentProfileRules.IsDescription(request.Description))
+        {
+            return new ErrorResponse(ErrorCodes.InvalidRequest, $"The description must have at most {AgentProfileRules.MaxDescriptionLength} characters and no control characters.");
+        }
+
+        if (request.Session is not null && !AgentProfileRules.IsSession(request.Session))
+        {
+            return new ErrorResponse(ErrorCodes.InvalidRequest, $"The session must have at most {AgentProfileRules.MaxSessionLength} characters and no control characters.");
+        }
+
+        if (!Empty(request.Workdir) && !Path.IsPathFullyQualified(request.Workdir!))
+        {
+            return new ErrorResponse(ErrorCodes.InvalidRequest, $"The working directory '{request.Workdir}' is not an absolute path.");
+        }
+
+        AgentProfile profile = _store.SetProfile(request, DateTimeOffset.UtcNow);
+        return new AgentResponse(request.Agent, profile, _store.GetWake(request.Agent) is not null);
+    }
+
+    private async Task<LocalResponse> DirectoryAsync(CancellationToken cancellationToken) =>
+        await _hub.RequestDirectoryAsync(cancellationToken) is { } response
+            ? new DirectoryResponse(response.Machines)
+            : HubUnavailable();
 
     private async Task<LocalResponse> SendAsync(SendRequest request, CancellationToken cancellationToken)
     {

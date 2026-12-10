@@ -22,13 +22,15 @@ internal sealed class MessageRouter
     private readonly ReviewFrameHandler _review;
     private readonly FileRouter _files;
     private readonly FileReviewService _fileReviews;
+    private readonly MachineDirectory _directory;
     private readonly ILogger<MessageRouter> _logger;
 
     /// <summary>
     /// Initializes a router.
     /// </summary>
-    public MessageRouter(HubStore store, PolicyEvaluator policies, Dispatcher dispatcher, ReviewFrameHandler review, FileRouter files, FileReviewService fileReviews, ILogger<MessageRouter> logger)
+    public MessageRouter(HubStore store, PolicyEvaluator policies, Dispatcher dispatcher, ReviewFrameHandler review, FileRouter files, FileReviewService fileReviews, MachineDirectory directory, ILogger<MessageRouter> logger)
     {
+        _directory = directory;
         _fileReviews = fileReviews;
         _files = files;
         _store = store;
@@ -86,6 +88,8 @@ internal sealed class MessageRouter
         ReviewActionFrame action => _review.HandleAsync(session, action, cancellationToken),
         FileRequestFrame request => _files.HandleRequestAsync(session, request, cancellationToken),
         FileResponseFrame response => _files.HandleResponseAsync(session, response, cancellationToken),
+        MachineInfoFrame info => _directory.HandleInfoAsync(session, info, cancellationToken),
+        DirectoryListFrame list => _directory.HandleListAsync(session, list, cancellationToken),
         _ => session.Channel.SendAsync(
             new ErrorFrame(ErrorCodes.InvalidRequest, $"A daemon must not send {frame.GetType().Name}."),
             cancellationToken),

@@ -152,6 +152,25 @@ internal sealed class HubClient
     public async Task<FileResponseFrame?> RequestFileAsync(FileRequestFrame frame, CancellationToken cancellationToken) =>
         await RequestAsync(frame.RequestId, frame, FileTimeout, cancellationToken) as FileResponseFrame;
 
+    /// <summary>
+    /// Requests the machines that this machine may see.
+    /// </summary>
+    /// <returns>The answer, or <see langword="null"/> if the daemon is not connected, the connection ends or no answer arrives in time.</returns>
+    public async Task<DirectoryResponseFrame?> RequestDirectoryAsync(CancellationToken cancellationToken)
+    {
+        string requestId = Guid.NewGuid().ToString("N");
+        return await RequestAsync(requestId, new DirectoryListFrame(requestId), ReviewTimeout, cancellationToken) as DirectoryResponseFrame;
+    }
+
+    /// <summary>
+    /// Reports the current information about the machine after a profile or a wake registration changed.
+    /// </summary>
+    /// <remarks>
+    /// A report that cannot be sent is not repeated, because the daemon reports again after each connection.
+    /// </remarks>
+    public Task ReportInfoAsync(CancellationToken cancellationToken) =>
+        TrySendAsync(new MachineInfoFrame(MachineInfoBuilder.Build(_config, _store)), cancellationToken);
+
     private async Task<Frame?> RequestAsync(string requestId, Frame frame, TimeSpan timeout, CancellationToken cancellationToken)
     {
         var completion = new TaskCompletionSource<Frame?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -205,6 +224,7 @@ internal sealed class HubClient
 
         _channel = channel;
         _log.Info($"Connected to {_connector.Description} as {_config.MachineId}");
+        await channel.SendAsync(new MachineInfoFrame(MachineInfoBuilder.Build(_config, _store)), cancellationToken);
 
         foreach (MailMessage message in _store.QueuedOutgoing())
         {
@@ -256,6 +276,10 @@ internal sealed class HubClient
                 break;
 
             case FileResponseFrame response:
+                Complete(response.RequestId, response);
+                break;
+
+            case DirectoryResponseFrame response:
                 Complete(response.RequestId, response);
                 break;
 

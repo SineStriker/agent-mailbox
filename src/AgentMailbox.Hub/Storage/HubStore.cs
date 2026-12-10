@@ -140,6 +140,16 @@ internal sealed partial class HubStore : IDisposable
                 UNIQUE (write_id, stage)
             );
             CREATE INDEX IF NOT EXISTS file_review_items_by_machine ON file_review_items (machine, status);
+            CREATE TABLE IF NOT EXISTS machine_info (
+                machine TEXT PRIMARY KEY REFERENCES machines (id) ON DELETE CASCADE,
+                json TEXT NOT NULL,
+                reported_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS machine_viewers (
+                machine TEXT NOT NULL REFERENCES machines (id) ON DELETE CASCADE,
+                viewer TEXT NOT NULL REFERENCES machines (id) ON DELETE CASCADE,
+                PRIMARY KEY (machine, viewer)
+            );
             """);
 
         // A write that was being executed when the hub stopped has an unknown outcome. It is executed

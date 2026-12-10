@@ -21,4 +21,8 @@ namespace AgentMailbox.Protocol.Local;
 [JsonDerivedType(typeof(WakeShowRequest), "wake_show")]
 [JsonDerivedType(typeof(WakeClearRequest), "wake_clear")]
 [JsonDerivedType(typeof(WaitRequest), "wait")]
+[JsonDerivedType(typeof(AgentSetRequest), "agent_set")]
+[JsonDerivedType(typeof(AgentShowRequest), "agent_show")]
+[JsonDerivedType(typeof(AgentClearRequest), "agent_clear")]
+[JsonDerivedType(typeof(DirectoryRequest), "directory")]
 public abstract record LocalRequest;

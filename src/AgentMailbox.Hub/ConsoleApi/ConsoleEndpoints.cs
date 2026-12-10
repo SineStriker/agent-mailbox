@@ -71,6 +71,7 @@ internal static partial class ConsoleEndpoints
         session.MapGet("/messages", ListMessages);
         session.MapGet("/messages/{id}", GetMessage);
         session.MapPost("/password", ChangePasswordAsync);
+        MapMachineInfoApi(session);
         MapAdminApi(session.MapGroup("/admin"));
 
         // An unknown API path returns a JSON error rather than the index page of the console.

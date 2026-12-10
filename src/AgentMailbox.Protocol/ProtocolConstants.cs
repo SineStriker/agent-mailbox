@@ -8,7 +8,7 @@ public static class ProtocolConstants
     /// <summary>
     /// The version of the hub and daemon protocol. The hub rejects daemons with a different version.
     /// </summary>
-    public const int ProtocolVersion = 5;
+    public const int ProtocolVersion = 6;
 
     /// <summary>
     /// The largest content of one file write, and the largest patch, in bytes. The default write

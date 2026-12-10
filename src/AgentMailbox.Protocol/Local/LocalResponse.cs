@@ -16,5 +16,7 @@ namespace AgentMailbox.Protocol.Local;
 [JsonDerivedType(typeof(FileResponse), "file")]
 [JsonDerivedType(typeof(WakeResponse), "wake")]
 [JsonDerivedType(typeof(WaitResponse), "wait")]
+[JsonDerivedType(typeof(AgentResponse), "agent")]
+[JsonDerivedType(typeof(DirectoryResponse), "directory")]
 [JsonDerivedType(typeof(ErrorResponse), "error")]
 public abstract record LocalResponse;

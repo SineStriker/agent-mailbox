@@ -76,6 +76,7 @@ internal static class Program
         var output = new Option<string>("--out") { Description = "Directory of hub.crt and hub.key. Default: tls in the data directory", HelpName = "dir" };
         var machineId = new Argument<string>("machine-id") { Description = "Machine identifier" };
         var userName = new Argument<string>("user") { Description = "Hub user name" };
+        var viewer = new Argument<string>("viewer") { Description = "The machine that may see the first machine" };
         var role = new Argument<string>("role") { Description = "admin or user, see docs/Review.md section 8.1" };
         role.AcceptOnlyFromAmong(UserRole.Admin, UserRole.User);
         var ownedMachine = new Argument<string?>("machine-id") { Description = "Machine identifier. Default: all machines", Arity = ArgumentArity.ZeroOrOne };
@@ -144,6 +145,10 @@ internal static class Program
             WithOptions(Leaf("add", "Register a machine and print its token once", p => AddMachine(Options(p), p.GetValue(machineId)!, p.GetValue(sshKey)), machineId), sshKey),
             Leaf("list", "List the registered machines", p => ListMachines(Options(p))),
             Leaf("remove", "Remove a machine and revoke its token", p => RemoveMachine(Options(p), p.GetValue(machineId)!), machineId),
+            Leaf("share", "Allow a machine to see the agents and roots of another machine, see docs/Design.md section 4.2",
+                p => ChangeViewers(Options(p), p.GetValue(machineId)!, p.GetValue(viewer)!, add: true), machineId, viewer),
+            Leaf("unshare", "Withdraw the permission of share", p => ChangeViewers(Options(p), p.GetValue(machineId)!, p.GetValue(viewer)!, add: false), machineId, viewer),
+            Leaf("shares", "List the machines that may see a machine", p => WithStore(Options(p), store => PrintLines(store.Viewers(p.GetValue(machineId)!))), machineId),
         });
         root.Add(new Command("user", "Manage hub users, who review and sign in to the console")
         {
@@ -299,6 +304,26 @@ internal static class Program
 
         return 0;
     }
+
+    private static int ChangeViewers(HubOptions options, string machine, string viewer, bool add) => WithStore(options, store =>
+    {
+        if (store.FindUnknownMachines([machine, viewer]) is { Count: > 0 } unknown)
+        {
+            Console.Error.WriteLine($"Unknown machines: {string.Join(", ", unknown)}.");
+            return 1;
+        }
+
+        if (machine == viewer)
+        {
+            Console.Error.WriteLine("A machine always sees itself.");
+            return 2;
+        }
+
+        IReadOnlyList<string> viewers = store.Viewers(machine);
+        store.SetViewers(machine, add ? [.. viewers, viewer] : viewers.Where(v => v != viewer));
+        Console.WriteLine(add ? $"Machine '{viewer}' may now see machine '{machine}'." : $"Machine '{viewer}' may no longer see machine '{machine}', unless they have a common owner.");
+        return 0;
+    });
 
     private static int RemoveMachine(HubOptions options, string machineId)
     {
