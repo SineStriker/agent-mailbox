@@ -1,10 +1,10 @@
 using System.Collections.Concurrent;
-using System.Net.WebSockets;
 
 using AgentMailbox.Hub.Storage;
 using AgentMailbox.Protocol;
 using AgentMailbox.Protocol.Frames;
 using AgentMailbox.Protocol.Messages;
+using AgentMailbox.Protocol.Transport;
 
 namespace AgentMailbox.Hub.Routing;
 
@@ -94,7 +94,7 @@ internal sealed class Dispatcher
             await target.Channel.SendAsync(frame, cancellationToken);
             return true;
         }
-        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or OperationCanceledException)
+        catch (Exception ex) when (ex is FrameChannelException or ObjectDisposedException or OperationCanceledException)
         {
             _logger.LogInformation("Could not forward to {Machine}: {Reason}", machineId, ex.Message);
             return false;

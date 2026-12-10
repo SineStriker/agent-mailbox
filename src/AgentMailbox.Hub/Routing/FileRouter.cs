@@ -4,6 +4,7 @@ using AgentMailbox.Protocol;
 using AgentMailbox.Protocol.Addressing;
 using AgentMailbox.Protocol.Files;
 using AgentMailbox.Protocol.Frames;
+using AgentMailbox.Protocol.Transport;
 
 namespace AgentMailbox.Hub.Routing;
 
@@ -105,7 +106,7 @@ internal sealed class FileRouter
         {
             await origin.Channel.SendAsync(response, cancellationToken);
         }
-        catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or ObjectDisposedException or OperationCanceledException or InvalidOperationException)
+        catch (Exception ex) when (ex is FrameChannelException or ObjectDisposedException or OperationCanceledException or InvalidOperationException)
         {
             _logger.LogInformation("Could not answer file request of {Machine}: {Reason}", origin.MachineId, ex.Message);
         }

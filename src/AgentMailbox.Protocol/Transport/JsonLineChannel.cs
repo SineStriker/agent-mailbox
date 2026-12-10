@@ -5,16 +5,17 @@ using System.Text.Json.Serialization.Metadata;
 namespace AgentMailbox.Protocol.Transport;
 
 /// <summary>
-/// Reads and writes values as lines of UTF-8 JSON over a stream.
+/// Reads and writes values as lines of UTF-8 JSON over a stream, or over a pair of streams.
 /// </summary>
 /// <remarks>
-/// The local socket between the CLI and the daemon uses this format. Each value occupies one line
+/// The local socket between the CLI and the daemon, the SSH transport and the local socket of the hub use this format. Each value occupies one line
 /// terminated by a line feed. JSON serialization escapes line feeds inside strings, therefore a
-/// serialized value never contains a raw line feed. The channel does not own the stream.
+/// serialized value never contains a raw line feed. The channel does not own the streams.
 /// </remarks>
 public sealed class JsonLineChannel
 {
-    private readonly Stream _stream;
+    private readonly Stream _input;
+    private readonly Stream _output;
     private readonly byte[] _buffer = new byte[16 * 1024];
     private int _bufferStart;
     private int _bufferEnd;
@@ -23,8 +24,17 @@ public sealed class JsonLineChannel
     /// Initializes a channel over <paramref name="stream"/>.
     /// </summary>
     public JsonLineChannel(Stream stream)
+        : this(stream, stream)
     {
-        _stream = stream;
+    }
+
+    /// <summary>
+    /// Initializes a channel that reads from <paramref name="input"/> and writes to <paramref name="output"/>.
+    /// </summary>
+    public JsonLineChannel(Stream input, Stream output)
+    {
+        _input = input;
+        _output = output;
     }
 
     /// <summary>
@@ -33,9 +43,9 @@ public sealed class JsonLineChannel
     public async Task WriteAsync<T>(T value, JsonTypeInfo<T> typeInfo, CancellationToken cancellationToken)
     {
         byte[] payload = JsonSerializer.SerializeToUtf8Bytes(value, typeInfo);
-        await _stream.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
-        await _stream.WriteAsync("\n"u8.ToArray(), cancellationToken).ConfigureAwait(false);
-        await _stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+        await _output.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+        await _output.WriteAsync("\n"u8.ToArray(), cancellationToken).ConfigureAwait(false);
+        await _output.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -54,7 +64,7 @@ public sealed class JsonLineChannel
             if (_bufferStart == _bufferEnd)
             {
                 _bufferStart = 0;
-                _bufferEnd = await _stream.ReadAsync(_buffer, cancellationToken).ConfigureAwait(false);
+                _bufferEnd = await _input.ReadAsync(_buffer, cancellationToken).ConfigureAwait(false);
                 if (_bufferEnd == 0)
                 {
                     if (line.WrittenCount == 0)

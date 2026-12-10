@@ -2,7 +2,6 @@ using System.Net.WebSockets;
 using System.Security.Cryptography.X509Certificates;
 
 using AgentMailbox.Foundation.Security;
-
 using AgentMailbox.Hub.Accounts;
 using AgentMailbox.Hub.Authentication;
 using AgentMailbox.Hub.ConsoleApi;
@@ -10,6 +9,7 @@ using AgentMailbox.Hub.Review;
 using AgentMailbox.Hub.Routing;
 using AgentMailbox.Hub.Storage;
 using AgentMailbox.Protocol;
+using AgentMailbox.Protocol.Transport;
 
 using Microsoft.Extensions.Primitives;
 
@@ -128,9 +128,10 @@ internal static class HubApplication
         ILogger logger = context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(HubApplication));
 
         using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync();
-        var session = new HubSession(machineId, socket);
+        await using var channel = new WebSocketFrameChannel(socket);
+        var session = new HubSession(machineId, channel);
         HubSession? replaced = registry.Register(session);
-        replaced?.Socket.Abort();
+        replaced?.Channel.Abort();
         logger.LogInformation("Machine {Machine} connected", machineId);
         try
         {
@@ -140,7 +141,7 @@ internal static class HubApplication
                 await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
             }
         }
-        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException)
+        catch (Exception ex) when (ex is WebSocketException or FrameChannelException or OperationCanceledException)
         {
             logger.LogInformation("Machine {Machine} connection ended: {Reason}", machineId, ex.Message);
         }

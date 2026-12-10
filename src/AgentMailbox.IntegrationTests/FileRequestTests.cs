@@ -71,7 +71,7 @@ public sealed class FileRequestTests : IAsyncLifetime
         socket.Options.SetRequestHeader("Authorization", $"Bearer {token}");
         socket.Options.SetRequestHeader(ProtocolConstants.ProtocolVersionHeader, ProtocolConstants.ProtocolVersion.ToString(CultureInfo.InvariantCulture));
         await socket.ConnectAsync(DaemonConfig.ToWebSocketUri(_cluster.HubUrl), TestContext.Current.CancellationToken);
-        var channel = new FrameChannel(socket);
+        var channel = new WebSocketFrameChannel(socket, ownsSocket: true);
         Assert.IsType<HelloFrame>(await channel.ReceiveAsync(TestContext.Current.CancellationToken));
         return channel;
     }

@@ -1,18 +1,10 @@
-using System.Net.WebSockets;
-
 using AgentMailbox.Protocol.Transport;
 
 namespace AgentMailbox.Hub.Routing;
 
 /// <summary>
-/// An authenticated WebSocket connection from the daemon of one machine.
+/// An authenticated connection from the daemon of one machine, over any transport.
 /// </summary>
-/// <param name="MachineId">The machine bound to the token presented by the daemon.</param>
-/// <param name="Socket">The accepted WebSocket. The session owner disposes the socket.</param>
-internal sealed record HubSession(string MachineId, WebSocket Socket)
-{
-    /// <summary>
-    /// The frame channel over <see cref="Socket"/>.
-    /// </summary>
-    public FrameChannel Channel { get; } = new(Socket);
-}
+/// <param name="MachineId">The machine authenticated by the transport: by its token over WebSocket, or by its SSH key over the SSH transport.</param>
+/// <param name="Channel">The frame channel of the connection. The session owner disposes the channel.</param>
+internal sealed record HubSession(string MachineId, FrameChannel Channel);

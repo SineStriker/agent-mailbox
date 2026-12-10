@@ -42,6 +42,7 @@ internal sealed class HubClient
     private readonly FileService _files;
     private readonly DaemonLog _log;
     private readonly ConcurrentDictionary<string, TaskCompletionSource<Frame?>> _requests = new(StringComparer.Ordinal);
+    private readonly HubConnector _connector;
     private volatile FrameChannel? _channel;
 
     /// <summary>
@@ -49,6 +50,7 @@ internal sealed class HubClient
     /// </summary>
     public HubClient(DaemonConfig config, DaemonStore store, FileService files, DaemonLog log)
     {
+        _connector = HubConnector.Create(config);
         _config = config;
         _store = store;
         _files = files;
@@ -178,19 +180,7 @@ internal sealed class HubClient
     /// <returns>Whether the hub authenticated the daemon.</returns>
     private async Task<bool> ConnectOnceAsync(CancellationToken cancellationToken)
     {
-        string token = (await File.ReadAllTextAsync(_config.TokenFile, cancellationToken)).Trim();
-        using var socket = new ClientWebSocket();
-        socket.Options.SetRequestHeader("Authorization", $"Bearer {token}");
-        socket.Options.SetRequestHeader(ProtocolConstants.ProtocolVersionHeader, ProtocolConstants.ProtocolVersion.ToString(CultureInfo.InvariantCulture));
-        socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
-        if (_config.HubCertificates is { } trusted)
-        {
-            socket.Options.RemoteCertificateValidationCallback = (_, certificate, chain, errors) => HubCertificateValidator.Validate(trusted, certificate, chain, errors);
-        }
-
-        await socket.ConnectAsync(_config.HubUri, cancellationToken);
-
-        var channel = new FrameChannel(socket);
+        await using FrameChannel channel = await _connector.ConnectAsync(cancellationToken);
         if (await channel.ReceiveAsync(cancellationToken) is not HelloFrame hello)
         {
             throw new InvalidDataException("The hub did not send a hello frame.");
@@ -203,7 +193,7 @@ internal sealed class HubClient
         }
 
         _channel = channel;
-        _log.Info($"Connected to {_config.HubUri} as {_config.MachineId}");
+        _log.Info($"Connected to {_connector.Description} as {_config.MachineId}");
 
         foreach (MailMessage message in _store.QueuedOutgoing())
         {
@@ -324,7 +314,7 @@ internal sealed class HubClient
 
             await channel.SendAsync(response, cancellationToken);
         }
-        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or OperationCanceledException or InvalidOperationException)
+        catch (Exception ex) when (ex is FrameChannelException or ObjectDisposedException or OperationCanceledException or InvalidOperationException)
         {
             _log.Warn($"Could not answer file request {request.RequestId}: {ex.Message}");
         }
@@ -351,7 +341,7 @@ internal sealed class HubClient
             await channel.SendAsync(frame, cancellationToken);
             return true;
         }
-        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception ex) when (ex is FrameChannelException or ObjectDisposedException or InvalidOperationException)
         {
             return false;
         }

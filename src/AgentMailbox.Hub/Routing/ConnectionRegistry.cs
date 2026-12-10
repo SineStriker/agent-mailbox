@@ -47,13 +47,13 @@ internal sealed class ConnectionRegistry
     /// </summary>
     /// <remarks>
     /// The hub calls this method when it stops. Without it, the graceful shutdown of Kestrel waits for
-    /// every open WebSocket until the shutdown timeout expires. The daemons reconnect after the hub restarts.
+    /// every open connection until the shutdown timeout expires. The daemons reconnect after the hub restarts.
     /// </remarks>
     public void AbortAll()
     {
         foreach (HubSession session in _sessions.Values)
         {
-            session.Socket.Abort();
+            session.Channel.Abort();
         }
     }
 }

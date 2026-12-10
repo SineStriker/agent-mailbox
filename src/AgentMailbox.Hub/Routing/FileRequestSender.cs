@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Net.WebSockets;
 using System.Text.Json;
 
 using AgentMailbox.Hub.Storage;
@@ -7,6 +6,7 @@ using AgentMailbox.Protocol;
 using AgentMailbox.Protocol.Files;
 using AgentMailbox.Protocol.Frames;
 using AgentMailbox.Protocol.Serialization;
+using AgentMailbox.Protocol.Transport;
 
 namespace AgentMailbox.Hub.Routing;
 
@@ -99,7 +99,7 @@ internal sealed class FileRequestSender
             FileResponseFrame response = await pending.Completion.Task.WaitAsync(_timeout, _time, cancellationToken);
             return response with { RequestId = request.RequestId };
         }
-        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception ex) when (ex is FrameChannelException or ObjectDisposedException or InvalidOperationException)
         {
             return new FileResponseFrame(request.RequestId, ErrorCodes.TargetOffline, $"Machine {request.Target} disconnected.");
         }
