@@ -65,13 +65,14 @@ npm run build
 name = "repo"
 path = "~/projects/foo"
 read = ["ws1", "gpu2"]       # "*" 表示所有机器
+write = ["ws1"]
 
 [limits]
 max_file_bytes = 20_000_000
 max_req_per_min = 600
 ```
 
-agent 以 `机器:root/路径` 的形式读取本机或其他机器上的文件，`:root/路径` 表示本机。所有操作只读，经由本机 daemon 发出，由目标机器判定权限并记录审计日志：
+agent 以 `机器:root/路径` 的形式访问本机或其他机器上的文件，`:root/路径` 表示本机。所有操作经由本机 daemon 发出，由目标机器判定权限并记录审计日志。读取需要 `read` 授权，写入需要 `write` 授权：
 
 ```bash
 mailbox fs ls gpu2:repo/src -l
@@ -80,9 +81,15 @@ mailbox fs stat gpu2:repo/src/train.py
 mailbox fs cat gpu2:repo/src/train.py --lines 1-80 -n
 mailbox fs grep gpu2:repo "def load_" --glob '*.py'
 mailbox fs diff :repo/src/train.py gpu2:repo/src/train.py
+
+mailbox fs write gpu2:repo/src/train.py --from-file train.py      # 仅当目标未被他人修改时替换
+mailbox fs patch gpu2:repo/src/train.py --from-file change.diff
+mailbox fs mkdir gpu2:repo/out/logs -p
+mailbox fs mv gpu2:repo/a.txt gpu2:repo/b.txt
+mailbox fs sync :repo/src gpu2:repo/src --dry-run                # 只复制内容不同的文件，不删除文件
 ```
 
-文件工具不跟随符号链接，详见 `docs/FileTool.md`。
+文件工具不跟随符号链接，也不写入禁止列表中的路径，例如 `.git`、`.ssh`、shell 启动文件与 agent 配置文件。删除文件需要在 root 中设置 `allow_rm = true`。详见 `docs/FileTool.md`。
 
 ## 审核
 

@@ -118,7 +118,7 @@ hub 不保存文件内容，只保存审计记录。
 {"type":"fs.response","request_id":"…","result":{"status":{"path":"src/a.py","kind":"file"},"sha256":"…","previous_sha256":"…"}}
 ```
 
-`operation` 取 `stat`、`list`、`read`、`read_lines`、`search`、`write`、`patch`、`mkdir`、`move`、`delete` 之一，其他取值在反序列化时被拒绝。写入操作的参数为 `content`（Base64）、`patch`、`expected_sha256`、`destination`（`move` 的目标路径，位于同一 root）与 `parents`（`mkdir -p`）。`list` 的 `depth` 为 1 时对应 `ls`，大于 1 时对应 `tree`。`read` 的 `data` 在 JSON 中以 Base64 编码。
+`operation` 取 `stat`、`list`、`read`、`read_lines`、`search`、`write`、`patch`、`mkdir`、`move`、`delete` 之一，其他取值在反序列化时被拒绝。写入操作的参数为 `content`（Base64）、`patch`、`expected_sha256`、`destination`（`move` 的目标路径，位于同一 root）与 `parents`（`mkdir -p`）。`list` 的 `hashes` 为真时，每个普通文件附带 SHA-256。`batch` 见第 13.2 节。`list` 的 `depth` 为 1 时对应 `ls`，大于 1 时对应 `tree`。`read` 的 `data` 在 JSON 中以 Base64 编码。
 
 ### 8.4 错误码
 
@@ -261,15 +261,30 @@ hub 不保存文件内容，只保存审计记录。
 ## 13. CLI（M4）
 
 ```bash
-mailbox fs write gpu2:repo/src/a.py --from-file a.py [--expect <sha256>|--new]
-mailbox fs patch gpu2:repo/src/a.py < change.diff
+mailbox fs write gpu2:repo/src/a.py --from-file a.py [--expect <sha256> | --new]
+mailbox fs patch gpu2:repo/src/a.py --from-file change.diff [--expect <sha256>]
 mailbox fs mkdir gpu2:repo/src/new [-p]
 mailbox fs mv gpu2:repo/a.txt gpu2:repo/b.txt
-mailbox fs rm gpu2:repo/old.txt
-mailbox fs sync ws1:repo/src/ gpu2:repo/src/ [--dry-run]
+mailbox fs rm gpu2:repo/old.txt [--expect <sha256>]
+mailbox fs sync :repo/src gpu2:repo/src [--dry-run]
 ```
 
-- `write` 不带 `--expect` 与 `--new` 时，CLI 先读取目标文件的哈希作为 `expected_sha256`，因此与读取之后的修改仍会冲突。
-- `sync` 比较两侧文件的 SHA-256，只传输内容不同的文件，创建缺少的目录，**不删除**目标侧多出的文件。`--dry-run` 只列出计划。超过 2 MiB 的文件不同步并列出。
+- `write` 与 `patch` 必须给出 `--from-file`，`-` 表示从标准输入读取 UTF-8 文本。不设默认值，以免 agent 忘记提供输入时命令一直等待标准输入。
+- `write` 不带 `--expect` 与 `--new` 时，CLI 先以 `stat` 取目标文件的哈希作为 `expected_sha256`，文件不存在时要求其不存在，因此在此之后发生的修改仍会冲突。成功时输出 `created` 或 `replaced`、路径与新的 SHA-256。
+- `patch` 的输入可以直接取自 `mailbox fs diff` 的输出，例如以目标文件为旧文件、本机文件为新文件生成的 diff。
+- `mv` 只在同一台机器的同一 root 内移动文件，跨 root 或跨机器的复制使用 `write` 或 `sync`。
 - `--from-file` 读取的是 agent 本机的任意文件，由 CLI 以 agent 自身的权限读取，与 agent 直接读取该文件等价。
 
+### 13.1 sync
+
+- 源路径为目录时，同步其下所有内容；源路径为文件时，目标路径表示目标文件。两侧可以位于任意机器，包括同一台机器。
+- CLI 以带哈希的 `list` 请求（`hashes`）各取一次两侧的清单，只读取并传输 SHA-256 不同的文件，因此未改动的文件不产生额外请求。目标 daemon 对清单中的文件计算哈希，总量不超过 `max_search_bytes`，超出的文件不带哈希，`sync` 将其列为跳过。
+- 目标中缺少的目录以 `mkdir -p` 创建，包括空目录。目标中多出的文件**不删除**，只报告数量。源中的符号链接与其他类型的条目不复制，并报告。
+- 每个文件的写入以清单中目标文件的哈希作为 `expected_sha256`，新文件要求不存在，因此清单之后在目标侧发生的修改会以 `conflict` 失败，而不会被覆盖。源文件读取后核对其哈希与清单一致，不一致时跳过。
+- 超过 2 MiB 的文件、在目标中类型不同的路径，以及被目标拒绝的写入（例如禁止列表），逐个报告，命令以退出码 1 结束，其余文件照常同步。
+- 写入以 `batch` 请求发送。一批的内容不超过 1.5 MiB、操作不超过 1000 个，超出时拆成多批。M4d 中每一批对应一个审核项。
+- `--dry-run` 只输出计划，每行为 `mkdir`、`create` 或 `update` 加目标路径。
+
+### 13.2 batch
+
+`batch` 是写入操作的一种，`operations` 中列出同一 root 上的写入操作，目标 daemon 依次执行。各操作独立成功或失败，整体不是事务。请求方对该 root 没有写权限、`operations` 为空或超过 1000 个、含非写入操作、含嵌套的 `batch`，或某个操作的 root 与批次不同时，整个请求以错误返回，不执行任何操作。应答的 `results` 按顺序列出每个操作的 `result` 或 `error` 与 `detail`。两端的审计日志按单个操作分别记录。速率限制将一个批次计为一个请求。
