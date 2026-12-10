@@ -214,7 +214,7 @@ mailbox fs sync ws1:repo/src/ gpu2:repo/src/ --dry-run
 3. 不设审核会话。密码只保存在命令进程的内存中，不写入任何文件，进程退出后不留下凭证。
 4. 经某台机器的 daemon 发出的请求只能处理该机器的审核项。
 
-`edit` 以 `$EDITOR` 编辑后批准，`reject` 可附带意见。命令格式、帧与错误码见 `docs/Review.md` 第 7 节。出现新的审核项时，daemon 发送桌面通知，Linux 使用 `notify-send`，WSL 使用 Windows toast 通知（尚未实施）。
+`edit` 以 `$EDITOR` 编辑后批准，`reject` 可附带意见。命令格式、帧与错误码见 `docs/Review.md` 第 7 节。出现新的审核项时，hub 向该审核项所属机器的 daemon 发送 `review.notify` 帧，帧中只有该机器的待审核项数量。hub 每 5 秒比较各已连接机器的待审核项数量，数量增加时发送；daemon 连接后，若有待审核项则收到一次通知。daemon 的配置项 `desktop_notifications = true` 开启桌面通知，默认关闭。通知只包含数量与机器 ID，不包含审核项的内容。Linux 使用 `notify-send`，WSL 与 Windows 经由 Windows PowerShell 显示 toast 通知，macOS 使用 `osascript`。通知程序与参数由 daemon 固定，hub 只提供数量。
 
 **不提供审核免密。** 本机 agent 与负责人通常是同一个系统用户，任何跨进程保留的审核凭证或按机器开启的免密开关都能被 agent 使用，使 agent 能够批准自己发出的消息，审核因此失去作用。sudo 的凭证缓存保存在 root 拥有的文件中，本系统没有对应的特权组件。需要连续处理多个审核项时，负责人使用交互模式或控制台。
 
@@ -319,7 +319,7 @@ mailbox wake set --as dsh -- tmux send-keys -t agents:dsh "New mailbox messages 
   - daemon 以固定的选项调用 `ssh`：`-T`、`-F none`（不读取用户的 SSH 配置）、`BatchMode=yes`、`IdentitiesOnly=yes`、`StrictHostKeyChecking=yes`、`ClearAllForwardings=yes`，私钥与 known_hosts 文件分别由配置项 `ssh_identity` 与 `ssh_known_hosts` 指定，`ssh_command` 指定 `ssh` 程序，默认为 `ssh`。`hub_url` 的形式为 `ssh://<用户>@<主机>[:<端口>]`，此时 `ssh_identity` 必填，`token_file` 与 `hub_certificate` 不适用，设置则拒绝启动。`-i` 指定的文件不存在时 `ssh` 改用用户的默认私钥，因此 daemon 每次连接前检查 `ssh_identity` 存在，不存在则不调用 `ssh`。daemon 调用 `ssh` 属于本机的可信文件工具内部使用 SSH，agent 不经由 mailbox 执行 `ssh`。
 - 帧格式：每个 WebSocket 文本消息承载一个 JSON 帧，`type` 字段指定帧类型，属性名采用 `snake_case`，单帧不超过 4 MiB。与某条消息相关的帧以 `message_id` 关联；审核请求、文件请求与各自的应答以 `request_id` 关联。
 - 认证通过后，hub 先发送 `hello`，随后补发该机器尚未确认投递的消息，以及该机器发出的消息中尚未通知的状态变化。
-- 协议版本为 4。版本 2 在 `msg.receipt` 中加入审核相关的状态，见 5.2 节与 `docs/Review.md` 第 4 节。版本 3 加入 `fs.request` 与 `fs.response`，见 `docs/FileTool.md` 第 8 节。版本 4 加入写入操作，见 `docs/FileTool.md` 第 12 节。
+- 协议版本为 5。版本 2 在 `msg.receipt` 中加入审核相关的状态，见 5.2 节与 `docs/Review.md` 第 4 节。版本 3 加入 `fs.request` 与 `fs.response`，见 `docs/FileTool.md` 第 8 节。版本 4 加入写入操作，见 `docs/FileTool.md` 第 12 节。版本 5 加入 `review.notify`，见 7.3 节。
 
 | 方向 | 帧类型 | 阶段 |
 |---|---|---|
@@ -330,7 +330,7 @@ mailbox wake set --as dsh -- tmux send-keys -t agents:dsh "New mailbox messages 
 | hub → daemon | `review.response` | M2 |
 | daemon → hub | `fs.request`、`fs.response` | M3 |
 | hub → daemon | `fs.request`（转发给目标机器）、`fs.response` | M3 |
-| hub → daemon | `review.notify`（新审核项通知） | 推迟 |
+| hub → daemon | `review.notify`（待审核项数量增加） | 7.3 节 |
 
 - 可靠性：每项状态变化先写入存储再转发。daemon 在本地保存未确认的消息与已读状态，重连后重新提交；hub 对重复提交按消息 ID 去重；daemon 对重复投递按消息 ID 去重并再次确认。
 - hub 拒绝以其他机器的 agent 身份发出的消息（`sender_mismatch`），也只接受 daemon 对本机收件人的投递与已读确认。

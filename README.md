@@ -143,6 +143,8 @@ mailbox review edit <item-id>                 # 以 $EDITOR 编辑主题与正�
 mailbox review reject <item-id> -m "原因"
 ```
 
+在 `mailboxd.toml` 中设置 `desktop_notifications = true` 后，本机出现新的待审核项时 daemon 显示桌面通知。通知只包含待审核项的数量，默认关闭。Linux 需要 `notify-send`（libnotify），WSL 使用 Windows 的 toast 通知。
+
 负责人也可以在浏览器中打开 hub 的地址，以 hub 用户登录控制台，查看各机器的状态、处理审核队列与修改审核策略。跨网络使用控制台之前必须为 hub 配置 TLS，见 `docs/Review.md` 第 9 节。
 
 控制台与 hub 连接均以 TLS 保护，证书方案见 `docs/Design.md` 第 10 节。浏览器访问使用自签证书的控制台时，需要将该证书导入浏览器或系统的信任库。
