@@ -151,6 +151,8 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `GET /api/messages` | 可见的消息，新的在前。参数：`machine`（发送方或收件方机器）、`q`（主题、正文与地址中的子串，不区分大小写）、`before`（消息 ID，返回更早的消息）、`limit`（1 至 200，默认 50） | 200，返回摘要列表 |
 | `GET /api/messages/{id}` | 单条可见消息的完整内容与各收件人的状态 | 200 |
 | `POST /api/password` | `{"password", "new_password"}`，修改当前用户的密码 | 204，该用户的全部会话结束 |
+| `GET /api/machines/{id}/info` | 该机器最近一次上报的信息（agent 资料与最近活动时间、root、daemon 版本与操作系统、上报时间）与授权可见的机器。负责人与管理员可用 | 200 |
+| `PUT /api/machines/{id}/viewers` | `{"viewers": [...]}`，替换授权可见的机器。只有负责人可用 | 200，返回保存后的列表 |
 | `GET /api/admin/users` | 全部用户，含角色、创建时间与负责的机器 | 200 |
 | `POST /api/admin/users` | `{"name", "new_password", "password"}` | 201 |
 | `POST /api/admin/users/{name}/password` | `{"new_password", "password"}` | 204 |
@@ -164,6 +166,7 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `GET /api/admin/audit` | 文件操作审计记录，新的在前。参数：`machine`（发起方或目标机器）、`agent`、`operation`、`before`（记录编号）、`limit` | 200 |
 
 - **消息的可见范围**：普通用户只能看到发送方机器或任一收件方机器由自己负责的消息；管理员可以看到全部消息。不可见的消息返回 404 与 `not_found`。
+- **机器信息**：`GET /api/machines/{id}/info` 对该机器的负责人与管理员开放，其他用户收到 404。机器从未上报时，信息部分为空。可见范围的授权与审核策略相同，只有负责人可以修改；管理员需要修改时，须先成为负责人。`mailbox-hub machine share <机器> <可见机器>`、`machine unshare` 与 `machine shares` 在 hub 主机上完成相同的操作。
 - **以 SSH 公钥注册机器**：接口返回 `authorized_keys` 的一行，管理员以 hub 的系统用户将其追加到 `~/.ssh/authorized_keys`。hub 不经由网页修改 `authorized_keys`，因为该文件决定谁能登录 hub 主机。
 - **吊销**：删除机器或签发新 token 时，hub 立即断开该机器的当前连接。
 
@@ -177,6 +180,7 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `/` | 当前用户负责的机器、在线状态与待审数量 |
 | `/review` | 审核队列：查看、批准、编辑后批准、驳回。未在编辑或驳回时每 10 秒刷新 |
 | `/policy/<机器>` | 以 JSON 查看与修改该机器的策略 |
+| `/machines/<机器>` | 该机器上报的 agent 资料与 root，以及可见范围的授权 |
 | `/messages` | 可见消息的列表，可按机器与关键词筛选 |
 | `/messages/<ID>` | 单条消息与各收件人的状态 |
 | `/account` | 修改当前用户的密码 |

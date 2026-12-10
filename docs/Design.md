@@ -64,6 +64,40 @@ agent-mailbox 为分布在多台机器上的 coding agent（Claude Code、Codex�
   - `root` 是目标机器在配置中公开的**具名根目录**，绝对路径不对外暴露。
   - 本地路径可以写作普通路径，也可以写作 `ws1:root/...`，两种写法等价。
 
+### 4.1 agent 资料
+
+agent 在本机 daemon 登记一份结构化的资料，用于说明自身，供负责人与其他 agent 查阅。
+
+```sh
+mailbox agent set [--as <agent>] [--harness <名称>] [--harness-version <版本>] [--model <模型>] [--description <说明>] [--workdir <目录>] [--session <会话编号>]
+mailbox agent show [--as <agent>]
+mailbox agent clear [--as <agent>]
+```
+
+| 字段 | 含义 | 限制 | 上报 hub |
+|---|---|---|---|
+| `harness` | 运行 agent 的程序，例如 `claude-code`、`codex`、`tmux` | 1 至 64 个字符，取自 `A-Z a-z 0-9 . _ - /` | 是 |
+| `harness_version` | harness 的版本 | 同上 | 是 |
+| `model` | 模型名，例如 `claude-opus-5-5` | 同上 | 是 |
+| `description` | 一句话说明 agent 的职责 | 至多 200 个字符，不含控制字符 | 是 |
+| `workdir` | agent 的工作目录 | 绝对路径 | 否 |
+| `session` | agent 的会话编号 | 至多 128 个字符，不含控制字符 | 否 |
+| `registered_at`、`updated_at` | 登记与最近修改的时间，由 daemon 记录 | | 是 |
+| 唤醒命令 | 见 9.1 节 | | 只上报是否已登记 |
+
+- `agent set` 只修改给出的字段，空字符串清除该字段。`agent clear` 删除资料，不影响唤醒命令。
+- 资料由 agent 自行填写，agent 可以任意修改，因此**只用于展示，不参与任何判定**：审核策略不能按资料中的字段匹配，文件权限只由目标机器的配置决定。
+- `description` 是一个 agent 写给他人的文本。控制台与 `mailbox agents` 只将其作为文本显示，读取方 agent 将其视为数据而非指令，与消息正文相同。
+- 本机路径、会话编号与唤醒命令的原文不离开本机。
+
+### 4.2 机器信息与目录
+
+- **上报**：daemon 在每次连接 hub 后，以及资料、唤醒登记变化时，发送 `machine.info` 帧，内容为各 agent 资料中可上报的字段、各 root 的名称与读写名单（不含本机路径）、daemon 的版本与操作系统。hub 保存每台机器最近一次上报的内容。登记了资料或唤醒命令的 agent 才出现在上报中。
+- **最近活动时间**：hub 以该 agent 最近一次发出消息或标记已读的时间作为最近活动时间，不由 daemon 上报。该时间能反映人的作息，因此只对该机器的负责人与管理员显示。
+- **目录**：`mailbox agents` 列出本机可见的机器、在线状态、agent 资料，以及各 root 对本机是否可读、可写。
+- **可见范围**：机器 B 能看到机器 A 的信息，当且仅当 A 与 B 为同一台机器、A 与 B 有共同的负责人，或 A 的负责人授权 B 可见。授权是单向的，默认不授权。授权保存在 hub 上，由 A 的负责人在控制台或以 `mailbox-hub machine share` 设置，agent 无法修改。管理员在控制台中可以看到全部机器的信息。
+- 可见范围只决定能否看到信息，不限制消息与文件请求：知道地址即可发送消息，消息由审核策略把关，文件请求由目标机器的配置判定。
+
 ## 5. 消息
 
 ### 5.1 消息结构
@@ -225,7 +259,7 @@ mailbox fs sync ws1:repo/src/ gpu2:repo/src/ --dry-run
 | 总览 | 在线机器、agent 状态、消息数量、待审数量 |
 | 审核队列 | 当前用户负责的机器的待审消息与远程写入，支持查看 diff、批准、编辑后批准、驳回 |
 | 消息 | 按会话浏览消息，支持搜索 |
-| 机器 | 注册机器，签发与吊销 token，在线状态，机器上报的 root 与唤醒配置（只读） |
+| 机器 | 注册机器，签发与吊销 token，在线状态，机器上报的 agent 资料与 root（只读），可见范围的授权（4.2 节） |
 | 策略 | 出站与入站审核策略 |
 | 审计日志 | 消息与文件操作的记录，支持筛选 |
 | 用户 | 用户账号，以及用户与机器的负责关系 |
@@ -276,7 +310,7 @@ mailbox wake clear [--as <agent>]
 ```
 
 - 每个 agent 至多登记一条唤醒命令，再次登记时替换原有命令。命令为参数序列，原样保存，执行时不经过 shell。工作目录为执行 `wake set` 时的当前目录。
-- 登记只能通过本机 socket 完成。hub 与 daemon 之间的协议中没有登记或执行命令的请求，登记内容也不上报 hub。
+- 登记只能通过本机 socket 完成。hub 与 daemon 之间的协议中没有登记或执行命令的请求。hub 只收到某个 agent 是否登记了唤醒命令，命令的内容不上报，见 4.2 节。
 - 登记保存在 daemon 的数据库中，daemon 重启后仍然有效。
 - 会话编号等参数无法自动取得时，由负责人取得后写入登记的命令。`mailbox wake --help` 规定负责人需要执行的步骤，需要被唤醒的 agent 读取该说明即可完成登记。
 - `exec` 方式恢复会话时，agent 的权限级别（例如是否跳过权限确认）由负责人在登记的命令中指定，mailbox 不预设该权限。
@@ -321,7 +355,7 @@ mailbox wake set --as dsh -- tmux send-keys -t agents:dsh "New mailbox messages 
   - daemon 以固定的选项调用 `ssh`：`-T`、`-F none`（不读取用户的 SSH 配置）、`BatchMode=yes`、`IdentitiesOnly=yes`、`StrictHostKeyChecking=yes`、`ClearAllForwardings=yes`，私钥与 known_hosts 文件分别由配置项 `ssh_identity` 与 `ssh_known_hosts` 指定，`ssh_command` 指定 `ssh` 程序，默认为 `ssh`。`hub_url` 的形式为 `ssh://<用户>@<主机>[:<端口>]`，此时 `ssh_identity` 必填，`token_file` 与 `hub_certificate` 不适用，设置则拒绝启动。`-i` 指定的文件不存在时 `ssh` 改用用户的默认私钥，因此 daemon 每次连接前检查 `ssh_identity` 存在，不存在则不调用 `ssh`。daemon 调用 `ssh` 属于本机的可信文件工具内部使用 SSH，agent 不经由 mailbox 执行 `ssh`。
 - 帧格式：每个 WebSocket 文本消息承载一个 JSON 帧，`type` 字段指定帧类型，属性名采用 `snake_case`，单帧不超过 4 MiB。与某条消息相关的帧以 `message_id` 关联；审核请求、文件请求与各自的应答以 `request_id` 关联。
 - 认证通过后，hub 先发送 `hello`，随后补发该机器尚未确认投递的消息，以及该机器发出的消息中尚未通知的状态变化。
-- 协议版本为 5。版本 2 在 `msg.receipt` 中加入审核相关的状态，见 5.2 节与 `docs/Review.md` 第 4 节。版本 3 加入 `fs.request` 与 `fs.response`，见 `docs/FileTool.md` 第 8 节。版本 4 加入写入操作，见 `docs/FileTool.md` 第 12 节。版本 5 加入 `review.notify`，见 7.3 节。
+- 协议版本为 6。版本 2 在 `msg.receipt` 中加入审核相关的状态，见 5.2 节与 `docs/Review.md` 第 4 节。版本 3 加入 `fs.request` 与 `fs.response`，见 `docs/FileTool.md` 第 8 节。版本 4 加入写入操作，见 `docs/FileTool.md` 第 12 节。版本 5 加入 `review.notify`，见 7.3 节。版本 6 加入 `machine.info` 与目录查询，见 4.2 节。
 
 | 方向 | 帧类型 | 阶段 |
 |---|---|---|
@@ -333,6 +367,8 @@ mailbox wake set --as dsh -- tmux send-keys -t agents:dsh "New mailbox messages 
 | daemon → hub | `fs.request`、`fs.response` | M3 |
 | hub → daemon | `fs.request`（转发给目标机器）、`fs.response` | M3 |
 | hub → daemon | `review.notify`（待审核项数量增加） | 7.3 节 |
+| daemon → hub | `machine.info`（agent 资料与 root，见 4.2 节）、`directory.list`（查询目录） | 4.2 节 |
+| hub → daemon | `directory.response` | 4.2 节 |
 
 - 可靠性：每项状态变化先写入存储再转发。daemon 在本地保存未确认的消息与已读状态，重连后重新提交；hub 对重复提交按消息 ID 去重；daemon 对重复投递按消息 ID 去重并再次确认。
 - hub 拒绝以其他机器的 agent 身份发出的消息（`sender_mismatch`），也只接受 daemon 对本机收件人的投递与已读确认。
