@@ -105,7 +105,8 @@ M1（基本收发）与 M2（审核）已实现。M2 分为 M2a（hub 侧审核�
 
 - `hub_url` 为 `ssh://user@host[:port]` 时，daemon 以固定选项调用本机的 `ssh`，连接 hub 主机上运行 hub 的系统用户。`mailbox-hub machine add <id> --ssh-key <公钥>` 输出带有 `restrict` 与强制命令 `mailbox-hub relay` 的 `authorized_keys` 行。relay 将连接转发到 hub 数据目录下权限为 `0600` 的 `hub.sock`，机器 ID 只取自强制命令。WebSocket 与 SSH 两种连接共用同一会话逻辑。详见 `docs/Design.md` 第 10 节。
 - 测试：以脚本代替 `ssh`、直接运行构建的 relay 的端到端测试 12 个（`hub.sock` 权限、SSH 与 WebSocket daemon 互发消息、hub 重启后重连、未注册的机器、强制命令与 `machine_id` 不符、开场行无效、协议版本不符、hub 未运行、非法机器 ID）；`authorized_keys` 行的生成与公钥、路径校验 12 个；daemon 的 SSH 配置、`ssh` 参数与私钥缺失 11 个。缺陷重放：hub 接受未注册的机器、daemon 不检查私钥存在，均被测试发现。
-- 未实测：真实的 sshd。端到端测试不经过 sshd，强制命令、`restrict` 与登录 shell 的行为留待 Docker 多机环境验证。
+- 实测：在 Docker 多机环境中经由真实的 sshd 验证。以 daemon 的私钥执行远程命令、分配终端、端口转发、远程转发与 sftp 均失败，relay 对远程命令返回 `invalid_request`；以 `gpu2` 的私钥冒充 `lab3` 时，hub 认定其为 `gpu2`。
+- 已知行为：两个 daemon 使用同一私钥时，hub 将二者视为同一台机器，后连接的会话取代先前的会话；`machine_id` 不符的一方断开后重试，双方因此反复互相取代，直到其中一方停止。
 
 ## 桌面通知已实现
 
@@ -115,7 +116,7 @@ M1（基本收发）与 M2（审核）已实现。M2 分为 M2a（hub 侧审核�
 
 ## 多机测试环境与同机部署
 
-- `src/docker/cluster.sh` 以 Docker 启动 hub 与三台机器并执行 8 个场景，说明见 `docs/MultiMachineTest.md`。脚本尚未运行：编写时本机的 Docker 引擎无响应。
+- `src/docker/cluster.sh` 以 Docker 启动 hub 与三台机器并执行 8 个场景，说明见 `docs/MultiMachineTest.md`。从零运行一次，8 个场景全部通过。
 - 同机部署采用 loopback WebSocket，不实现新的传输方式，取舍见 `docs/claude/SameMachineTransport.md`。README 补充了同机部署的配置示例；hub 同时监听 HTTPS 与 loopback HTTP 已以构建的程序实测。
 
 ## 通用类库

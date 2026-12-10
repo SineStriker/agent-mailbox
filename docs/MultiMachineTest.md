@@ -2,7 +2,7 @@
 
 本文说明以 Docker 在一台机器上模拟多台机器的测试环境。脚本位于 `src/docker/`。
 
-状态：脚本尚未在 Docker 中运行。编写时本机的 Docker 引擎无响应，只验证了程序的发布步骤与以伪终端输入审核密码的方式。
+状态：2026-12-10 在 Docker 28.0.4 中从零运行，8 个场景全部通过。
 
 ## 1. 组成
 
@@ -22,7 +22,7 @@
 
 ```bash
 src/docker/cluster.sh up      # 发布程序、构建镜像、启动并配置四个容器
-src/docker/cluster.sh test    # 对运行中的容器执行全部场景
+src/docker/cluster.sh test [场景...]   # 对运行中的容器执行全部或指定的场景
 src/docker/cluster.sh down    # 删除容器与网络
 src/docker/cluster.sh all     # 依次执行 up、test 与 down；有场景失败时保留环境以便检查
 ```
@@ -30,6 +30,7 @@ src/docker/cluster.sh all     # 依次执行 up、test 与 down；有场景失�
 - 运行用户需要属于 `docker` 组，不需要 root。发布目录默认为 `~/.cache/agent-mailbox-docker`，可以由环境变量 `AMB_DOCKER_WORK` 指定。
 - hub 的日志位于 hub 容器的 `/var/lib/mailbox/hub.log`，daemon 的日志位于各容器的 `/home/dev/mailboxd.log`。
 - 审核命令只从终端读取密码，脚本以 `script` 提供伪终端输入密码。
+- 脚本以 `set -o pipefail` 运行，管道中的过滤命令必须读完全部输入。`grep -q` 与 `head` 提前退出时，写入方收到 SIGPIPE 而失败，检查因此随机失败。
 
 ## 3. 场景
 
