@@ -29,15 +29,19 @@ npm run build
    ```bash
    mailbox-hub machine add ws1 > ws1.token
    mailbox-hub machine add gpu2 > gpu2.token
-   mailbox-hub serve --urls http://0.0.0.0:8765
+   mailbox-hub cert create --name hub.example.org      # 自签证书，写入数据目录下的 tls/
+   mailbox-hub serve --urls https://0.0.0.0:8765 --certificate <crt> --key <key>
    ```
+
+   hub 在 loopback 以外的地址上只以 HTTPS 监听。若 hub 前有提供 TLS 的反向代理，以 `--allow-http` 改为 HTTP 监听。
 
 2. 在每台机器上将 token 复制到 `~/.config/agent-mailbox/token`，并创建 `~/.config/agent-mailbox/mailboxd.toml`：
 
    ```toml
    machine_id = "ws1"
-   hub_url = "http://hub.example.org:8765"
+   hub_url = "https://hub.example.org:8765"
    token_file = "token"
+   hub_certificate = "hub.crt"   # 自签证书：复制 hub 的证书（不含私钥）到此路径
    ```
 
    然后运行 `mailboxd`。
@@ -132,4 +136,4 @@ mailbox review reject <item-id> -m "原因"
 
 负责人也可以在浏览器中打开 hub 的地址，以 hub 用户登录控制台，查看各机器的状态、处理审核队列与修改审核策略。跨网络使用控制台之前必须为 hub 配置 TLS，见 `docs/Review.md` 第 9 节。
 
-hub 目前只监听 HTTP。跨越不可信网络部署时，在 hub 前放置提供 TLS 的反向代理，并将 `hub_url` 设为 `https://` 地址。
+控制台与 hub 连接均以 TLS 保护，证书方案见 `docs/Design.md` 第 10 节。浏览器访问使用自签证书的控制台时，需要将该证书导入浏览器或系统的信任库。

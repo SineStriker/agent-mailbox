@@ -308,6 +308,8 @@ mailbox wake set --as dsh -- tmux send-keys -t agents:dsh "New mailbox messages 
 ## 10. hub 与 daemon 之间的协议
 
 - 传输：WSS（TLS），由 daemon 主动连出，路径为 `/ws`。机器 token 置于 `Authorization: Bearer` 头中，协议版本置于 `X-Mailbox-Protocol` 头中。token 无效时 hub 返回 401，版本不符时返回 426。连接断开后 daemon 按指数退避重连，间隔为 1 至 30 秒。保活使用 WebSocket 的 ping，不另设帧。
+- TLS：hub 以 `mailbox-hub serve --certificate <crt> --key <key>` 直接提供 `https` 与 `wss`。`mailbox-hub cert create --name <主机名或 IP>...` 生成自签证书（ECDSA P-256），可以写入多个名称，以覆盖经由 frp 等转发访问的地址；私钥文件的权限为 `0600`，已有文件不被覆盖。daemon 以配置项 `hub_certificate` 指定受信任的证书：设置后只按该文件中的证书校验 hub，不使用系统的信任库，主机名仍须匹配；未设置时使用系统的信任库。
+- 明文传输：hub 只在 loopback 地址上接受 `http` 监听，否则拒绝启动，除非以 `--allow-http` 声明 hub 前有终止 TLS 的反向代理；此时控制台的会话 cookie 始终带有 `Secure`，hub 不信任任何转发头。daemon 的 `hub_url` 指向 loopback 以外的主机时必须使用 `https` 或 `wss`。
 - 帧格式：每个 WebSocket 文本消息承载一个 JSON 帧，`type` 字段指定帧类型，属性名采用 `snake_case`，单帧不超过 4 MiB。与某条消息相关的帧以 `message_id` 关联；审核请求、文件请求与各自的应答以 `request_id` 关联。
 - 认证通过后，hub 先发送 `hello`，随后补发该机器尚未确认投递的消息，以及该机器发出的消息中尚未通知的状态变化。
 - 协议版本为 4。版本 2 在 `msg.receipt` 中加入审核相关的状态，见 5.2 节与 `docs/Review.md` 第 4 节。版本 3 加入 `fs.request` 与 `fs.response`，见 `docs/FileTool.md` 第 8 节。版本 4 加入写入操作，见 `docs/FileTool.md` 第 12 节。
@@ -347,6 +349,7 @@ mailbox wake set --as dsh -- tmux send-keys -t agents:dsh "New mailbox messages 
 machine_id = "gpu2"
 hub_url    = "wss://hub.example.org/ws"
 token_file = "/var/lib/mailbox/token"      # 0600 mailbox:mailbox
+hub_certificate = "hub.crt"               # optional: trust only this certificate
 
 [[root]]
 name  = "repo"
@@ -433,7 +436,7 @@ src/
 
 ## 14. 待定事项
 
-1. TLS 证书的签发方式，尤其是与 agent 同机部署、经由 frp 访问时的证书方案。
+1. 已确定：TLS 证书由 `mailbox-hub cert create` 自签，daemon 以 `hub_certificate` 信任该证书，见第 10 节。也可以使用公共 CA 签发的证书。
 2. DeepSeek harness 是否支持以非交互方式恢复会话。该能力决定 dsh 能否使用 `exec` 模式。
 3. 消息格式是否与 SAMP 或 mcp_agent_mail 保持兼容，以便与这些工具互通。
 4. v1 是否提供 `rm`。

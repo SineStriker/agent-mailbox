@@ -153,6 +153,6 @@ hub 的所有响应带有以下安全响应头：内容安全策略 `default-src
 ## 9. 待定事项
 
 1. 出现新审核项时的桌面通知（`notify-send` 与 WSL toast）推迟到 M2b 之后实施。
-2. 密码随审核请求经 hub 连接传输，控制台也以密码登录，因此跨网络部署时 hub 连接与控制台都必须使用 TLS。TLS 证书方案仍属 `docs/Design.md` 第 14 节的待定事项。
-3. hub 位于终止 TLS 的反向代理之后时，hub 收到的是 HTTP 请求，会话 cookie 不带 `Secure`。是否信任代理的 `X-Forwarded-Proto` 随证书方案一并确定。
+2. 密码随审核请求经 hub 连接传输，控制台也以密码登录，因此跨网络部署时 hub 连接与控制台都必须使用 TLS。证书方案见 `docs/Design.md` 第 10 节。
+3. 已确定：hub 位于终止 TLS 的反向代理之后时以 `--allow-http` 运行，会话 cookie 始终带有 `Secure`，hub 不信任 `X-Forwarded-Proto` 等转发头。
 4. 控制台的用户管理、机器注册与审计日志页面需要区分管理员与普通负责人，管理员角色尚未定义。

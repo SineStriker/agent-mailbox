@@ -94,6 +94,12 @@ M1（基本收发）与 M2（审核）已实现。M2 分为 M2a（hub 侧审核�
 - 实测：以构建的程序运行 hub 与两个 daemon。三条消息触发一次唤醒，`MAILBOX_UNREAD=3`，命令的参数与环境中没有消息内容。tmux 示例将提示输入到目标窗格。在 Claude Code 会话中以后台命令运行的 `mailbox wait` 于消息到达时退出，Claude Code 随即恢复该会话。
 - 未实测：`claude -p --resume` 与 `codex exec resume` 的登记示例。前者的参数取自本机 `claude --help`，后者取自 Codex 的官方文档，本机未安装 Codex。
 
+## TLS 已实现
+
+- hub 以 PEM 证书直接提供 HTTPS 与 WSS，`mailbox-hub cert create` 生成自签证书。daemon 以 `hub_certificate` 只信任指定证书。loopback 以外的明文监听与明文 `hub_url` 均被拒绝，`--allow-http` 用于 hub 前有 TLS 反向代理的情形。详见 `docs/Design.md` 第 10 节。
+- 测试：证书的生成、PEM 读写与私钥权限；以真实 TLS 握手校验受信任证书、其他证书、主机名不符与过期证书；hub 的监听地址校验；daemon 配置的明文拒绝与证书读取；端到端的 TLS 收发、证书不受信任时不连接、HTTPS 与代理模式下 cookie 的 `Secure`。缺陷重放：忽略主机名不符、接受任意证书链，均被测试发现。
+- 实测：以构建的程序生成证书，hub 以 HTTPS 监听，daemon 以 `hub_certificate` 连接成功；curl 以该证书登录控制台，cookie 为 `secure; samesite=strict; httponly`；不信任该证书的 curl 拒绝连接。
+
 ## 通用类库
 
 - 与业务无关的组件移入三个通用类库：`Foundation.Text`（unified diff 的生成与严格应用、glob、ULID）、`Foundation.IO`（逐级打开、不跟随符号链接的原生文件访问）与 `Foundation.Security`（密码哈希）。各类库以自身的异常类型报告错误，`FileSystem` 经由 `NativeFileAccess` 将其转换为文件系统的错误码。项目依赖见 `docs/Development.md` 的结构一节。
@@ -115,7 +121,6 @@ M1（基本收发）与 M2（审核）已实现。M2 分为 M2a（hub 侧审核�
 | 审核入口 | 终端审核命令与控制台均已提供 |
 | 控制台页面（7.4 节） | M2c 只实现审核队列、机器状态与策略。消息浏览、机器注册、审计日志与用户管理待管理员角色确定后实施 |
 | 桌面通知（7.3 节） | 未实现。新审核项的桌面通知与 `review.notify` 帧推迟到 M2b 之后 |
-| TLS | hub 目前只监听 HTTP。跨网络部署前需要在 hub 前放置反向代理，或为 Kestrel 配置证书，见第 14 节待定事项 |
 
 ## 待办
 
