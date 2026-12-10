@@ -22,9 +22,15 @@ async function logout() {
     <nav>
       <RouterLink to="/">Overview</RouterLink>
       <RouterLink to="/review">Review</RouterLink>
+      <RouterLink to="/messages">Messages</RouterLink>
+      <template v-if="session.admin">
+        <RouterLink to="/admin/users">Users</RouterLink>
+        <RouterLink to="/admin/machines">All machines</RouterLink>
+        <RouterLink to="/admin/audit">Audit</RouterLink>
+      </template>
     </nav>
     <span class="spacer" />
-    <span class="muted">{{ session.user }}</span>
+    <RouterLink to="/account" class="muted">{{ session.user }}</RouterLink>
     <button type="button" @click="logout">Log out</button>
   </header>
   <main>

@@ -1,4 +1,4 @@
-// Client of the console API specified in docs/Review.md section 8.
+// Client of the console API specified in docs/Review.md sections 8 and 8.1.
 
 /** The header that the hub requires on every request other than GET, as protection against cross-site request forgery. */
 export const csrfHeader = 'X-Mailbox-Console'
@@ -30,6 +30,74 @@ export interface ReviewEntry {
 export interface SessionInfo {
   user: string
   machines: string[]
+  admin: boolean
+}
+
+export interface RecipientEntry {
+  address: string
+  status: string
+  updated_at: string
+}
+
+/** A message of GET /api/messages. The list omits the body and the references. */
+export interface MessageEntry extends MailMessage {
+  submitted_at: string
+  recipients: RecipientEntry[]
+  refs?: unknown[]
+}
+
+export interface MessageQuery {
+  machine?: string
+  q?: string
+  before?: string | undefined
+  limit?: number
+}
+
+export type UserRole = 'admin' | 'user'
+
+export interface UserEntry {
+  name: string
+  role: UserRole
+  created_at: string
+  machines: string[]
+}
+
+export interface AdminMachineEntry {
+  id: string
+  online: boolean
+  created_at: string
+  owners: string[]
+  pending_reviews: number
+}
+
+/** The credential of a machine, returned once. */
+export interface MachineCredential {
+  token?: string
+  authorized_key?: string
+}
+
+export interface AuditEntry {
+  id: number
+  at: string
+  source: string
+  agent: string
+  target: string
+  root: string
+  operation: string
+  path: string
+  result: string
+  sha256?: string
+  previous_sha256?: string
+  destination?: string
+  write_id?: string
+}
+
+export interface AuditQuery {
+  machine?: string
+  agent?: string
+  operation?: string
+  before?: number | undefined
+  limit?: number
 }
 
 export interface MachineInfo {
@@ -112,6 +180,65 @@ export class ConsoleApi {
     return JSON.stringify(saved, null, 2)
   }
 
+  messages(query: MessageQuery = {}): Promise<MessageEntry[]> {
+    return this.request<MessageEntry[]>('GET', '/api/messages' + queryString(query))
+  }
+
+  message(id: string): Promise<MessageEntry> {
+    return this.request<MessageEntry>('GET', `/api/messages/${encodeURIComponent(id)}`)
+  }
+
+  /** Changes the password of the current user. The hub then ends every session of the user. */
+  changePassword(password: string, newPassword: string): Promise<void> {
+    return this.request<void>('POST', '/api/password', { password, new_password: newPassword })
+  }
+
+  users(): Promise<UserEntry[]> {
+    return this.request<UserEntry[]>('GET', '/api/admin/users')
+  }
+
+  addUser(name: string, newPassword: string, password: string): Promise<void> {
+    return this.request<void>('POST', '/api/admin/users', { name, new_password: newPassword, password })
+  }
+
+  resetPassword(name: string, newPassword: string, password: string): Promise<void> {
+    return this.request<void>('POST', `/api/admin/users/${encodeURIComponent(name)}/password`, { new_password: newPassword, password })
+  }
+
+  removeUser(name: string, password: string): Promise<void> {
+    return this.request<void>('POST', `/api/admin/users/${encodeURIComponent(name)}/remove`, { password })
+  }
+
+  allMachines(): Promise<AdminMachineEntry[]> {
+    return this.request<AdminMachineEntry[]>('GET', '/api/admin/machines')
+  }
+
+  /** Registers a machine. An SSH public key yields a line of authorized_keys instead of a token. */
+  addMachine(id: string, password: string, sshKey?: string): Promise<MachineCredential> {
+    const body = sshKey ? { id, ssh_key: sshKey, password } : { id, password }
+    return this.request<MachineCredential>('POST', '/api/admin/machines', body)
+  }
+
+  replaceToken(id: string, password: string): Promise<MachineCredential> {
+    return this.request<MachineCredential>('POST', `/api/admin/machines/${encodeURIComponent(id)}/token`, { password })
+  }
+
+  removeMachine(id: string, password: string): Promise<void> {
+    return this.request<void>('POST', `/api/admin/machines/${encodeURIComponent(id)}/remove`, { password })
+  }
+
+  addOwner(machine: string, user: string, password: string): Promise<void> {
+    return this.request<void>('POST', `/api/admin/machines/${encodeURIComponent(machine)}/owners`, { user, password })
+  }
+
+  removeOwner(machine: string, user: string, password: string): Promise<void> {
+    return this.request<void>('POST', `/api/admin/machines/${encodeURIComponent(machine)}/owners/${encodeURIComponent(user)}/remove`, { password })
+  }
+
+  audit(query: AuditQuery = {}): Promise<AuditEntry[]> {
+    return this.request<AuditEntry[]>('GET', '/api/admin/audit' + queryString(query))
+  }
+
   /**
    * Sends a request and returns the parsed JSON body, or undefined for 204.
    * A string body is sent as is. Any other body is serialized as JSON.
@@ -162,6 +289,18 @@ export class ConsoleApi {
     }
     throw new ApiError(response.status, code, detail)
   }
+}
+
+/** Returns the query string of the defined, non-empty parameters, or an empty string. */
+export function queryString(query: object): string {
+  const parameters = new URLSearchParams()
+  for (const [name, value] of Object.entries(query)) {
+    if (value !== undefined && value !== '') {
+      parameters.set(name, String(value))
+    }
+  }
+  const text = parameters.toString()
+  return text === '' ? '' : '?' + text
 }
 
 /** The client used by the application. */

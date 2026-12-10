@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { ApiError, ConsoleApi, csrfHeader } from './api'
+import { ApiError, ConsoleApi, csrfHeader, queryString } from './api'
 
 interface Call {
   path: string
@@ -136,5 +136,55 @@ describe('ConsoleApi', () => {
 
     await expect(api.login('alice', 'wrong')).rejects.toMatchObject({ code: 'unauthorized' })
     expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it('sends message queries without empty parameters', async () => {
+    const { api, calls } = client(json([]), json([]))
+
+    await api.messages()
+    await api.messages({ machine: 'gpu2', q: '基准 test', before: undefined, limit: 50 })
+
+    expect(calls[0]?.path).toBe('/api/messages')
+    expect(calls[1]?.path).toBe('/api/messages?machine=gpu2&q=%E5%9F%BA%E5%87%86+test&limit=50')
+  })
+
+  it('sends the password of the administrator with every change', async () => {
+    const created = new Response(JSON.stringify({ token: 't' }), { status: 201 })
+    const { api, calls } = client(created, json({ authorized_key: 'k' }), new Response(null, { status: 204 }))
+
+    expect(await api.addMachine('ws1', 'secret')).toEqual({ token: 't' })
+    expect(await api.addMachine('ws2', 'secret', 'ssh-ed25519 AAAA')).toEqual({ authorized_key: 'k' })
+    await api.removeOwner('ws1', 'bob', 'secret')
+
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ id: 'ws1', password: 'secret' })
+    expect(JSON.parse(calls[1]?.init.body as string)).toEqual({ id: 'ws2', ssh_key: 'ssh-ed25519 AAAA', password: 'secret' })
+    expect(calls[2]?.path).toBe('/api/admin/machines/ws1/owners/bob/remove')
+    expect(JSON.parse(calls[2]?.init.body as string)).toEqual({ password: 'secret' })
+    expect(headers(calls[2])[csrfHeader]).toBe('1')
+  })
+
+  it('encodes path segments', async () => {
+    const { api, calls } = client(new Response(null, { status: 204 }), json({}))
+
+    await api.removeUser('a/b', 'secret')
+    await api.message('../x')
+
+    expect(calls[0]?.path).toBe('/api/admin/users/a%2Fb/remove')
+    expect(calls[1]?.path).toBe('/api/messages/..%2Fx')
+  })
+
+  it('sends the current and the new password when changing the password', async () => {
+    const { api, calls } = client(new Response(null, { status: 204 }))
+
+    await api.changePassword('old-password', 'new-password')
+
+    expect(calls[0]?.path).toBe('/api/password')
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ password: 'old-password', new_password: 'new-password' })
+  })
+})
+
+describe('queryString', () => {
+  it('returns an empty string without parameters', () => {
+    expect(queryString({ machine: '', before: undefined })).toBe('')
   })
 })
