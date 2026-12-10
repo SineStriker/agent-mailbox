@@ -296,9 +296,9 @@ target = "agents:dsh"             # tmux session:window
 ## 10. hub 与 daemon 之间的协议
 
 - 传输：WSS（TLS），由 daemon 主动连出，路径为 `/ws`。机器 token 置于 `Authorization: Bearer` 头中，协议版本置于 `X-Mailbox-Protocol` 头中。token 无效时 hub 返回 401，版本不符时返回 426。连接断开后 daemon 按指数退避重连，间隔为 1 至 30 秒。保活使用 WebSocket 的 ping，不另设帧。
-- 帧格式：每个 WebSocket 文本消息承载一个 JSON 帧，`type` 字段指定帧类型，属性名采用 `snake_case`，单帧不超过 4 MiB。与某条消息相关的帧以 `message_id` 关联；审核请求与应答以 daemon 生成的 `request_id` 关联。
+- 帧格式：每个 WebSocket 文本消息承载一个 JSON 帧，`type` 字段指定帧类型，属性名采用 `snake_case`，单帧不超过 4 MiB。与某条消息相关的帧以 `message_id` 关联；审核请求、文件请求与各自的应答以 `request_id` 关联。
 - 认证通过后，hub 先发送 `hello`，随后补发该机器尚未确认投递的消息，以及该机器发出的消息中尚未通知的状态变化。
-- 协议版本为 2。版本 2 在 `msg.receipt` 中加入审核相关的状态，见 5.2 节与 `docs/Review.md` 第 4 节。
+- 协议版本为 3。版本 2 在 `msg.receipt` 中加入审核相关的状态，见 5.2 节与 `docs/Review.md` 第 4 节。版本 3 加入 `fs.request` 与 `fs.response`，见 `docs/FileTool.md` 第 8 节。
 
 | 方向 | 帧类型 | 阶段 |
 |---|---|---|
@@ -307,8 +307,9 @@ target = "agents:dsh"             # tmux session:window
 | hub → daemon | `msg.submitted`（hub 已保存）、`msg.deliver`（投递）、`msg.receipt`（收件人状态变化）、`error` | M1 |
 | daemon → hub | `review.list`、`review.action`（携带负责人的用户名与密码） | M2 |
 | hub → daemon | `review.response` | M2 |
-| daemon → hub | `fs.request`、`fs.response` | M4 |
-| hub → daemon | `fs.request`（转发给目标机器）、`fs.response`、`review.notify`（新审核项通知） | M2 之后至 M4 |
+| daemon → hub | `fs.request`、`fs.response` | M3 |
+| hub → daemon | `fs.request`（转发给目标机器）、`fs.response` | M3 |
+| hub → daemon | `review.notify`（新审核项通知） | 推迟 |
 
 - 可靠性：每项状态变化先写入存储再转发。daemon 在本地保存未确认的消息与已读状态，重连后重新提交；hub 对重复提交按消息 ID 去重；daemon 对重复投递按消息 ID 去重并再次确认。
 - hub 拒绝以其他机器的 agent 身份发出的消息（`sender_mismatch`），也只接受 daemon 对本机收件人的投递与已读确认。
@@ -383,7 +384,7 @@ src/
 |---|---|---|---|
 | `AgentMailbox.Protocol` | 类库 | 消息模型，地址类型（`AgentAddress`、`MachineId`、`RemotePath`）及其解析，hub 与 daemon 之间的帧（`Frames/`），CLI 与 daemon 之间的本地 IPC 消息（`Local/`），`JsonSerializerContext` | 无 |
 | `AgentMailbox.FileSystem` | 类库 | root 解析，路径规范化，`O_NOFOLLOW` 打开，禁止列表，各项文件操作的实现 | 无 |
-| `AgentMailbox.Daemon` | 可执行，输出名 `mailboxd` | `HubConnection/`、`Outbox/`、`Wake/`、`LocalServer/`、`Configuration/`、`Storage/` | Protocol、FileSystem |
+| `AgentMailbox.Daemon` | 可执行，输出名 `mailboxd` | `HubConnection/`、`Outbox/`、`Wake/`、`LocalServer/`、`Configuration/`、`Storage/`、`Files/` | Protocol、FileSystem |
 | `AgentMailbox.Hub` | 可执行，输出名 `mailbox-hub` | `Authentication/`、`Routing/`、`Review/`、`Accounts/`、`ConsoleApi/`、`Storage/`、`Audit/` | Protocol |
 | `AgentMailbox.Cli` | 可执行，输出名 `mailbox` | `Commands/`（包括终端审核命令）、`Mcp/` | Protocol |
 | `AgentMailbox.WebConsole` | Vue 项目，不是 .NET 项目 | 控制台页面，构建产物复制到 hub 的 `wwwroot/` | hub 的 JSON API |
