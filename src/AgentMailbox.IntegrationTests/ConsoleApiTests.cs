@@ -69,6 +69,9 @@ public sealed class ConsoleApiTests : IAsyncLifetime
         Assert.Contains("mailbox_session=", login.SetCookie, StringComparison.Ordinal);
         Assert.Contains("httponly", login.SetCookie, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("samesite=strict", login.SetCookie, StringComparison.OrdinalIgnoreCase);
+
+        // The hub receives plain http on loopback, therefore the cookie cannot require https.
+        Assert.DoesNotContain("secure", login.SetCookie, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/session")).Status);
     }
 

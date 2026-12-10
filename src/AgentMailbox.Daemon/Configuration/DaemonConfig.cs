@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+
 using AgentMailbox.FileSystem.Operations;
 using AgentMailbox.FileSystem.Roots;
 using AgentMailbox.Foundation.Text;
@@ -20,6 +23,7 @@ namespace AgentMailbox.Daemon.Configuration;
 /// <param name="Roots">The named roots that file operations may access. Default: none, which rejects every file operation.</param>
 /// <param name="FileLimits">The limits of file operations. Default: <see cref="FileLimits.Default"/>.</param>
 /// <param name="MaxRequestsPerMinute">The largest number of file requests that one machine may make per minute.</param>
+/// <param name="HubCertificates">The certificates that the hub certificate must chain to, instead of the trust store of the system, or <see langword="null"/> to use the system.</param>
 /// <param name="WakeDelay">The merge window of wake commands. Default: <see cref="DefaultWakeDelay"/>.</param>
 internal sealed record DaemonConfig(
     string MachineId,
@@ -30,7 +34,8 @@ internal sealed record DaemonConfig(
     IReadOnlyList<RootOptions>? Roots = null,
     FileLimits? FileLimits = null,
     int MaxRequestsPerMinute = DaemonConfig.DefaultMaxRequestsPerMinute,
-    TimeSpan? WakeDelay = null)
+    TimeSpan? WakeDelay = null,
+    X509Certificate2Collection? HubCertificates = null)
 {
     /// <summary>
     /// The default of <see cref="WakeDelay"/>, see <c>docs/Design.md</c> section 9.2.
@@ -123,15 +128,39 @@ internal sealed record DaemonConfig(
         string hubUrl = file.HubUrl ?? throw new InvalidDataException("hub_url is required.");
         string tokenFile = file.TokenFile ?? throw new InvalidDataException("token_file is required.");
         (FileLimits limits, int maxRequests) = ReadLimits(file.Limits);
+        Uri hubUri = ToWebSocketUri(hubUrl);
+
+        // The connection carries the machine token and the passwords of review actions.
+        if (hubUri.Scheme == "ws" && !hubUri.IsLoopback)
+        {
+            throw new InvalidDataException($"hub_url '{hubUrl}' connects without TLS to a host other than loopback. Use an https or wss URL.");
+        }
+
         return new DaemonConfig(
             machineId,
-            ToWebSocketUri(hubUrl),
+            hubUri,
             ResolvePath(tokenFile, baseDir),
             file.SocketPath is null ? LocalSocket.DefaultPath() : ResolvePath(file.SocketPath, baseDir),
             file.DataDir is null ? DefaultDataDirectory() : ResolvePath(file.DataDir, baseDir),
             ReadRoots(file.Roots ?? [], baseDir),
             limits,
-            maxRequests);
+            maxRequests,
+            HubCertificates: file.HubCertificate is null ? null : ReadCertificates(ResolvePath(file.HubCertificate, baseDir)));
+    }
+
+    private static X509Certificate2Collection ReadCertificates(string path)
+    {
+        var certificates = new X509Certificate2Collection();
+        try
+        {
+            certificates.ImportFromPemFile(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
+        {
+            throw new InvalidDataException($"hub_certificate '{path}': {ex.Message}", ex);
+        }
+
+        return certificates.Count > 0 ? certificates : throw new InvalidDataException($"hub_certificate '{path}' contains no PEM certificate.");
     }
 
     private static List<RootOptions> ReadRoots(List<RootConfigFile> roots, string baseDir)

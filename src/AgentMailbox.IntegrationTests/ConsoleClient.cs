@@ -1,6 +1,9 @@
 using System.Net;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
+
+using AgentMailbox.Daemon.HubConnection;
 
 namespace AgentMailbox.IntegrationTests;
 
@@ -14,10 +17,19 @@ internal sealed class ConsoleClient : IDisposable
     /// <summary>
     /// Initializes a client for the hub at <paramref name="hubUrl"/>.
     /// </summary>
-    public ConsoleClient(string hubUrl)
+    /// <param name="hubUrl">The URL of the hub.</param>
+    /// <param name="trusted">The certificates that the hub certificate must chain to, or <see langword="null"/> for the trust store of the system.</param>
+    public ConsoleClient(string hubUrl, X509Certificate2Collection? trusted = null)
     {
         Cookies = new CookieContainer();
-        _http = new HttpClient(new HttpClientHandler { CookieContainer = Cookies }) { BaseAddress = new Uri(hubUrl) };
+        var handler = new HttpClientHandler { CookieContainer = Cookies };
+        if (trusted is not null)
+        {
+            handler.ServerCertificateCustomValidationCallback = (_, certificate, chain, errors) =>
+                HubCertificateValidator.Validate(trusted, certificate, chain, errors);
+        }
+
+        _http = new HttpClient(handler) { BaseAddress = new Uri(hubUrl) };
     }
 
     /// <summary>

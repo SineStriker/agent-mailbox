@@ -105,7 +105,7 @@ internal static class ConsoleEndpoints
     }
 
     private static async Task<IResult> LoginAsync(HttpContext http, PasswordAuthenticator authenticator, ConsoleSessionStore sessions,
-        HubStore store, ILoggerFactory loggers)
+        HubStore store, HubOptions options, ILoggerFactory loggers)
     {
         (LoginRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.LoginRequest);
         if (request is null)
@@ -136,7 +136,9 @@ internal static class ConsoleEndpoints
         {
             HttpOnly = true,
             SameSite = SameSiteMode.Strict,
-            Secure = http.Request.IsHttps,
+            // With --allow-http, a reverse proxy in front of the hub provides TLS, therefore the browser
+            // reaches the console over https although the hub receives http. No forwarded header is trusted.
+            Secure = http.Request.IsHttps || options.AllowHttp,
             Path = "/",
         });
         logger.LogInformation("Console login of {User}", request.User);

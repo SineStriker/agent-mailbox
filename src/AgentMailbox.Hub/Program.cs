@@ -1,5 +1,7 @@
 using System.CommandLine;
 using System.CommandLine.Help;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 
 using AgentMailbox.Foundation.Security;
 using AgentMailbox.Hub.Accounts;
@@ -45,7 +47,26 @@ internal static class Program
             HelpName = "dir",
             Recursive = true,
         };
-        var urls = new Option<string>("--urls") { Description = $"Listening URLs. Default: {HubOptions.DefaultUrls}", HelpName = "urls" };
+        var urls = new Option<string>("--urls") { Description = $"Listening URLs, separated by ';'. Default: {HubOptions.DefaultUrls}", HelpName = "urls" };
+        var certificate = new Option<string>("--certificate") { Description = "PEM file of the TLS certificate, required by https URLs", HelpName = "file" };
+        var key = new Option<string>("--key") { Description = "PEM file of the private key of the certificate", HelpName = "file" };
+        var allowHttp = new Option<bool>("--allow-http") { Description = "Accept http URLs on addresses other than loopback, if a reverse proxy in front of the hub provides TLS" };
+        var names = new Option<string[]>("--name")
+        {
+            Description = "DNS name or IP address by which daemons and browsers reach the hub. Repeat for several names",
+            HelpName = "name",
+            Required = true,
+            AllowMultipleArgumentsPerToken = false,
+        };
+        var days = new Option<int>("--days") { Description = "Validity in days", DefaultValueFactory = _ => 825 };
+        days.Validators.Add(result =>
+        {
+            if (result.GetValueOrDefault<int>() < 1)
+            {
+                result.AddError("--days must be at least 1.");
+            }
+        });
+        var output = new Option<string>("--out") { Description = "Directory of hub.crt and hub.key. Default: tls in the data directory", HelpName = "dir" };
         var machineId = new Argument<string>("machine-id") { Description = "Machine identifier" };
         var userName = new Argument<string>("user") { Description = "Hub user name" };
         var ownedMachine = new Argument<string?>("machine-id") { Description = "Machine identifier. Default: all machines", Arity = ArgumentArity.ZeroOrOne };
@@ -66,11 +87,31 @@ internal static class Program
             return command;
         }
 
-        var serve = new Command("serve", "Run the hub") { urls };
+        var serve = new Command("serve", "Run the hub") { urls, certificate, key, allowHttp };
         serve.SetAction(async (parsed, _) =>
         {
-            await using WebApplication app = HubApplication.Create(Options(parsed, parsed.GetValue(urls)));
-            await app.RunAsync();
+            HubOptions options = Options(parsed, parsed.GetValue(urls)) with
+            {
+                CertificatePath = parsed.GetValue(certificate) is { } c ? Path.GetFullPath(c) : null,
+                KeyPath = parsed.GetValue(key) is { } k ? Path.GetFullPath(k) : null,
+                AllowHttp = parsed.GetValue(allowHttp),
+            };
+            WebApplication app;
+            try
+            {
+                app = HubApplication.Create(options);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or CryptographicException)
+            {
+                Console.Error.WriteLine($"mailbox-hub: {ex.Message}");
+                return 1;
+            }
+
+            await using (app)
+            {
+                await app.RunAsync();
+            }
+
             return 0;
         });
 
@@ -117,12 +158,50 @@ internal static class Program
                 return PrintLines(owners.Select(o => $"{o.Machine} {o.User}"));
             }), ownedMachine),
         });
+        var create = new Command("create", "Create a self-signed TLS certificate for serve") { names, days, output };
+        create.SetAction(p => CreateCertificate(Options(p), p.GetValue(names)!, p.GetValue(days), p.GetValue(output)));
+        root.Add(new Command("cert", "Manage the TLS certificate of the hub") { create });
         root.Add(new Command("policy", "Show and set the review policy of a machine, see docs/Design.md section 7.2")
         {
             Leaf("show", "Print the policy of a machine", p => WithStore(Options(p), store => ShowPolicy(store, p.GetValue(machineId)!)), machineId),
             Leaf("set", "Replace the policy of a machine", p => WithStore(Options(p), store => SetPolicy(store, p.GetValue(machineId)!, p.GetValue(policyFile)!)), machineId, policyFile),
         });
         return root;
+    }
+
+    private static int CreateCertificate(HubOptions options, string[] names, int days, string? output)
+    {
+        string directory = Path.GetFullPath(output ?? Path.Combine(options.DataDirectory, "tls"));
+        string certificatePath = Path.Combine(directory, "hub.crt");
+        string keyPath = Path.Combine(directory, "hub.key");
+        if (names.FirstOrDefault(name => !TlsCertificate.IsValidName(name)) is { } invalid)
+        {
+            Console.Error.WriteLine($"mailbox-hub: '{invalid}' is neither an IP address nor a DNS name.");
+            return 2;
+        }
+
+        // The start lies in the past, therefore a clock that is slightly behind still accepts the certificate.
+        using (X509Certificate2 certificate = TlsCertificate.CreateSelfSigned(names, DateTimeOffset.UtcNow.AddMinutes(-5), TimeSpan.FromDays(days)))
+        {
+            try
+            {
+                DataDirectory.Create(directory);
+                TlsCertificate.WritePem(certificate, certificatePath, keyPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"mailbox-hub: {ex.Message} Existing certificate files are never replaced.");
+                return 1;
+            }
+
+            Console.WriteLine($"certificate: {certificatePath}");
+            Console.WriteLine($"key:         {keyPath}");
+            Console.WriteLine($"sha256:      {TlsCertificate.Fingerprint(certificate)}");
+            Console.WriteLine($"expires:     {certificate.NotAfter:yyyy-MM-dd}");
+            Console.Error.WriteLine($"Run: mailbox-hub serve --urls https://0.0.0.0:8765 --certificate {certificatePath} --key {keyPath}");
+            Console.Error.WriteLine("Copy the certificate, not the key, to each daemon and set hub_certificate in mailboxd.toml to its path.");
+            return 0;
+        }
     }
 
     private static int AddMachine(HubOptions options, string machineId)

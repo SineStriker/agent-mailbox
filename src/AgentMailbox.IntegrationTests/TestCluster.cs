@@ -1,3 +1,5 @@
+using System.Security.Cryptography.X509Certificates;
+
 using AgentMailbox.Cli;
 using AgentMailbox.Cli.Commands;
 using AgentMailbox.Daemon;
@@ -39,14 +41,19 @@ internal sealed class TestCluster : IAsyncDisposable
     /// <param name="webRoot">The directory of the console files. Default: an empty directory.</param>
     /// <param name="fileRequestTimeout">The time the hub waits for the target of a file request. Default: the hub default.</param>
     /// <param name="time">The clock of the hub. Default: the system clock.</param>
-    public async Task StartHubAsync(string? webRoot = null, TimeSpan? fileRequestTimeout = null, TimeProvider? time = null)
+    /// <param name="tls">The PEM files of the certificate and key. If set, the hub listens on https.</param>
+    /// <param name="allowHttp">The value of <see cref="HubOptions.AllowHttp"/>.</param>
+    public async Task StartHubAsync(string? webRoot = null, TimeSpan? fileRequestTimeout = null, TimeProvider? time = null, (string Certificate, string Key)? tls = null, bool allowHttp = false)
     {
         _hub = HubApplication.Create(
             new HubOptions(
                 Path.Combine(_root, "hub"),
-                "http://127.0.0.1:0",
+                tls is null ? "http://127.0.0.1:0" : "https://127.0.0.1:0",
                 webRoot ?? Directory.CreateDirectory(Path.Combine(_root, "wwwroot")).FullName,
-                fileRequestTimeout),
+                fileRequestTimeout,
+                tls?.Certificate,
+                tls?.Key,
+                allowHttp),
             logging => logging.ClearProviders(),
             time);
         await _hub.StartAsync();
@@ -84,7 +91,8 @@ internal sealed class TestCluster : IAsyncDisposable
     /// <param name="roots">The roots that file operations may access. Default: none.</param>
     /// <param name="maxRequestsPerMinute">The limit of file requests per machine and minute.</param>
     /// <param name="wakeDelay">The merge window of wake commands. Default: <see cref="DaemonConfig.DefaultWakeDelay"/>.</param>
-    public RunningDaemon StartDaemon(string machineId, IReadOnlyList<RootOptions>? roots = null, int maxRequestsPerMinute = DaemonConfig.DefaultMaxRequestsPerMinute, TimeSpan? wakeDelay = null)
+    /// <param name="hubCertificates">The certificates that the hub certificate must chain to. Default: the trust store of the system.</param>
+    public RunningDaemon StartDaemon(string machineId, IReadOnlyList<RootOptions>? roots = null, int maxRequestsPerMinute = DaemonConfig.DefaultMaxRequestsPerMinute, TimeSpan? wakeDelay = null, X509Certificate2Collection? hubCertificates = null)
     {
         string dir = MachineDirectory(machineId);
         var config = new DaemonConfig(
@@ -95,7 +103,8 @@ internal sealed class TestCluster : IAsyncDisposable
             Path.Combine(dir, "data"),
             roots,
             MaxRequestsPerMinute: maxRequestsPerMinute,
-            WakeDelay: wakeDelay);
+            WakeDelay: wakeDelay,
+            HubCertificates: hubCertificates);
         var host = new DaemonHost(config, DaemonLog.Null);
         var stop = new CancellationTokenSource();
         var daemon = new RunningDaemon(config, host, stop, host.RunAsync(stop.Token));

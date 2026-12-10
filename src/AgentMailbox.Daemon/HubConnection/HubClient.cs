@@ -183,6 +183,11 @@ internal sealed class HubClient
         socket.Options.SetRequestHeader("Authorization", $"Bearer {token}");
         socket.Options.SetRequestHeader(ProtocolConstants.ProtocolVersionHeader, ProtocolConstants.ProtocolVersion.ToString(CultureInfo.InvariantCulture));
         socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
+        if (_config.HubCertificates is { } trusted)
+        {
+            socket.Options.RemoteCertificateValidationCallback = (_, certificate, chain, errors) => HubCertificateValidator.Validate(trusted, certificate, chain, errors);
+        }
+
         await socket.ConnectAsync(_config.HubUri, cancellationToken);
 
         var channel = new FrameChannel(socket);

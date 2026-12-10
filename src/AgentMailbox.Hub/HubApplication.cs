@@ -1,4 +1,7 @@
 using System.Net.WebSockets;
+using System.Security.Cryptography.X509Certificates;
+
+using AgentMailbox.Foundation.Security;
 
 using AgentMailbox.Hub.Accounts;
 using AgentMailbox.Hub.Authentication;
@@ -25,6 +28,11 @@ internal static class HubApplication
     /// <param name="time">The clock. Default: <see cref="TimeProvider.System"/>. Tests pass a clock that they can advance.</param>
     public static WebApplication Create(HubOptions options, Action<ILoggingBuilder>? configureLogging = null, TimeProvider? time = null)
     {
+        if (options.Validate() is { } violation)
+        {
+            throw new InvalidOperationException(violation);
+        }
+
         DataDirectory.Create(options.DataDirectory);
 
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
@@ -32,6 +40,14 @@ internal static class HubApplication
             WebRootPath = options.WebRoot ?? HubOptions.DefaultWebRoot,
         });
         builder.WebHost.UseUrls(options.Urls);
+        if (options.CertificatePath is not null && options.KeyPath is not null)
+        {
+            // The slim builder omits HTTPS support. The certificate is loaded once, at startup.
+            X509Certificate2 certificate = TlsCertificate.LoadPem(options.CertificatePath, options.KeyPath);
+            builder.WebHost.UseKestrelHttpsConfiguration();
+            builder.WebHost.ConfigureKestrel(kestrel => kestrel.ConfigureHttpsDefaults(https => https.ServerCertificate = certificate));
+        }
+
         configureLogging?.Invoke(builder.Logging);
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(new HubStore(options.DatabasePath));

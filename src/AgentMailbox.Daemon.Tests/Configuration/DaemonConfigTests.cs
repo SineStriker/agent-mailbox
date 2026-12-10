@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+
 using AgentMailbox.Daemon.Configuration;
 using AgentMailbox.FileSystem.Roots;
 
@@ -21,7 +24,7 @@ public sealed class DaemonConfigTests : IDisposable
     {
         string path = Write("""
             machine_id = "gpu2"
-            hub_url = "ws://hub.example.org:8765"
+            hub_url = "wss://hub.example.org:8765"
             token_file = "token"
             data_dir = "data"
             socket_path = "run/mailbox.sock"
@@ -30,7 +33,7 @@ public sealed class DaemonConfigTests : IDisposable
         DaemonConfig config = DaemonConfig.Load(path);
 
         Assert.Equal("gpu2", config.MachineId);
-        Assert.Equal(new Uri("ws://hub.example.org:8765/ws"), config.HubUri);
+        Assert.Equal(new Uri("wss://hub.example.org:8765/ws"), config.HubUri);
         Assert.Equal(Path.Combine(_dir, "token"), config.TokenFile);
         Assert.Equal(Path.Combine(_dir, "data"), config.DataDirectory);
         Assert.Equal(Path.Combine(_dir, "run", "mailbox.sock"), config.SocketPath);
@@ -72,7 +75,7 @@ public sealed class DaemonConfigTests : IDisposable
     {
         string path = Write("""
             machine_id = "gpu2"
-            hub_url = "ws://hub"
+            hub_url = "wss://hub"
             token_file = "token"
 
             [[root]]
@@ -103,7 +106,7 @@ public sealed class DaemonConfigTests : IDisposable
     {
         string path = Write($"""
             machine_id = "gpu2"
-            hub_url = "ws://hub"
+            hub_url = "wss://hub"
             token_file = "token"
 
             [[root]]
@@ -119,7 +122,7 @@ public sealed class DaemonConfigTests : IDisposable
     {
         string path = Write("""
             machine_id = "gpu2"
-            hub_url = "ws://hub"
+            hub_url = "wss://hub"
             token_file = "token"
 
             [[root]]
@@ -141,7 +144,7 @@ public sealed class DaemonConfigTests : IDisposable
     {
         string path = Write($"""
             machine_id = "gpu2"
-            hub_url = "ws://hub"
+            hub_url = "wss://hub"
             token_file = "token"
 
             [limits]
@@ -155,7 +158,7 @@ public sealed class DaemonConfigTests : IDisposable
     public void Load_MissingMachineId_Throws()
     {
         string path = Write("""
-            hub_url = "ws://hub"
+            hub_url = "wss://hub"
             token_file = "token"
             """);
 
@@ -168,7 +171,7 @@ public sealed class DaemonConfigTests : IDisposable
     {
         string path = Write("""
             machine_id = "../etc"
-            hub_url = "ws://hub"
+            hub_url = "wss://hub"
             token_file = "token"
             """);
 
@@ -199,5 +202,80 @@ public sealed class DaemonConfigTests : IDisposable
     public void ToWebSocketUri_UnsupportedUrl_Throws(string hubUrl)
     {
         Assert.Throws<InvalidDataException>(() => DaemonConfig.ToWebSocketUri(hubUrl));
+    }
+
+    [Theory]
+    [InlineData("ws://hub.example.org:8765")]
+    [InlineData("http://192.0.2.1:8765")]
+    [InlineData("http://0.0.0.0:8765")]
+    public void Load_PlaintextToRemoteHub_Throws(string hubUrl)
+    {
+        string path = Write($"""
+            machine_id = "gpu2"
+            hub_url = "{hubUrl}"
+            token_file = "token"
+            """);
+
+        InvalidDataException ex = Assert.Throws<InvalidDataException>(() => DaemonConfig.Load(path));
+        Assert.Contains("without TLS", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:8765")]
+    [InlineData("ws://localhost:8765")]
+    [InlineData("http://[::1]:8765")]
+    public void Load_PlaintextToLoopback_IsAccepted(string hubUrl)
+    {
+        string path = Write($"""
+            machine_id = "gpu2"
+            hub_url = "{hubUrl}"
+            token_file = "token"
+            """);
+
+        Assert.Equal("ws", DaemonConfig.Load(path).HubUri.Scheme);
+    }
+
+    [Fact]
+    public void Load_HubCertificate_ReadsRelativePath()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using X509Certificate2 certificate = new CertificateRequest("CN=hub", key, HashAlgorithmName.SHA256).CreateSelfSigned(DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(1));
+        File.WriteAllText(Path.Combine(_dir, "hub.crt"), certificate.ExportCertificatePem());
+        string path = Write("""
+            machine_id = "gpu2"
+            hub_url = "https://hub"
+            token_file = "token"
+            hub_certificate = "hub.crt"
+            """);
+
+        DaemonConfig config = DaemonConfig.Load(path);
+
+        Assert.Equal(certificate.Thumbprint, Assert.Single(config.HubCertificates!).Thumbprint);
+        Assert.Null(DaemonConfig.Load(Write("""
+            machine_id = "gpu2"
+            hub_url = "https://hub"
+            token_file = "token"
+            """)).HubCertificates);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not a certificate")]
+    public void Load_HubCertificateMissingOrInvalid_Throws(string? content)
+    {
+        if (content is not null)
+        {
+            File.WriteAllText(Path.Combine(_dir, "hub.crt"), content);
+        }
+
+        string path = Write("""
+            machine_id = "gpu2"
+            hub_url = "https://hub"
+            token_file = "token"
+            hub_certificate = "hub.crt"
+            """);
+
+        InvalidDataException ex = Assert.Throws<InvalidDataException>(() => DaemonConfig.Load(path));
+        Assert.Contains("hub_certificate", ex.Message, StringComparison.Ordinal);
     }
 }

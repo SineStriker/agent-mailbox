@@ -40,6 +40,9 @@ internal sealed class DaemonConfigFile
     [TomlPropertyName("data_dir")]
     public string? DataDir { get; set; }
 
+    [TomlPropertyName("hub_certificate")]
+    public string? HubCertificate { get; set; }
+
     /// <summary>
     /// The named roots that file operations may access. Optional.
     /// </summary>
