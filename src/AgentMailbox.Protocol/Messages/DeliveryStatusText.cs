@@ -13,9 +13,13 @@ public static class DeliveryStatusText
     {
         DeliveryStatus.Queued => "queued",
         DeliveryStatus.Submitted => "submitted",
+        DeliveryStatus.OutboundReview => "outbound_review",
+        DeliveryStatus.InboundReview => "inbound_review",
+        DeliveryStatus.Routed => "routed",
         DeliveryStatus.Delivered => "delivered",
         DeliveryStatus.Read => "read",
         DeliveryStatus.Failed => "failed",
+        DeliveryStatus.Rejected => "rejected",
         _ => throw new ArgumentOutOfRangeException(nameof(status)),
     };
 
@@ -27,9 +31,13 @@ public static class DeliveryStatusText
     {
         "queued" => DeliveryStatus.Queued,
         "submitted" => DeliveryStatus.Submitted,
+        "outbound_review" => DeliveryStatus.OutboundReview,
+        "inbound_review" => DeliveryStatus.InboundReview,
+        "routed" => DeliveryStatus.Routed,
         "delivered" => DeliveryStatus.Delivered,
         "read" => DeliveryStatus.Read,
         "failed" => DeliveryStatus.Failed,
+        "rejected" => DeliveryStatus.Rejected,
         _ => throw new FormatException($"Unknown delivery status '{text}'."),
     };
 }

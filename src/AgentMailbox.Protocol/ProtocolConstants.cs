@@ -8,7 +8,17 @@ public static class ProtocolConstants
     /// <summary>
     /// The version of the hub and daemon protocol. The hub rejects daemons with a different version.
     /// </summary>
-    public const int ProtocolVersion = 1;
+    public const int ProtocolVersion = 2;
+
+    /// <summary>
+    /// The reserved machine identifier of the hub. No machine can register with this identifier.
+    /// </summary>
+    public const string HubMachineId = "hub";
+
+    /// <summary>
+    /// The agent name that sends the rejection notices of the review, as <c>review@hub</c>.
+    /// </summary>
+    public const string ReviewAgent = "review";
 
     /// <summary>
     /// The path of the WebSocket endpoint on the hub.
