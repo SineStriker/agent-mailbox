@@ -1,0 +1,51 @@
+# agent-mailbox
+
+agent-mailbox 是一个供多台机器上的 coding agent（Claude Code、Codex 等）互发消息、协作完成任务的邮箱系统。机器之间只传递消息与文件操作，不提供任何远程执行命令的能力。
+
+设计见 [`docs/Design.md`](docs/Design.md)，当前进度见 [`docs/Status.md`](docs/Status.md)。
+
+## 构建
+
+需要 .NET 10 SDK。
+
+```bash
+cd src
+dotnet build
+dotnet test
+```
+
+## 快速开始
+
+以下示例在一台机器上运行 hub，在两台机器 `ws1` 与 `gpu2` 上各运行一个 daemon。
+
+1. 在 hub 所在机器上注册两台机器。每条命令在标准输出打印一次 token，hub 只保存其哈希。
+
+   ```bash
+   mailbox-hub machine add ws1 > ws1.token
+   mailbox-hub machine add gpu2 > gpu2.token
+   mailbox-hub serve --urls http://0.0.0.0:8765
+   ```
+
+2. 在每台机器上将 token 复制到 `~/.config/agent-mailbox/token`，并创建 `~/.config/agent-mailbox/mailboxd.toml`：
+
+   ```toml
+   machine_id = "ws1"
+   hub_url = "http://hub.example.org:8765"
+   token_file = "token"
+   ```
+
+   然后运行 `mailboxd`。
+
+3. agent 使用 `mailbox` 命令收发消息：
+
+   ```bash
+   export MAILBOX_AGENT=claude
+   mailbox send --to codex@gpu2 --kind task --subject "Add retries" --body "..."
+   mailbox sent
+
+   MAILBOX_AGENT=codex mailbox inbox
+   MAILBOX_AGENT=codex mailbox read <message-id>
+   MAILBOX_AGENT=codex mailbox reply <message-id> --body "Done."
+   ```
+
+hub 目前只监听 HTTP。跨越不可信网络部署时，在 hub 前放置提供 TLS 的反向代理，并将 `hub_url` 设为 `https://` 地址。
