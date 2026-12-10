@@ -2,6 +2,8 @@
   <PropertyGroup>
     <AssemblyName>mailbox-hub</AssemblyName>
     <RootNamespace>AgentMailbox.Hub</RootNamespace>
+    <!-- System.CommandLine ships localized resources that the program does not use. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 
   <ItemGroup>
@@ -11,6 +13,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="System.CommandLine" />
   </ItemGroup>
 
   <!-- The console files are built by src/AgentMailbox.WebConsole into wwwroot and served next to the executable. -->

@@ -1,3 +1,5 @@
+using System.CommandLine;
+using System.CommandLine.Help;
 using System.Runtime.InteropServices;
 
 using AgentMailbox.Daemon.Configuration;
@@ -9,33 +11,34 @@ namespace AgentMailbox.Daemon;
 /// </summary>
 internal static class Program
 {
-    private const string Usage = """
-        Usage:
-          mailboxd [--config <file>]
-
-        Options:
-          --config <file>   Configuration file. Default: $XDG_CONFIG_HOME/agent-mailbox/mailboxd.toml
-        """;
-
     private static async Task<int> Main(string[] args)
     {
-        string configPath = DaemonConfig.DefaultPath();
-        for (int i = 0; i < args.Length; i++)
+        var configOption = new Option<string>("--config")
         {
-            switch (args[i])
-            {
-                case "--config" when i + 1 < args.Length:
-                    configPath = args[++i];
-                    break;
-                case "-h" or "--help":
-                    Console.WriteLine(Usage);
-                    return 0;
-                default:
-                    Console.Error.WriteLine(Usage);
-                    return 2;
-            }
+            Description = "Configuration file. Default: $XDG_CONFIG_HOME/agent-mailbox/mailboxd.toml",
+            HelpName = "file",
+        };
+        var root = new RootCommand("The daemon of agent-mailbox. It connects this machine to the hub and serves the local socket of the mailbox command.")
+        {
+            configOption,
+        };
+        root.Directives.Clear();
+        root.SetAction((parsed, _) => RunAsync(parsed.GetValue(configOption) ?? DaemonConfig.DefaultPath()));
+
+        ParseResult parsed = root.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null });
+        if (parsed.Errors.Count > 0 && parsed.Action is not HelpAction)
+        {
+            Console.Error.WriteLine($"mailboxd: {parsed.Errors[0].Message}");
+            Console.Error.WriteLine("Run 'mailboxd --help' for usage.");
+            return 2;
         }
 
+        // The daemon registers its own handlers of SIGINT and SIGTERM.
+        return await parsed.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false, ProcessTerminationTimeout = null });
+    }
+
+    private static async Task<int> RunAsync(string configPath)
+    {
         DaemonConfig config;
         try
         {

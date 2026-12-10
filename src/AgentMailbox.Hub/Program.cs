@@ -1,3 +1,6 @@
+using System.CommandLine;
+using System.CommandLine.Help;
+
 using AgentMailbox.Foundation.Security;
 using AgentMailbox.Hub.Accounts;
 using AgentMailbox.Hub.Authentication;
@@ -13,108 +16,113 @@ namespace AgentMailbox.Hub;
 /// </summary>
 internal static class Program
 {
-    private const string Usage = """
-        Usage:
-          mailbox-hub serve [--data <dir>] [--urls <urls>]
-          mailbox-hub machine add <machine-id> [--data <dir>]
-          mailbox-hub machine list [--data <dir>]
-          mailbox-hub machine remove <machine-id> [--data <dir>]
-          mailbox-hub user add|passwd <user> [--data <dir>]
-          mailbox-hub user list [--data <dir>]
-          mailbox-hub user remove <user> [--data <dir>]
-          mailbox-hub owner add|remove <machine-id> <user> [--data <dir>]
-          mailbox-hub owner list [<machine-id>] [--data <dir>]
-          mailbox-hub policy show <machine-id> [--data <dir>]
-          mailbox-hub policy set <machine-id> <file|-> [--data <dir>]
-
-        Options:
-          --data <dir>    Data directory. Default: $XDG_DATA_HOME/agent-mailbox/hub
-          --urls <urls>   Listening URLs. Default: http://127.0.0.1:8765
+    private const string Description = """
+        The hub of agent-mailbox. It routes messages and file requests between machines and enforces review.
 
         Passwords are read from the terminal without echo, or as one line from redirected standard input.
         """;
 
     private static async Task<int> Main(string[] args)
     {
-        var positional = new List<string>();
-        string dataDirectory = HubOptions.DefaultDataDirectory();
-        string urls = HubOptions.DefaultUrls;
-        for (int i = 0; i < args.Length; i++)
+        RootCommand root = CreateCommand();
+        ParseResult parsed = root.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null });
+        if (parsed.Errors.Count > 0 && parsed.Action is not HelpAction)
         {
-            switch (args[i])
+            Console.Error.WriteLine($"mailbox-hub: {parsed.Errors[0].Message}");
+            Console.Error.WriteLine("Run 'mailbox-hub --help' for usage.");
+            return 2;
+        }
+
+        // ASP.NET Core handles termination signals of serve itself.
+        return await parsed.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false, ProcessTerminationTimeout = null });
+    }
+
+    private static RootCommand CreateCommand()
+    {
+        var data = new Option<string>("--data")
+        {
+            Description = "Data directory. Default: $XDG_DATA_HOME/agent-mailbox/hub",
+            HelpName = "dir",
+            Recursive = true,
+        };
+        var urls = new Option<string>("--urls") { Description = $"Listening URLs. Default: {HubOptions.DefaultUrls}", HelpName = "urls" };
+        var machineId = new Argument<string>("machine-id") { Description = "Machine identifier" };
+        var userName = new Argument<string>("user") { Description = "Hub user name" };
+        var ownedMachine = new Argument<string?>("machine-id") { Description = "Machine identifier. Default: all machines", Arity = ArgumentArity.ZeroOrOne };
+        var policyFile = new Argument<string>("file") { Description = "Policy file in JSON, or - for standard input" };
+
+        HubOptions Options(ParseResult parsed, string? listenUrls = null) =>
+            new(Path.GetFullPath(parsed.GetValue(data) ?? HubOptions.DefaultDataDirectory()), listenUrls ?? HubOptions.DefaultUrls);
+
+        static Command Leaf(string name, string description, Func<ParseResult, int> action, params Argument[] arguments)
+        {
+            var command = new Command(name, description);
+            foreach (Argument argument in arguments)
             {
-                case "--data" when i + 1 < args.Length:
-                    dataDirectory = args[++i];
-                    break;
-                case "--urls" when i + 1 < args.Length:
-                    urls = args[++i];
-                    break;
-                case "-h" or "--help":
-                    Console.WriteLine(Usage);
-                    return 0;
-                default:
-                    positional.Add(args[i]);
-                    break;
+                command.Add(argument);
             }
+
+            command.SetAction(action);
+            return command;
         }
 
-        var options = new HubOptions(Path.GetFullPath(dataDirectory), urls);
-        switch (positional)
+        var serve = new Command("serve", "Run the hub") { urls };
+        serve.SetAction(async (parsed, _) =>
         {
-            case ["serve"]:
-                await using (WebApplication app = HubApplication.Create(options))
-                {
-                    await app.RunAsync();
-                }
+            await using WebApplication app = HubApplication.Create(Options(parsed, parsed.GetValue(urls)));
+            await app.RunAsync();
+            return 0;
+        });
 
-                return 0;
+        var root = new RootCommand(Description) { data };
 
-            case ["machine", "add", string machineId]:
-                return AddMachine(options, machineId);
-
-            case ["machine", "list"]:
-                return ListMachines(options);
-
-            case ["machine", "remove", string machineId]:
-                return RemoveMachine(options, machineId);
-
-            case ["user", "add", string userName]:
-                return SetUser(options, userName, create: true);
-
-            case ["user", "passwd", string userName]:
-                return SetUser(options, userName, create: false);
-
-            case ["user", "list"]:
-                return WithStore(options, store => PrintLines(store.ListUsers()));
-
-            case ["user", "remove", string userName]:
-                return WithStore(options, store => Report(store.RemoveUser(userName), $"User '{userName}' removed.", $"User '{userName}' does not exist."));
-
-            case ["owner", "add", string machineId, string userName]:
-                return WithStore(options, store => Report(store.AddOwner(machineId, userName),
-                    $"User '{userName}' now owns machine '{machineId}'.",
-                    $"Cannot add the ownership: the machine or the user does not exist, or the user already owns the machine."));
-
-            case ["owner", "remove", string machineId, string userName]:
-                return WithStore(options, store => Report(store.RemoveOwner(machineId, userName),
-                    $"User '{userName}' no longer owns machine '{machineId}'.", "The ownership does not exist."));
-
-            case ["owner", "list"]:
-                return WithStore(options, store => PrintLines(store.ListOwners().Select(o => $"{o.Machine} {o.User}")));
-
-            case ["owner", "list", string machineId]:
-                return WithStore(options, store => PrintLines(store.ListOwners(machineId).Select(o => $"{o.Machine} {o.User}")));
-
-            case ["policy", "show", string machineId]:
-                return WithStore(options, store => ShowPolicy(store, machineId));
-
-            case ["policy", "set", string machineId, string file]:
-                return WithStore(options, store => SetPolicy(store, machineId, file));
-
-            default:
-                Console.Error.WriteLine(Usage);
-                return 2;
-        }
+        // Directives such as [suggest] would claim arguments that start with a bracket.
+        root.Directives.Clear();
+        root.Add(serve);
+        root.Add(new Command("machine", "Register machines and issue their tokens")
+        {
+            Leaf("add", "Register a machine and print its token once", p => AddMachine(Options(p), p.GetValue(machineId)!), machineId),
+            Leaf("list", "List the registered machines", p => ListMachines(Options(p))),
+            Leaf("remove", "Remove a machine and revoke its token", p => RemoveMachine(Options(p), p.GetValue(machineId)!), machineId),
+        });
+        root.Add(new Command("user", "Manage hub users, who review and sign in to the console")
+        {
+            Leaf("add", "Add a user and read the password", p => SetUser(Options(p), p.GetValue(userName)!, create: true), userName),
+            Leaf("passwd", "Change the password of a user", p => SetUser(Options(p), p.GetValue(userName)!, create: false), userName),
+            Leaf("list", "List the users", p => WithStore(Options(p), store => PrintLines(store.ListUsers()))),
+            Leaf("remove", "Remove a user", p => WithStore(Options(p), store =>
+            {
+                string user = p.GetValue(userName)!;
+                return Report(store.RemoveUser(user), $"User '{user}' removed.", $"User '{user}' does not exist.");
+            }), userName),
+        });
+        root.Add(new Command("owner", "Assign the owners who review the items of a machine")
+        {
+            Leaf("add", "Make a user an owner of a machine", p => WithStore(Options(p), store =>
+            {
+                (string machine, string user) = (p.GetValue(machineId)!, p.GetValue(userName)!);
+                return Report(store.AddOwner(machine, user),
+                    $"User '{user}' now owns machine '{machine}'.",
+                    "Cannot add the ownership: the machine or the user does not exist, or the user already owns the machine.");
+            }), machineId, userName),
+            Leaf("remove", "Remove an owner of a machine", p => WithStore(Options(p), store =>
+            {
+                (string machine, string user) = (p.GetValue(machineId)!, p.GetValue(userName)!);
+                return Report(store.RemoveOwner(machine, user), $"User '{user}' no longer owns machine '{machine}'.", "The ownership does not exist.");
+            }), machineId, userName),
+            Leaf("list", "List the owners", p => WithStore(Options(p), store =>
+            {
+                string? machine = p.GetValue(ownedMachine);
+                var owners = machine is null ? store.ListOwners() : store.ListOwners(machine);
+                return PrintLines(owners.Select(o => $"{o.Machine} {o.User}"));
+            }), ownedMachine),
+        });
+        root.Add(new Command("policy", "Show and set the review policy of a machine, see docs/Design.md section 7.2")
+        {
+            Leaf("show", "Print the policy of a machine", p => WithStore(Options(p), store => ShowPolicy(store, p.GetValue(machineId)!)), machineId),
+            Leaf("set", "Replace the policy of a machine", p => WithStore(Options(p), store => SetPolicy(store, p.GetValue(machineId)!, p.GetValue(policyFile)!)), machineId, policyFile),
+        });
+        return root;
     }
 
     private static int AddMachine(HubOptions options, string machineId)

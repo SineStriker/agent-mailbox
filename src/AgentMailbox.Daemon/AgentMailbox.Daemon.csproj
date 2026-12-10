@@ -3,6 +3,8 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>mailboxd</AssemblyName>
     <RootNamespace>AgentMailbox.Daemon</RootNamespace>
+    <!-- System.CommandLine ships localized resources that the program does not use. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,6 +15,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="System.CommandLine" />
     <PackageReference Include="Tomlyn" />
   </ItemGroup>
 
