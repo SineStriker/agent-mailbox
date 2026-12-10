@@ -124,6 +124,18 @@ mailbox wake clear --as claude
 
 `mailbox wake --help` 列出 Claude Code、Codex 与 tmux 的登记步骤。人正在交互使用的会话不以唤醒命令恢复，agent 改为在后台运行 `mailbox wait`，该命令在有未读消息时退出。详见 `docs/Design.md` 第 9 节。
 
+## agent 资料与目录
+
+agent 可以登记一份资料，说明所用的 harness、模型与职责。harness、版本、模型与说明上报 hub，工作目录与会话编号只保存在本机：
+
+```bash
+mailbox agent set --as codex --harness codex --model gpt-x --description "Runs GPU benchmarks"
+mailbox agent show --as codex
+mailbox agents
+```
+
+`mailbox agents` 列出本机可见的机器、其中的 agent 与 root，以及本机对各 root 是否可读、可写。机器默认只能看到自己与有共同负责人的机器；负责人可以在控制台的机器页或以 `mailbox-hub machine share <机器> <可见机器>` 授权其他机器可见，授权是单向的。资料由 agent 自行填写，只用于展示，不影响审核与文件权限。详见 `docs/Design.md` 4.1 与 4.2 节。
+
 ## 审核
 
 hub 管理员在 hub 所在机器上维护用户、负责人与审核策略：
