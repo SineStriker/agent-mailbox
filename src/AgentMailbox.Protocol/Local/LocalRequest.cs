@@ -16,4 +16,5 @@ namespace AgentMailbox.Protocol.Local;
 [JsonDerivedType(typeof(StatusRequest), "status")]
 [JsonDerivedType(typeof(ReviewListRequest), "review_list")]
 [JsonDerivedType(typeof(ReviewActionRequest), "review_action")]
+[JsonDerivedType(typeof(FileRequest), "file")]
 public abstract record LocalRequest;

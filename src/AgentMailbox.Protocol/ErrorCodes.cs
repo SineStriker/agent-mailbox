@@ -41,7 +41,7 @@ public static class ErrorCodes
     public const string Unauthorized = "unauthorized";
 
     /// <summary>
-    /// The user is locked after repeated login failures.
+    /// The user is locked after repeated login failures, or a machine exceeded the limit of file requests per minute.
     /// </summary>
     public const string RateLimited = "rate_limited";
 
@@ -54,6 +54,66 @@ public static class ErrorCodes
     /// The daemon is not connected to the hub, or the hub did not answer in time.
     /// </summary>
     public const string HubUnavailable = "hub_unavailable";
+
+    /// <summary>
+    /// The target machine of a file request is not connected to the hub.
+    /// </summary>
+    public const string TargetOffline = "target_offline";
+
+    /// <summary>
+    /// The target machine did not answer a file request in time.
+    /// </summary>
+    public const string Timeout = "timeout";
+
+    /// <summary>
+    /// The path of a file request is malformed, absolute, or contains <c>..</c>.
+    /// </summary>
+    public const string InvalidPath = "invalid_path";
+
+    /// <summary>
+    /// No root has the given name, or the requesting machine has no access to it. Both cases are reported identically.
+    /// </summary>
+    public const string UnknownRoot = "unknown_root";
+
+    /// <summary>
+    /// The path names or passes through a symbolic link, which file operations do not follow.
+    /// </summary>
+    public const string SymbolicLink = "symbolic_link";
+
+    /// <summary>
+    /// The directory of the root cannot be opened at the path resolved when the daemon started.
+    /// </summary>
+    public const string RootUnavailable = "root_unavailable";
+
+    /// <summary>
+    /// The operation requires a regular file.
+    /// </summary>
+    public const string NotAFile = "not_a_file";
+
+    /// <summary>
+    /// The operation requires a directory.
+    /// </summary>
+    public const string NotADirectory = "not_a_directory";
+
+    /// <summary>
+    /// The file or the result exceeds a size limit.
+    /// </summary>
+    public const string TooLarge = "too_large";
+
+    /// <summary>
+    /// The operating system of the target machine denied access.
+    /// </summary>
+    public const string AccessDenied = "access_denied";
+
+    /// <summary>
+    /// The target machine does not support file operations on its platform.
+    /// </summary>
+    public const string Unsupported = "unsupported";
+
+    /// <summary>
+    /// Another input or output error occurred on the target machine.
+    /// </summary>
+    public const string IOError = "io_error";
 
     /// <summary>
     /// An unexpected error occurred.

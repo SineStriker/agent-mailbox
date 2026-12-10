@@ -25,4 +25,6 @@ namespace AgentMailbox.Protocol.Serialization;
 [JsonSerializable(typeof(LocalRequest))]
 [JsonSerializable(typeof(LocalResponse))]
 [JsonSerializable(typeof(MailMessage))]
+[JsonSerializable(typeof(Files.FileResult))]
+[JsonSerializable(typeof(Files.FileOperation))]
 public sealed partial class ProtocolJsonContext : JsonSerializerContext;

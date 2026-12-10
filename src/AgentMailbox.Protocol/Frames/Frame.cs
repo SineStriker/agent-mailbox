@@ -19,5 +19,7 @@ namespace AgentMailbox.Protocol.Frames;
 [JsonDerivedType(typeof(ReviewListFrame), "review.list")]
 [JsonDerivedType(typeof(ReviewActionFrame), "review.action")]
 [JsonDerivedType(typeof(ReviewResponseFrame), "review.response")]
+[JsonDerivedType(typeof(FileRequestFrame), "fs.request")]
+[JsonDerivedType(typeof(FileResponseFrame), "fs.response")]
 [JsonDerivedType(typeof(ErrorFrame), "error")]
 public abstract record Frame;

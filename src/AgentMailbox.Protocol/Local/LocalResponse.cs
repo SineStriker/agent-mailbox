@@ -13,5 +13,6 @@ namespace AgentMailbox.Protocol.Local;
 [JsonDerivedType(typeof(StatusResponse), "status")]
 [JsonDerivedType(typeof(ReviewListResponse), "review_list")]
 [JsonDerivedType(typeof(ReviewActionResponse), "review_action")]
+[JsonDerivedType(typeof(FileResponse), "file")]
 [JsonDerivedType(typeof(ErrorResponse), "error")]
 public abstract record LocalResponse;
