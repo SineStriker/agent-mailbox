@@ -1,5 +1,8 @@
-.cache/
 bin/
 obj/
+
 *.user
+
 .vs/
+.vscode/
+.cache/
