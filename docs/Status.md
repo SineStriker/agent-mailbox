@@ -7,18 +7,27 @@ M1（基本收发）已实现，验收标准见 `docs/Design.md` 第 13 节。
 ## M1 已实现
 
 - hub：机器注册与 token 签发（`mailbox-hub machine add|list|remove`），WebSocket 鉴权，消息存储与转发，投递与已读回执，离线补发，hub 停止时主动断开会话。
-- daemon：TOML 配置，本地 SQLite 存储，与 hub 的连接与指数退避重连，离线排队与重连后重新提交，权限为 0600 的本地 socket。
+- daemon：TOML 配置，本地 SQLite 存储，与 hub 的连接与指数退避重连，离线排队与重连后重新提交，权限为 0600 的本地 socket，Maildir 风格的消息文件导出。
 - CLI：`send`、`inbox`、`read`、`reply`、`sent`、`status`，以及 `--json` 输出。
-- 测试：协议层 57 个、daemon 20 个、端到端 12 个。安全相关的两项检查（冒充其他机器发信、为其他机器确认已读）已做缺陷回放验证。
+- 测试：协议层 57 个、daemon 38 个、端到端 12 个。安全相关的检查（冒充其他机器发信、为其他机器确认已读、导出文件名中的路径逃逸）已做缺陷回放验证。
 
 ## 与设计的差异
 
 | 内容 | 状态 |
 |---|---|
-| Maildir 风格的消息文件导出（5.3 节） | 未实现，计划在 M2 之前补上 |
+| `audit.log`（5.3 节） | 未实现。审计日志记录文件操作，随 M3 实现 |
 | TLS | hub 目前只监听 HTTP。跨网络部署前需要在 hub 前放置反向代理，或为 Kestrel 配置证书，见第 14 节待定事项 |
 
 ## 待办
 
 - M2：用户与负责人、控制台、出站与入站审核、终端审核界面。
-- 补充 Maildir 导出。
+
+## 消息文件导出
+
+daemon 在数据目录下导出 `inbox/<agent>/<id>.md`，以及 `queued/`、`sent/`、`rejected/` 下的 `<id>.md`。具体格式如下：
+
+- 文件以 YAML front matter 开头，记录 `id`、`thread`、`in_reply_to`、`from`、`to`、`cc`、`kind`、`subject`、`created_at` 与 `refs`，其后为正文。字段值一律为双引号字符串，换行与控制字符经过转义，因此字段值无法提前结束 front matter。
+- 文件先写入 `tmp/` 再重命名，读取方不会读到写了一半的文件。文件权限为 `0600`，目录权限为 `0700`。
+- 导出文件是供负责人查看的副本，SQLite 仍是唯一权威。导出失败只记录警告，不影响收发。daemon 启动时补写缺失的文件。投递与已读状态不导出，以 `mailbox sent` 为准。
+- 被 hub 拒绝的消息（M1 中为 `failed` 状态）进入 `rejected/`。M2 中被审核驳回的消息同样进入该目录。
+- 消息 ID 与 agent 名称作为路径的一部分，导出前分别按 ULID 与标识符规则校验，以防止被攻破的 hub 借消息 ID 写入或删除数据目录之外的文件。

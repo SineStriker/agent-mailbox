@@ -140,6 +140,52 @@ public sealed class DaemonStoreTests : IDisposable
     }
 
     [Fact]
+    public void Export_FollowsOutgoingAndIncomingState()
+    {
+        string dataDir = Path.Combine(_dir, "data");
+        var export = new MessageFileExport(dataDir, DaemonLog.Null);
+        using var store = new DaemonStore(Path.Combine(_dir, "export.db"), export);
+        MailMessage sent = Message();
+        MailMessage failed = Message();
+        MailMessage received = Message(from: "codex@gpu2", to: "claude@ws1");
+
+        store.QueueOutgoing(sent);
+        store.QueueOutgoing(failed);
+        Assert.True(File.Exists(export.OutgoingPath(OutgoingFolder.Queued, sent.Id)));
+
+        store.MarkSubmitted(sent.Id);
+        store.MarkFailed(failed.Id, "unknown_machine: gpu9");
+        store.StoreIncoming(received, ["claude", "dsh"]);
+
+        Assert.Equal(
+            [
+                Path.Combine("inbox", "claude", received.Id + ".md"),
+                Path.Combine("inbox", "dsh", received.Id + ".md"),
+                Path.Combine("rejected", failed.Id + ".md"),
+                Path.Combine("sent", sent.Id + ".md"),
+            ],
+            Directory.GetFiles(dataDir, "*.md", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(dataDir, f)).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void ExportMissing_RestoresDeletedFiles()
+    {
+        string dataDir = Path.Combine(_dir, "data");
+        var export = new MessageFileExport(dataDir, DaemonLog.Null);
+        using var store = new DaemonStore(Path.Combine(_dir, "export.db"), export);
+        MailMessage queued = Message();
+        MailMessage received = Message(from: "codex@gpu2", to: "claude@ws1");
+        store.QueueOutgoing(queued);
+        store.StoreIncoming(received, ["claude"]);
+        Directory.Delete(dataDir, recursive: true);
+
+        store.ExportMissing();
+
+        Assert.True(File.Exists(export.OutgoingPath(OutgoingFolder.Queued, queued.Id)));
+        Assert.True(File.Exists(export.InboxPath("claude", received.Id)));
+    }
+
+    [Fact]
     public void Store_SurvivesReopen()
     {
         MailMessage message = Message();

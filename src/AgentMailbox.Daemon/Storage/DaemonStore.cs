@@ -21,13 +21,17 @@ namespace AgentMailbox.Daemon.Storage;
 internal sealed class DaemonStore : IDisposable
 {
     private readonly SqliteConnection _connection;
+    private readonly MessageFileExport? _export;
     private readonly Lock _lock = new();
 
     /// <summary>
     /// Opens or creates the database at <paramref name="path"/>.
     /// </summary>
-    public DaemonStore(string path)
+    /// <param name="path">The path of the database file.</param>
+    /// <param name="export">The file export that receives every stored message, or <see langword="null"/> to disable the export.</param>
+    public DaemonStore(string path, MessageFileExport? export = null)
     {
+        _export = export;
         _connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString());
         _connection.Open();
         Execute("""
@@ -79,6 +83,7 @@ internal sealed class DaemonStore : IDisposable
             }
 
             transaction.Commit();
+            _export?.WriteOutgoing(message, OutgoingFolder.Queued);
         }
     }
 
@@ -114,8 +119,12 @@ internal sealed class DaemonStore : IDisposable
     {
         lock (_lock)
         {
-            Run("UPDATE outgoing SET status = 'submitted' WHERE message_id = $id AND status = 'queued'", ("$id", messageId));
+            int changed = Run("UPDATE outgoing SET status = 'submitted' WHERE message_id = $id AND status = 'queued'", ("$id", messageId));
             Run("UPDATE receipts SET status = 'submitted' WHERE message_id = $id AND status = 'queued'", ("$id", messageId));
+            if (changed > 0)
+            {
+                ExportOutgoing(messageId, OutgoingFolder.Sent);
+            }
         }
     }
 
@@ -126,8 +135,12 @@ internal sealed class DaemonStore : IDisposable
     {
         lock (_lock)
         {
-            Run("UPDATE outgoing SET status = 'failed', error = $error WHERE message_id = $id", ("$id", messageId), ("$error", error));
+            int changed = Run("UPDATE outgoing SET status = 'failed', error = $error WHERE message_id = $id", ("$id", messageId), ("$error", error));
             Run("UPDATE receipts SET status = 'failed' WHERE message_id = $id", ("$id", messageId));
+            if (changed > 0)
+            {
+                ExportOutgoing(messageId, OutgoingFolder.Rejected);
+            }
         }
     }
 
@@ -160,15 +173,23 @@ internal sealed class DaemonStore : IDisposable
                 }
             }
 
-            int added = 0;
+            var added = new List<string>();
             foreach (string agent in agents.Distinct())
             {
-                added += Run("INSERT OR IGNORE INTO inbox (message_id, agent, received_at) VALUES ($id, $agent, $now)",
-                    ("$id", message.Id), ("$agent", agent), ("$now", Now()));
+                if (Run("INSERT OR IGNORE INTO inbox (message_id, agent, received_at) VALUES ($id, $agent, $now)",
+                    ("$id", message.Id), ("$agent", agent), ("$now", Now())) > 0)
+                {
+                    added.Add(agent);
+                }
             }
 
             transaction.Commit();
-            return added > 0;
+            foreach (string agent in added)
+            {
+                _export?.WriteInbox(message, agent);
+            }
+
+            return added.Count > 0;
         }
     }
 
@@ -280,8 +301,65 @@ internal sealed class DaemonStore : IDisposable
         }
     }
 
+    /// <summary>
+    /// Writes the exported file of every stored message whose file is missing.
+    /// </summary>
+    /// <remarks>
+    /// The daemon calls this method at startup because a crash between a database commit and the
+    /// export leaves the file missing.
+    /// </remarks>
+    public void ExportMissing()
+    {
+        if (_export is null)
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            using (SqliteCommand command = Command("SELECT m.json, o.status FROM outgoing o JOIN messages m ON m.id = o.message_id"))
+            using (SqliteDataReader reader = command.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    _export.WriteOutgoing(DeserializeMessage(reader.GetString(0)), FolderOf(reader.GetString(1)), onlyIfMissing: true);
+                }
+            }
+
+            using (SqliteCommand command = Command("SELECT m.json, i.agent FROM inbox i JOIN messages m ON m.id = i.message_id"))
+            using (SqliteDataReader reader = command.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    _export.WriteInbox(DeserializeMessage(reader.GetString(0)), reader.GetString(1), onlyIfMissing: true);
+                }
+            }
+        }
+    }
+
     /// <inheritdoc />
     public void Dispose() => _connection.Dispose();
+
+    private static OutgoingFolder FolderOf(string status) => DeliveryStatusText.Parse(status) switch
+    {
+        DeliveryStatus.Queued => OutgoingFolder.Queued,
+        DeliveryStatus.Failed => OutgoingFolder.Rejected,
+        _ => OutgoingFolder.Sent,
+    };
+
+    private void ExportOutgoing(string messageId, OutgoingFolder folder)
+    {
+        if (_export is null)
+        {
+            return;
+        }
+
+        using SqliteCommand command = Command("SELECT json FROM messages WHERE id = $id", ("$id", messageId));
+        if (command.ExecuteScalar() is string json)
+        {
+            _export.WriteOutgoing(DeserializeMessage(json), folder);
+        }
+    }
 
     private List<RecipientStatus> Receipts(string messageId)
     {

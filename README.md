@@ -48,4 +48,6 @@ dotnet test
    MAILBOX_AGENT=codex mailbox reply <message-id> --body "Done."
    ```
 
+   daemon 同时将每条消息导出为 Markdown 文件，位于数据目录（默认为 `~/.local/share/agent-mailbox/daemon/`）下的 `inbox/<agent>/`、`queued/`、`sent/` 与 `rejected/` 中，供负责人直接查看。
+
 hub 目前只监听 HTTP。跨越不可信网络部署时，在 hub 前放置提供 TLS 的反向代理，并将 `hub_url` 设为 `https://` 地址。

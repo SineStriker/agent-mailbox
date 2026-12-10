@@ -29,7 +29,8 @@ internal sealed class DaemonHost : IDisposable
             Directory.CreateDirectory(config.DataDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
-        _store = new DaemonStore(config.DatabasePath);
+        _store = new DaemonStore(config.DatabasePath, new MessageFileExport(config.DataDirectory, log));
+        _store.ExportMissing();
         Hub = new HubClient(config, _store, log);
         _server = new LocalSocketServer(config.SocketPath, new RequestHandler(config, _store, Hub), log);
     }
