@@ -7,8 +7,11 @@ namespace AgentMailbox.IntegrationTests;
 /// </summary>
 /// <param name="Password">The password returned for every prompt, or <see langword="null"/> to simulate input that is not a terminal.</param>
 /// <param name="Editor">Transforms the content of the edit file, or <see langword="null"/> if the test does not edit.</param>
-internal sealed record FakeTerminal(string? Password, Func<string, string>? Editor = null) : ITerminal
+/// <param name="Lines">The lines returned by <see cref="ReadLineAsync"/> in order. Input ends after the last line.</param>
+internal sealed record FakeTerminal(string? Password, Func<string, string>? Editor = null, params string[] Lines) : ITerminal
 {
+    private int _nextLine;
+
     /// <summary>
     /// The number of password prompts.
     /// </summary>
@@ -19,6 +22,18 @@ internal sealed record FakeTerminal(string? Password, Func<string, string>? Edit
     {
         Prompts++;
         return Password;
+    }
+
+    /// <summary>
+    /// The prompts written by <see cref="ReadLineAsync"/>.
+    /// </summary>
+    public List<string> LinePrompts { get; } = [];
+
+    /// <inheritdoc />
+    public Task<string?> ReadLineAsync(string prompt, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        LinePrompts.Add(prompt);
+        return Task.FromResult(_nextLine < Lines.Length ? Lines[_nextLine++] : null);
     }
 
     /// <inheritdoc />

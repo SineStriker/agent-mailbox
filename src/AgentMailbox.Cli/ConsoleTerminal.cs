@@ -49,6 +49,25 @@ internal sealed class ConsoleTerminal : ITerminal
 
     /// <inheritdoc />
     /// <remarks>
+    /// A read that times out leaves a thread blocked in <see cref="Console.ReadLine"/>. The caller
+    /// exits after a timeout, which ends that thread.
+    /// </remarks>
+    public async Task<string?> ReadLineAsync(string prompt, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        Console.Error.Write(prompt);
+        try
+        {
+            return await Task.Run(Console.ReadLine, CancellationToken.None).WaitAsync(timeout, cancellationToken);
+        }
+        catch (TimeoutException)
+        {
+            Console.Error.WriteLine();
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
     /// The editor command is run by <c>/bin/sh</c> so that it may contain arguments, as Git does.
     /// The file path is passed as a positional parameter and is not interpreted by the shell.
     /// </remarks>

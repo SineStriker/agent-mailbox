@@ -26,6 +26,7 @@ internal sealed partial class MailboxCommands
           mailbox reply <message-id> [--all] [--kind <kind>] [--subject <text>] [--body <text> | --body-file <file|->]
           mailbox sent [--limit <n>]
           mailbox status
+          mailbox review [--user <name>]          Review pending items one by one
           mailbox review list [--user <name>]
           mailbox review show <item-id> [--user <name>]
           mailbox review approve <item-id>... [--user <name>]
@@ -34,6 +35,7 @@ internal sealed partial class MailboxCommands
           mailbox review reject <item-id>... [--user <name>] [--comment <text>]
 
         Review commands read the password of the hub user from the terminal, like sudo.
+        The interactive review asks once, then exits when done, on q, or after 15 idle minutes.
         The user defaults to $MAILBOX_USER, then to the login name.
 
         Global options:

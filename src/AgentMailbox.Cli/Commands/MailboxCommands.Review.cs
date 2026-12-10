@@ -18,6 +18,11 @@ internal sealed partial class MailboxCommands
 {
     private const string EditSubjectPrefix = "Subject: ";
 
+    /// <summary>
+    /// The time without input after which the interactive review exits, as specified in <c>docs/Review.md</c> section 7.
+    /// </summary>
+    internal static readonly TimeSpan InteractiveIdleTimeout = TimeSpan.FromMinutes(15);
+
     private async Task<int> ReviewAsync(LocalClient client, CliArguments parsed, CancellationToken cancellationToken)
     {
         string subcommand = parsed.Positional.Count > 1 ? parsed.Positional[1] : "";
@@ -27,7 +32,8 @@ internal sealed partial class MailboxCommands
 
         string? usage = subcommand switch
         {
-            "list" when ids.Count == 0 => null,
+            "" when parsed.Has("--json") => "The interactive review does not support --json.",
+            "" or "list" when ids.Count == 0 => null,
             "show" or "edit" when ids.Count == 1 => null,
             "approve" when ids.Count == 1 || (ids.Count > 1 && !hasEdit) => null,
             "reject" when ids.Count >= 1 => null,
@@ -58,6 +64,7 @@ internal sealed partial class MailboxCommands
 
         return subcommand switch
         {
+            "" => await ReviewInteractiveAsync(client, user, password, cancellationToken),
             "list" => await ReviewListAsync(client, parsed, user, password, cancellationToken),
             "show" => await ReviewShowAsync(client, parsed, user, password, ids[0], cancellationToken),
             "approve" => await ReviewApproveAsync(client, parsed, user, password, ids, cancellationToken),
@@ -163,13 +170,23 @@ internal sealed partial class MailboxCommands
         }
 
         ReviewEntry? entry = FindEntry(list, itemId);
-        if (entry is null)
+        if (entry is null || await EditInEditorAsync(entry, cancellationToken) is not (string subject, string body))
         {
             return ExitRejected;
         }
 
+        return await ReviewDecideAsync(client, parsed, [itemId],
+            id => new ReviewActionRequest(user, password, id, ReviewAction.Approve, subject, body), cancellationToken);
+    }
+
+    /// <summary>
+    /// Opens the subject and the body of <paramref name="entry"/> in the editor and returns the result.
+    /// </summary>
+    /// <returns>The edited subject and body, or <see langword="null"/> after reporting why the edit was not accepted.</returns>
+    private async Task<(string Subject, string Body)?> EditInEditorAsync(ReviewEntry entry, CancellationToken cancellationToken)
+    {
         string original = $"{EditSubjectPrefix}{entry.Message.Subject}\n\n{entry.Message.Body}";
-        string path = Path.Combine(Path.GetTempPath(), $"mailbox-review-{itemId}-{Guid.NewGuid():N}.txt");
+        string path = Path.Combine(Path.GetTempPath(), $"mailbox-review-{entry.ItemId}-{Guid.NewGuid():N}.txt");
         string edited;
         try
         {
@@ -188,7 +205,7 @@ internal sealed partial class MailboxCommands
             if (!await _terminal.EditAsync(path, cancellationToken))
             {
                 _error.WriteLine("mailbox: the editor failed. The item was not approved.");
-                return ExitRejected;
+                return null;
             }
 
             edited = await File.ReadAllTextAsync(path, cancellationToken);
@@ -201,17 +218,16 @@ internal sealed partial class MailboxCommands
         if (ParseEdit(edited, entry.Message.Body) is not (string subject, string body))
         {
             _error.WriteLine($"mailbox: the first line must start with '{EditSubjectPrefix}' and the second line must be empty. The item was not approved.");
-            return ExitRejected;
+            return null;
         }
 
         if (subject == entry.Message.Subject && body == entry.Message.Body)
         {
-            _error.WriteLine("mailbox: the message is unchanged. The item was not approved; use 'mailbox review approve' to approve it unchanged.");
-            return ExitRejected;
+            _error.WriteLine("mailbox: the message is unchanged. The item was not approved; approve it unchanged instead.");
+            return null;
         }
 
-        return await ReviewDecideAsync(client, parsed, [itemId],
-            id => new ReviewActionRequest(user, password, id, ReviewAction.Approve, subject, body), cancellationToken);
+        return (subject, body);
     }
 
     /// <summary>
