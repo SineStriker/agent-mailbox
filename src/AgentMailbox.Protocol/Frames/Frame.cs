@@ -1,0 +1,20 @@
+using System.Text.Json.Serialization;
+
+namespace AgentMailbox.Protocol.Frames;
+
+/// <summary>
+/// The base type of frames exchanged between the hub and a daemon over WebSocket.
+/// </summary>
+/// <remarks>
+/// Each WebSocket text message carries one frame. The <c>type</c> property selects the derived type.
+/// The protocol defines no frame that executes a command, as required by <c>docs/Design.md</c> section 3.1.
+/// </remarks>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "type", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(HelloFrame), "hello")]
+[JsonDerivedType(typeof(MessageSendFrame), "msg.send")]
+[JsonDerivedType(typeof(MessageSubmittedFrame), "msg.submitted")]
+[JsonDerivedType(typeof(MessageDeliverFrame), "msg.deliver")]
+[JsonDerivedType(typeof(MessageAckFrame), "msg.ack")]
+[JsonDerivedType(typeof(MessageReceiptFrame), "msg.receipt")]
+[JsonDerivedType(typeof(ErrorFrame), "error")]
+public abstract record Frame;
