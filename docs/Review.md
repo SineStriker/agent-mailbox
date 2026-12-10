@@ -7,7 +7,7 @@
 | 步骤 | 内容 |
 |---|---|
 | M2a | hub 侧审核核心：用户与负责人、策略、审核队列、投递状态机、驳回通知，以及 `mailbox-hub` 的管理命令 |
-| M2b | `review.*` 帧、daemon 转发、终端审核界面 `mailbox review` |
+| M2b | `review.*` 帧、daemon 转发、终端审核命令 `mailbox review`、登录失败锁定 |
 | M2c | 控制台的 JSON API 与 Vue 页面 |
 | M2d | 本地审核免密 |
 
@@ -16,7 +16,9 @@
 - 用户名遵循与机器标识符相同的规则：1 至 32 个字符，取自 `a-z`、`0-9` 与 `-`。
 - 密码以 PBKDF2-HMAC-SHA256 保存，迭代 600,000 次，盐长 16 字节，派生密钥长 32 字节。存储格式为 `pbkdf2-sha256$<迭代次数>$<盐>$<密钥>`，盐与密钥使用 Base64。该算法由 .NET 内置提供，不引入第三方依赖。
 - 密码长度至少为 8 个字符。
+- 密码长度不超过 1024 个字符。
 - 负责关系为多对多：一台机器可以有多个负责人，一个用户可以负责多台机器。
+- **登录失败锁定**：同一用户名连续 5 次密码错误后锁定 1 分钟，锁定期间即使密码正确也拒绝，并返回 `rate_limited`。密码正确时计数清零。不存在的用户名同样计数和锁定，并以占位哈希执行一次相同代价的校验，使返回结果与响应时间都不暴露用户名是否存在。计数保存在 hub 内存中，hub 重启后清零。
 - 控制台完成之前，用户、负责关系与策略由 hub 管理员以 `mailbox-hub` 命令维护。hub 的数据目录只允许 hub 的系统用户访问，因此 agent 无法通过这些命令修改数据，见 `docs/Design.md` 第 11.1 节。
 
 ```bash
@@ -60,7 +62,7 @@ submitted ─▶ outbound_review ─▶ routed ─▶ inbound_review ─▶ deli
 ## 5. 审核项
 
 - 审核项记录：ID（ULID）、消息 ID、阶段（`outbound` 或 `inbound`）、审核机器、状态（`pending`、`approved`、`rejected`）、待审内容、处理人、处理时间、驳回意见。
-- **批准、编辑后批准与驳回都以条件更新实现**，只有状态仍为 `pending` 时生效。控制台与终端审核界面同时处理同一审核项时，只有先到的操作生效，后到的操作返回「已被处理」。
+- **批准、编辑后批准与驳回都以条件更新实现**，只有状态仍为 `pending` 时生效。控制台与终端审核命令同时处理同一审核项时，只有先到的操作生效，后到的操作返回「已被处理」。
 - hub 执行每个审核操作之前，确认操作者是该审核项所属机器的负责人。
 - **编辑**只允许修改 `subject` 与 `body`，不允许修改收件人、类型与引用。编辑后的消息重新经过 `MessageValidator` 校验，消息 ID 不变。
   - 出站审核的编辑作用于全部收件机器。
@@ -76,7 +78,42 @@ submitted ─▶ outbound_review ─▶ routed ─▶ inbound_review ─▶ deli
 - 系统消息不经过审核，直接进入 `routed` 状态。
 - 入站驳回只影响被驳回机器上的收件人，其他机器上的收件人照常投递。
 
-## 7. 待定事项
+## 7. 终端审核命令
 
-1. 审核会话的闲置超时与最长有效期，暂定为 15 分钟与 12 小时，随 M2b 确定。
-2. 登录失败的限速策略，暂定为同一用户连续失败 5 次后锁定 1 分钟，随 M2b 确定。
+终端审核命令是一组单行命令，每条命令执行一个操作后退出，输出适合 agent 与脚本解析，也支持 `--json`。
+
+```bash
+mailbox review list                       # 列出本机的待审项
+mailbox review show <item-id>             # 显示待审消息全文
+mailbox review approve <item-id>...       # 批准，可一次批准多项
+mailbox review approve <item-id> --subject <text> --body-file <file|->  # 编辑后批准
+mailbox review edit <item-id>             # 以 $VISUAL 或 $EDITOR 编辑后批准
+mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comment 的简写
+```
+
+- **身份验证方式与 sudo 相同**：每条命令启动时从终端读取 hub 用户的密码，不回显。标准输入不是终端时，命令拒绝执行并退出，不向 hub 发出请求。命令不提供以参数、环境变量或管道传入密码的方式。
+- 用户名取自 `--user`，其次为环境变量 `MAILBOX_USER`，最后为当前登录名。
+- **不设审核会话**：密码只保存在该命令进程的内存中，随每个请求经本机 daemon 发送给 hub，由 hub 逐个请求验证。进程退出后不留下任何凭证，因此不存在会话超时问题。一条命令处理多个审核项时只读取一次密码；验证失败或被锁定时停止处理其余审核项。
+- **作用范围限于本机**：经某台机器的 daemon 发出的请求只能查看和处理该机器的审核项，即本机发出消息的出站审核项与发往本机消息的入站审核项。同时负责多台机器的用户在其他机器上运行命令，或使用控制台，处理其他机器的审核项。
+- 查看待审内容同样需要密码。入站审核的目的之一是阻止可疑内容到达 agent，因此待审消息的正文不向未验证的调用方展示。
+- `edit` 将主题与正文写入权限为 `0600` 的临时文件，格式为首行 `Subject: <主题>`、一个空行、其后为正文。编辑器正常退出后解析该文件；格式不符、内容未改或编辑器失败时不批准，临时文件随即删除。
+- agent 可以运行这些命令，但没有终端时无法输入密码。agent 若以 computer use 等方式操作终端，仍需要知道负责人的密码，与 sudo 相同。负责人希望 agent 自行审核时，使用 M2d 的本地审核免密。
+
+### 7.1 帧
+
+终端审核命令使用以下帧。请求与应答以 `request_id` 关联，由 daemon 生成。daemon 原样转发请求，不做身份判断；daemon 未连接 hub 或 30 秒内未收到应答时返回 `hub_unavailable`。
+
+| 方向 | 帧类型 | 内容 |
+|---|---|---|
+| daemon → hub | `review.list` | `request_id`、`user`、`password` |
+| daemon → hub | `review.action` | `request_id`、`user`、`password`、`item_id`、`action`（`approve` 或 `reject`），以及批准时可选的 `subject`、`body`，驳回时可选的 `comment` |
+| hub → daemon | `review.response` | `request_id`，成功时列表请求附带 `entries`，失败时附带 `error` 与 `detail` |
+
+错误码：`unauthorized`（用户名或密码错误）、`rate_limited`（已锁定）、`not_found`（审核项不存在、不在本机，或用户不是负责人，三者不作区分）、`already_decided`（已被处理）、`invalid_request`（编辑或意见违反限制）。
+
+包含密码的帧与本地请求在 `ToString()` 中省略密码，防止密码经日志泄漏。
+
+## 8. 待定事项
+
+1. 出现新审核项时的桌面通知（`notify-send` 与 WSL toast）推迟到 M2b 之后实施。
+2. 密码随审核请求经 hub 连接传输，因此 hub 连接必须使用 WSS。TLS 证书方案仍属 `docs/Design.md` 第 14 节的待定事项。

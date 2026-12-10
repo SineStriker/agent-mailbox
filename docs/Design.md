@@ -45,7 +45,7 @@ agent-mailbox 为分布在多台机器上的 coding agent（Claude Code、Codex�
 | `mailbox-hub` | 中心服务器 | 认证机器与用户身份，存储与转发消息，将文件请求路由到目标机器，执行审核策略并保存审核队列，记录全局审计日志，托管控制台 |
 | 控制台 | 浏览器 | Vue 单页应用，由 hub 提供静态文件与 API。负责人在控制台中管理机器、设置审核策略、处理审核队列、查看消息与审计日志，见第 7 节 |
 | `mailboxd` | 每台机器 | 以 WSS 主动连接 hub，为本机 agent 与负责人提供本地 socket，在本机白名单内执行文件操作，唤醒 agent |
-| `mailbox` | 每台机器 | 供 agent 与负责人使用的命令行工具，包括终端审核界面 `mailbox review`。只与本机 `mailboxd` 通信，不直接连接 hub。也可作为 MCP server 运行（`mailbox mcp`） |
+| `mailbox` | 每台机器 | 供 agent 与负责人使用的命令行工具，包括终端审核命令 `mailbox review`。只与本机 `mailboxd` 通信，不直接连接 hub。也可作为 MCP server 运行（`mailbox mcp`） |
 
 ### 3.1 禁止远程执行的安全性论证
 
@@ -55,7 +55,7 @@ agent-mailbox 为分布在多台机器上的 coding agent（Claude Code、Codex�
 
 ## 4. 身份与地址
 
-- **用户**是在 hub 上注册的人员账号，以用户名与密码登录控制台和终端审核界面。hub 只保存密码的加盐哈希。
+- **用户**是在 hub 上注册的人员账号，以用户名与密码登录控制台和终端审核命令。hub 只保存密码的加盐哈希。
 - **机器**以 `machine_id` 标识，例如 `ws1`、`gpu2`。每台机器在 hub 上注册一个 token，hub 只保存 token 的哈希。
 - **负责人**是对某台机器负责的用户。一台机器可以有多个负责人。只有负责人能够设置该机器的审核策略、处理该机器的审核项、签发与吊销该机器的 token。
 - **agent** 的地址形如 `agent@machine`，例如 `claude@ws1`、`codex@gpu2`、`dsh@gpu2`。
@@ -205,18 +205,18 @@ mailbox fs sync ws1:repo/src/ gpu2:repo/src/ --dry-run
 | 入口 | 使用方式 | 身份验证 |
 |---|---|---|
 | 控制台 | 浏览器登录 hub | 用户名与密码 |
-| 终端审核界面 | 在本机运行 `mailbox review` | 启动时输入该用户的密码 |
+| 终端审核命令 | 在本机运行 `mailbox review` 的子命令 | 每条命令从终端读取该用户的密码，方式与 sudo 相同 |
 
-终端审核界面的身份验证流程：
+终端审核命令是一组单行命令（`list`、`show`、`approve`、`edit`、`reject`），每条命令执行一个操作后退出，输出适合 agent 与脚本解析。身份验证流程：
 
-1. `mailbox review` 从 `/dev/tty` 读取密码，不回显。
-2. `mailbox` 经由本机 daemon 将密码提交给 hub 验证。验证通过后，hub 返回一个短期会话。
-3. 会话只保存在 `mailbox review` 进程的内存中，不写入任何文件。进程退出或闲置超时后，会话失效。
-4. 每个审核操作都携带该会话，hub 确认该用户是该机器的负责人后执行。
+1. 命令从终端读取密码，不回显。标准输入不是终端时，命令拒绝执行。不提供以参数、环境变量或管道传入密码的方式。
+2. `mailbox` 经由本机 daemon 将密码随请求提交给 hub。hub 逐个请求验证密码，并确认该用户是该审核项所属机器的负责人后执行。
+3. 不设审核会话。密码只保存在命令进程的内存中，不写入任何文件，进程退出后不留下凭证。
+4. 经某台机器的 daemon 发出的请求只能处理该机器的审核项。
 
-终端审核界面支持查看、`a` 批准、`e` 以 `$EDITOR` 编辑后批准、`r` 填写意见后驳回。出现新的审核项时，daemon 发送桌面通知，Linux 使用 `notify-send`，WSL 使用 Windows toast 通知。
+`edit` 以 `$EDITOR` 编辑后批准，`reject` 可附带意见。命令格式、帧与错误码见 `docs/Review.md` 第 7 节。出现新的审核项时，daemon 发送桌面通知，Linux 使用 `notify-send`，WSL 使用 Windows toast 通知（尚未实施）。
 
-**本地审核免密**：负责人可以为某台机器开启终端审核免密。开启后，在该机器上运行 `mailbox review` 不需要输入密码。该选项默认关闭，开启时必须输入负责人的密码，并且只能在控制台中开启。开启后，该机器上的 agent 能够自行批准审核项，因此该选项只适用于负责人亲自看管 agent 的机器。
+**本地审核免密**：负责人可以为某台机器开启终端审核免密。开启后，在该机器上运行 `mailbox review` 的子命令不需要输入密码。该选项默认关闭，开启时必须输入负责人的密码，并且只能在控制台中开启。开启后，该机器上的 agent 能够自行批准审核项，因此该选项只适用于负责人亲自看管 agent 的机器。
 
 ### 7.4 控制台
 
@@ -250,7 +250,7 @@ mailbox fs sync ws1:repo/src/ gpu2:repo/src/ --dry-run
 
 ### 8.1 已知且暂不处理的风险
 
-- **伪造审核界面骗取密码。** agent 与负责人是同一个系统用户时，agent 可以修改 `.bashrc` 添加别名，或替换 `PATH` 中的 `mailbox`，伪造终端审核界面以骗取负责人的密码。该行为属于有意的恶意攻击，超出本节的前提假设，因此 v1 不处理。缓解措施：将 `mailbox` 安装在 root 拥有的目录中，并在控制台中处理重要的审核项。
+- **伪造审核界面骗取密码。** agent 与负责人是同一个系统用户时，agent 可以修改 `.bashrc` 添加别名，或替换 `PATH` 中的 `mailbox`，伪造终端审核命令的密码提示以骗取负责人的密码。该行为属于有意的恶意攻击，超出本节的前提假设，因此 v1 不处理。缓解措施：将 `mailbox` 安装在 root 拥有的目录中，并在控制台中处理重要的审核项。
 - **本机 token 被 agent 读取。** daemon 与 agent 以同一个系统用户运行时，agent 可以读取 token。由于审核由 hub 执行，该风险的影响限于冒充本机身份。
 
 ### 8.2 本机凭证存储
@@ -296,7 +296,7 @@ target = "agents:dsh"             # tmux session:window
 ## 10. hub 与 daemon 之间的协议
 
 - 传输：WSS（TLS），由 daemon 主动连出，路径为 `/ws`。机器 token 置于 `Authorization: Bearer` 头中，协议版本置于 `X-Mailbox-Protocol` 头中。token 无效时 hub 返回 401，版本不符时返回 426。连接断开后 daemon 按指数退避重连，间隔为 1 至 30 秒。保活使用 WebSocket 的 ping，不另设帧。
-- 帧格式：每个 WebSocket 文本消息承载一个 JSON 帧，`type` 字段指定帧类型，属性名采用 `snake_case`，单帧不超过 4 MiB。与某条消息相关的帧以 `message_id` 关联，不另设 `req_id`。
+- 帧格式：每个 WebSocket 文本消息承载一个 JSON 帧，`type` 字段指定帧类型，属性名采用 `snake_case`，单帧不超过 4 MiB。与某条消息相关的帧以 `message_id` 关联；审核请求与应答以 daemon 生成的 `request_id` 关联。
 - 认证通过后，hub 先发送 `hello`，随后补发该机器尚未确认投递的消息，以及该机器发出的消息中尚未通知的状态变化。
 - 协议版本为 2。版本 2 在 `msg.receipt` 中加入审核相关的状态，见 5.2 节与 `docs/Review.md` 第 4 节。
 
@@ -305,8 +305,10 @@ target = "agents:dsh"             # tmux session:window
 | hub → daemon | `hello`（认证结果与协议版本） | M1 |
 | daemon → hub | `msg.send`（提交消息，可重复提交）、`msg.ack`（已投递或某 agent 已读） | M1 |
 | hub → daemon | `msg.submitted`（hub 已保存）、`msg.deliver`（投递）、`msg.receipt`（收件人状态变化）、`error` | M1 |
-| daemon → hub | `fs.request`、`fs.response`、`review.login`、`review.list`、`review.action` | M2 至 M4 |
-| hub → daemon | `fs.request`（转发给目标机器）、`fs.response`、`review.session`、`review.items`、`review.notify` | M2 至 M4 |
+| daemon → hub | `review.list`、`review.action`（携带负责人的用户名与密码） | M2 |
+| hub → daemon | `review.response` | M2 |
+| daemon → hub | `fs.request`、`fs.response` | M4 |
+| hub → daemon | `fs.request`（转发给目标机器）、`fs.response`、`review.notify`（新审核项通知） | M2 之后至 M4 |
 
 - 可靠性：每项状态变化先写入存储再转发。daemon 在本地保存未确认的消息与已读状态，重连后重新提交；hub 对重复提交按消息 ID 去重；daemon 对重复投递按消息 ID 去重并再次确认。
 - hub 拒绝以其他机器的 agent 身份发出的消息（`sender_mismatch`），也只接受 daemon 对本机收件人的投递与已读确认。
@@ -382,7 +384,7 @@ src/
 | `AgentMailbox.FileSystem` | 类库 | root 解析，路径规范化，`O_NOFOLLOW` 打开，禁止列表，各项文件操作的实现 | 无 |
 | `AgentMailbox.Daemon` | 可执行，输出名 `mailboxd` | `HubConnection/`、`Outbox/`、`Wake/`、`LocalServer/`、`Configuration/`、`Storage/` | Protocol、FileSystem |
 | `AgentMailbox.Hub` | 可执行，输出名 `mailbox-hub` | `Authentication/`、`Routing/`、`Review/`、`Accounts/`、`ConsoleApi/`、`Storage/`、`Audit/` | Protocol |
-| `AgentMailbox.Cli` | 可执行，输出名 `mailbox` | `Commands/`（包括终端审核界面）、`Mcp/` | Protocol |
+| `AgentMailbox.Cli` | 可执行，输出名 `mailbox` | `Commands/`（包括终端审核命令）、`Mcp/` | Protocol |
 | `AgentMailbox.WebConsole` | Vue 项目，不是 .NET 项目 | 控制台页面，构建产物复制到 hub 的 `wwwroot/` | hub 的 JSON API |
 
 ### 12.2 划分理由
@@ -399,7 +401,7 @@ src/
 | 阶段 | 内容 | 验收标准 |
 |---|---|---|
 | M1 | hub、daemon 与 CLI 的基本收发：`send`、`inbox`、`read`、`reply`，token 鉴权，离线排队 | 两台机器或两个容器上的 agent 能够互发消息 |
-| M2 | 用户与负责人，控制台的登录、机器、策略、审核队列页面，出站与入站审核，终端审核界面，本地审核免密，驳回意见回传 | 两台机器的负责人分别审核出站与入站消息，在控制台与终端中均能编辑后批准，未登录时无法批准 |
+| M2 | 用户与负责人，控制台的登录、机器、策略、审核队列页面，出站与入站审核，终端审核命令，本地审核免密，驳回意见回传 | 两台机器的负责人分别审核出站与入站消息，在控制台与终端中均能编辑后批准，未登录时无法批准 |
 | M3 | 只读文件操作：`stat`、`ls`、`cat`、`grep`、`diff`，具名根目录与路径安全检查，审计日志 | 路径逃逸测试全部通过 |
 | M4 | 写入文件操作：`write`、`patch`、`sync`，乐观并发控制，禁止列表，远程写入的两道审核 | 禁止列表测试全部通过，并发写入冲突被正确拒绝 |
 | M5 | 唤醒：`exec`、`wait`、`tmux` 三种模式 | Claude Code 与 Codex 能够被唤醒，dsh 至少能以 `tmux` 模式唤醒 |
