@@ -3,8 +3,10 @@ using AgentMailbox.Daemon.HubConnection;
 using AgentMailbox.Daemon.Storage;
 using AgentMailbox.Protocol;
 using AgentMailbox.Protocol.Addressing;
+using AgentMailbox.Protocol.Frames;
 using AgentMailbox.Protocol.Local;
 using AgentMailbox.Protocol.Messages;
+using AgentMailbox.Protocol.Review;
 
 namespace AgentMailbox.Daemon.LocalServer;
 
@@ -53,6 +55,8 @@ internal sealed class RequestHandler
             ReadRequest r => await ReadAsync(r, cancellationToken),
             SentRequest r => new SentResponse(_store.Sent(r.Agent, Math.Clamp(r.Limit, 1, 500))),
             StatusRequest => new StatusResponse(_config.MachineId, _config.HubUri.ToString(), _hub.IsConnected, _store.QueuedCount()),
+            ReviewListRequest r => await ReviewListAsync(r, cancellationToken),
+            ReviewActionRequest r => await ReviewActionAsync(r, cancellationToken),
             _ => new ErrorResponse(ErrorCodes.InvalidRequest, $"Unsupported request {request.GetType().Name}."),
         };
     }
@@ -122,6 +126,66 @@ internal sealed class RequestHandler
 
         return new ReadResponse(found.Message);
     }
+
+    private async Task<LocalResponse> ReviewListAsync(ReviewListRequest request, CancellationToken cancellationToken)
+    {
+        if (CheckCredentials(request.User, request.Password) is { } invalid)
+        {
+            return invalid;
+        }
+
+        string requestId = Guid.NewGuid().ToString("N");
+        ReviewResponseFrame? response = await _hub.RequestReviewAsync(requestId, new ReviewListFrame(requestId, request.User, request.Password), cancellationToken);
+        return response switch
+        {
+            null => HubUnavailable(),
+            { Error: string error } => new ErrorResponse(error, response.Detail ?? error),
+            _ => new ReviewListResponse(response.Entries ?? []),
+        };
+    }
+
+    private async Task<LocalResponse> ReviewActionAsync(ReviewActionRequest request, CancellationToken cancellationToken)
+    {
+        if (CheckCredentials(request.User, request.Password) is { } invalid)
+        {
+            return invalid;
+        }
+
+        if (!MessageId.IsValid(request.ItemId))
+        {
+            return new ErrorResponse(ErrorCodes.InvalidRequest, $"Invalid review item identifier '{request.ItemId}'.");
+        }
+
+        // The daemon forwards the request unchanged. The hub authenticates the owner and applies the decision.
+        string requestId = Guid.NewGuid().ToString("N");
+        var frame = new ReviewActionFrame(requestId, request.User, request.Password, request.ItemId, request.Action,
+            request.Subject, request.Body, request.Comment);
+        ReviewResponseFrame? response = await _hub.RequestReviewAsync(requestId, frame, cancellationToken);
+        return response switch
+        {
+            null => HubUnavailable(),
+            { Error: string error } => new ErrorResponse(error, response.Detail ?? error),
+            _ => new ReviewActionResponse(request.ItemId, request.Action),
+        };
+    }
+
+    private static ErrorResponse? CheckCredentials(string user, string password)
+    {
+        if (!Identifier.IsValid(user))
+        {
+            return new ErrorResponse(ErrorCodes.InvalidRequest, $"Invalid user name '{user}'.");
+        }
+
+        if (password.Length == 0 || password.Length > ProtocolConstants.MaxPasswordLength)
+        {
+            return new ErrorResponse(ErrorCodes.InvalidRequest, $"The password must have 1 to {ProtocolConstants.MaxPasswordLength} characters.");
+        }
+
+        return null;
+    }
+
+    private static ErrorResponse HubUnavailable() =>
+        new(ErrorCodes.HubUnavailable, "The hub is not connected or did not answer. Review requires a connection to the hub.");
 
     private static List<AgentAddress> ParseAddresses(IEnumerable<string> texts, List<string> invalid)
     {

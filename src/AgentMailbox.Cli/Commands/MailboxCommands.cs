@@ -12,7 +12,7 @@ namespace AgentMailbox.Cli.Commands;
 /// <summary>
 /// Implements the commands of <c>mailbox</c>.
 /// </summary>
-internal sealed class MailboxCommands
+internal sealed partial class MailboxCommands
 {
     /// <summary>
     /// The help text.
@@ -26,6 +26,15 @@ internal sealed class MailboxCommands
           mailbox reply <message-id> [--all] [--kind <kind>] [--subject <text>] [--body <text> | --body-file <file|->]
           mailbox sent [--limit <n>]
           mailbox status
+          mailbox review list [--user <name>]
+          mailbox review show <item-id> [--user <name>]
+          mailbox review approve <item-id>... [--user <name>]
+                                 [--subject <text>] [--body <text> | --body-file <file|->]
+          mailbox review edit <item-id> [--user <name>]
+          mailbox review reject <item-id>... [--user <name>] [--comment <text>]
+
+        Review commands read the password of the hub user from the terminal, like sudo.
+        The user defaults to $MAILBOX_USER, then to the login name.
 
         Global options:
           --as <agent>      Agent name. Default: $MAILBOX_AGENT
@@ -39,18 +48,24 @@ internal sealed class MailboxCommands
     private const int ExitUsage = 2;
     private const int ExitUnreachable = 3;
 
-    private static readonly HashSet<string> Options = ["--as", "--socket", "--to", "--cc", "--kind", "--subject", "--body", "--body-file", "--limit"];
+    private static readonly HashSet<string> Options = ["--as", "--socket", "--to", "--cc", "--kind", "--subject", "--body", "--body-file", "--limit", "--user", "--comment", "-m"];
     private static readonly HashSet<string> Flags = ["--all", "--json", "--help", "-h"];
 
     private readonly TextWriter _out;
     private readonly TextWriter _error;
     private readonly TextReader _in;
+    private readonly ITerminal _terminal;
 
     /// <summary>
     /// Initializes the commands with the standard streams.
     /// </summary>
-    public MailboxCommands(TextWriter output, TextWriter error, TextReader input)
+    /// <param name="output">The standard output.</param>
+    /// <param name="error">The standard error.</param>
+    /// <param name="input">The standard input.</param>
+    /// <param name="terminal">The source of passwords and the editor. Default: <see cref="ConsoleTerminal"/>.</param>
+    public MailboxCommands(TextWriter output, TextWriter error, TextReader input, ITerminal? terminal = null)
     {
+        _terminal = terminal ?? new ConsoleTerminal();
         _out = output;
         _error = error;
         _in = input;
@@ -76,7 +91,7 @@ internal sealed class MailboxCommands
 
         string command = parsed.Positional[0];
         string? agent = parsed.Value("--as") ?? Environment.GetEnvironmentVariable(ProtocolConstants.AgentEnvironmentVariable);
-        bool needsAgent = command is not "status";
+        bool needsAgent = command is not ("status" or "review");
         if (needsAgent && string.IsNullOrEmpty(agent))
         {
             return UsageError($"The agent name is missing. Set {ProtocolConstants.AgentEnvironmentVariable} or pass --as.");
@@ -105,6 +120,7 @@ internal sealed class MailboxCommands
                 "reply" when parsed.Positional.Count == 2 => await ReplyAsync(client, parsed, agent!, parsed.Positional[1], cancellationToken),
                 "sent" => await SentAsync(client, parsed, agent!, cancellationToken),
                 "status" => await ExecuteAsync(client, new StatusRequest(), parsed, cancellationToken),
+                "review" => await ReviewAsync(client, parsed, cancellationToken),
                 _ => UsageError($"Unknown command or wrong number of arguments: {string.Join(' ', parsed.Positional)}"),
             };
         }
@@ -212,7 +228,7 @@ internal sealed class MailboxCommands
                 break;
 
             case ReadResponse read:
-                PrintMessage(read.Message);
+                WriteMessage(_out, read.Message);
                 break;
 
             case SentResponse sentList:
@@ -245,27 +261,30 @@ internal sealed class MailboxCommands
         return 0;
     }
 
-    private void PrintMessage(MailMessage message)
+    /// <summary>
+    /// Writes the header lines and the body of <paramref name="message"/> to <paramref name="output"/>.
+    /// </summary>
+    internal static void WriteMessage(TextWriter output, MailMessage message)
     {
-        _out.WriteLine($"Id:       {message.Id}");
-        _out.WriteLine($"Thread:   {message.Thread}");
+        output.WriteLine($"Id:       {message.Id}");
+        output.WriteLine($"Thread:   {message.Thread}");
         if (message.InReplyTo is not null)
         {
-            _out.WriteLine($"Reply-To: {message.InReplyTo}");
+            output.WriteLine($"Reply-To: {message.InReplyTo}");
         }
 
-        _out.WriteLine($"From:     {message.From}");
-        _out.WriteLine($"To:       {string.Join(", ", message.To)}");
+        output.WriteLine($"From:     {message.From}");
+        output.WriteLine($"To:       {string.Join(", ", message.To)}");
         if (message.Cc.Count > 0)
         {
-            _out.WriteLine($"Cc:       {string.Join(", ", message.Cc)}");
+            output.WriteLine($"Cc:       {string.Join(", ", message.Cc)}");
         }
 
-        _out.WriteLine($"Kind:     {MessageKindText.Format(message.Kind)}");
-        _out.WriteLine($"Date:     {Date(message.CreatedAt)}");
-        _out.WriteLine($"Subject:  {message.Subject}");
-        _out.WriteLine();
-        _out.WriteLine(message.Body);
+        output.WriteLine($"Kind:     {MessageKindText.Format(message.Kind)}");
+        output.WriteLine($"Date:     {Date(message.CreatedAt)}");
+        output.WriteLine($"Subject:  {message.Subject}");
+        output.WriteLine();
+        output.WriteLine(message.Body);
     }
 
     private async Task<string?> ReadBodyAsync(CliArguments parsed, CancellationToken cancellationToken)
@@ -312,6 +331,9 @@ internal sealed class MailboxCommands
         return ExitUsage;
     }
 
-    private static string Date(DateTimeOffset time) =>
+    /// <summary>
+    /// Formats <paramref name="time"/> in local time for display.
+    /// </summary>
+    internal static string Date(DateTimeOffset time) =>
         time.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 }

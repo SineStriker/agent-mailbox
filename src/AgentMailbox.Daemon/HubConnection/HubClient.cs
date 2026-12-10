@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.WebSockets;
 
@@ -24,9 +25,15 @@ internal sealed class HubClient
     private static readonly TimeSpan MinBackoff = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// The time to wait for the answer to a review request.
+    /// </summary>
+    private static readonly TimeSpan ReviewTimeout = TimeSpan.FromSeconds(30);
+
     private readonly DaemonConfig _config;
     private readonly DaemonStore _store;
     private readonly DaemonLog _log;
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<ReviewResponseFrame?>> _reviewRequests = new(StringComparer.Ordinal);
     private volatile FrameChannel? _channel;
 
     /// <summary>
@@ -76,6 +83,7 @@ internal sealed class HubClient
             finally
             {
                 _channel = null;
+                CancelReviewRequests();
             }
 
             try
@@ -105,6 +113,40 @@ internal sealed class HubClient
         if (await TrySendAsync(new MessageAckFrame(messageId, DeliveryStatus.Read, agent), cancellationToken))
         {
             _store.MarkReadReported(messageId, agent);
+        }
+    }
+
+    /// <summary>
+    /// Sends a review request and waits for the answer of the hub.
+    /// </summary>
+    /// <param name="requestId">The request identifier carried by <paramref name="frame"/>.</param>
+    /// <param name="frame">A <see cref="ReviewListFrame"/> or <see cref="ReviewActionFrame"/>.</param>
+    /// <param name="cancellationToken">Cancels waiting.</param>
+    /// <returns>The answer, or <see langword="null"/> if the daemon is not connected, the connection ends or the hub does not answer in time.</returns>
+    public async Task<ReviewResponseFrame?> RequestReviewAsync(string requestId, Frame frame, CancellationToken cancellationToken)
+    {
+        var completion = new TaskCompletionSource<ReviewResponseFrame?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_reviewRequests.TryAdd(requestId, completion))
+        {
+            throw new InvalidOperationException($"Duplicate review request {requestId}.");
+        }
+
+        try
+        {
+            if (!await TrySendAsync(frame, cancellationToken))
+            {
+                return null;
+            }
+
+            return await completion.Task.WaitAsync(ReviewTimeout, cancellationToken);
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+        finally
+        {
+            _reviewRequests.TryRemove(requestId, out _);
         }
     }
 
@@ -181,6 +223,14 @@ internal sealed class HubClient
                 _store.UpdateReceipt(receipt.MessageId, receipt.Recipient, receipt.Status);
                 break;
 
+            case ReviewResponseFrame response:
+                if (_reviewRequests.TryGetValue(response.RequestId, out TaskCompletionSource<ReviewResponseFrame?>? completion))
+                {
+                    completion.TrySetResult(response);
+                }
+
+                break;
+
             default:
                 _log.Warn($"Ignored unexpected frame {frame.GetType().Name}");
                 break;
@@ -207,6 +257,14 @@ internal sealed class HubClient
 
         // A repeated delivery is acknowledged again because the previous acknowledgement may have been lost.
         await channel.SendAsync(new MessageAckFrame(message.Id, DeliveryStatus.Delivered), cancellationToken);
+    }
+
+    private void CancelReviewRequests()
+    {
+        foreach (TaskCompletionSource<ReviewResponseFrame?> completion in _reviewRequests.Values)
+        {
+            completion.TrySetResult(null);
+        }
     }
 
     private async Task<bool> TrySendAsync(Frame frame, CancellationToken cancellationToken)

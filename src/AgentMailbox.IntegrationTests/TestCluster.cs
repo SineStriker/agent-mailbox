@@ -1,3 +1,4 @@
+using AgentMailbox.Cli;
 using AgentMailbox.Cli.Commands;
 using AgentMailbox.Daemon;
 using AgentMailbox.Daemon.Configuration;
@@ -92,6 +93,19 @@ internal sealed class TestCluster : IAsyncDisposable
         string socket = Path.Combine(MachineDirectory(machineId), "mailbox.sock");
         string[] fullArgs = [.. args, "--as", agent, "--socket", socket];
         int exitCode = await new MailboxCommands(output, error, TextReader.Null).RunAsync(fullArgs, TestContext.Current.CancellationToken);
+        return new CliResult(exitCode, output.ToString(), error.ToString());
+    }
+
+    /// <summary>
+    /// Runs <c>mailbox review</c> with <paramref name="args"/> against the daemon of <paramref name="machineId"/>, reading input from <paramref name="terminal"/>.
+    /// </summary>
+    public async Task<CliResult> ReviewAsync(string machineId, ITerminal terminal, params string[] args)
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+        string socket = Path.Combine(MachineDirectory(machineId), "mailbox.sock");
+        string[] fullArgs = ["review", .. args, "--socket", socket];
+        int exitCode = await new MailboxCommands(output, error, TextReader.Null, terminal).RunAsync(fullArgs, TestContext.Current.CancellationToken);
         return new CliResult(exitCode, output.ToString(), error.ToString());
     }
 
