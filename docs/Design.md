@@ -144,7 +144,7 @@ mailbox fs sync ws1:repo/src/ gpu2:repo/src/ --dry-run
 以下检查在 `mailboxd` 中实现：
 
 1. **具名根目录**：只能访问配置中列出的 root。每个 root 分别设置 `read` 与 `write` 权限，授权对象为机器。
-2. **路径规范化**：拒绝 `..`。取 realpath 后，结果必须仍位于 root 内。最终打开文件时使用 `O_NOFOLLOW`。禁止创建符号链接。
+2. **路径规范化**：拒绝 `..`。root 自身路径中的符号链接在 daemon 启动时解析一次，此后每次操作从卷根开始逐级打开，**root 以下任何一级都不跟随符号链接**，指向 root 内部的链接同样拒绝，结果因此必然位于 root 内。Linux 与 macOS 上每一级以 `openat` 加 `O_NOFOLLOW` 打开。禁止创建符号链接。各平台的实现方式见 `docs/FileTool.md`。
 3. **默认禁止列表**：以下路径即使位于 root 内也禁止写入，因为写入这些文件**会间接导致命令执行或权限提升**。该列表可在配置中修改，默认启用。
    - `.git/hooks/**`、`.git/config`
    - `.ssh/**`，以及 `.bashrc`、`.profile`、`.zshrc` 等 shell 启动文件
@@ -358,6 +358,7 @@ max_req_per_min = 600
 - **控制台**：Vue 3、Vite、TypeScript 与 vue-router，不使用 UI 组件库，测试使用 Vitest。构建产物由 hub 以静态文件形式提供，控制台与 hub 之间使用 JSON API，以 HttpOnly cookie 维持登录会话。
 - **存储**：SQLite（`Microsoft.Data.Sqlite`）。
 - **配置**：TOML（Tomlyn）。
+- **文件操作的平台**：Linux（x64、arm64）、macOS（arm64）与 Windows。`O_NOFOLLOW` 等系统调用通过 `LibraryImport` 直接调用 C 库或 Win32 API，不引入第三方依赖。
 - **本地 IPC**：Unix domain socket。.NET 在 Windows 10 及以上版本同样支持，因此 WSL 与原生 Windows 均可使用。
 - **MCP**：`mailbox mcp` 子命令，基于官方 C# MCP SDK，以 stdio 提供服务。
 
