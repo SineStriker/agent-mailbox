@@ -183,6 +183,19 @@ describe('ConsoleApi', () => {
   })
 })
 
+describe('machine details', () => {
+  it('sends the viewers as JSON with PUT', async () => {
+    const { api, calls } = client(json(['ws1']))
+
+    expect(await api.setViewers('gpu2', ['ws1'])).toEqual(['ws1'])
+
+    expect(calls[0]?.path).toBe('/api/machines/gpu2/viewers')
+    expect(calls[0]?.init.method).toBe('PUT')
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ viewers: ['ws1'] })
+    expect(headers(calls[0])[csrfHeader]).toBe('1')
+  })
+})
+
 describe('queryString', () => {
   it('returns an empty string without parameters', () => {
     expect(queryString({ machine: '', before: undefined })).toBe('')

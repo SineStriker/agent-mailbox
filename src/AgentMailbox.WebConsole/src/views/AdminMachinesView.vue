@@ -105,7 +105,7 @@ onMounted(load)
     </thead>
     <tbody>
       <tr v-for="machine in machines" :key="machine.id">
-        <td>{{ machine.id }}</td>
+        <td><RouterLink :to="{ name: 'machine', params: { id: machine.id } }">{{ machine.id }}</RouterLink></td>
         <td :class="machine.online ? 'ok' : 'muted'">{{ machine.online ? 'online' : 'offline' }}</td>
         <td>{{ formatTime(machine.created_at) }}</td>
         <td>{{ machine.pending_reviews }}</td>

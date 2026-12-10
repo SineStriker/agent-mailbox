@@ -6,6 +6,7 @@ import AdminAuditView from './views/AdminAuditView.vue'
 import AdminMachinesView from './views/AdminMachinesView.vue'
 import AdminUsersView from './views/AdminUsersView.vue'
 import LoginView from './views/LoginView.vue'
+import MachineView from './views/MachineView.vue'
 import MessagesView from './views/MessagesView.vue'
 import MessageView from './views/MessageView.vue'
 import OverviewView from './views/OverviewView.vue'
@@ -19,6 +20,7 @@ export const router = createRouter({
     { path: '/', name: 'overview', component: OverviewView },
     { path: '/review', name: 'review', component: ReviewView },
     { path: '/policy/:machine', name: 'policy', component: PolicyView, props: true },
+    { path: '/machines/:id', name: 'machine', component: MachineView, props: true },
     { path: '/messages', name: 'messages', component: MessagesView },
     { path: '/messages/:id', name: 'message', component: MessageView, props: true },
     { path: '/account', name: 'account', component: AccountView },

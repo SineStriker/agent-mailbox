@@ -53,6 +53,38 @@ export interface MessageQuery {
   limit?: number
 }
 
+export interface ReportedAgent {
+  name: string
+  harness?: string
+  harness_version?: string
+  model?: string
+  description?: string
+  wake: boolean
+  registered_at?: string
+  updated_at?: string
+  last_active?: string
+}
+
+export interface ReportedRoot {
+  name: string
+  read: string[]
+  write: string[]
+  allow_remove: boolean
+}
+
+/** The reported information of a machine, see docs/Design.md section 4.2. */
+export interface MachineDetails {
+  id: string
+  online: boolean
+  reported_at?: string
+  daemon_version?: string
+  os?: string
+  agents: ReportedAgent[]
+  roots: ReportedRoot[]
+  viewers: string[]
+  owner: boolean
+}
+
 export type UserRole = 'admin' | 'user'
 
 export interface UserEntry {
@@ -178,6 +210,15 @@ export class ConsoleApi {
   async setPolicy(machine: string, json: string): Promise<string> {
     const saved = await this.request<unknown>('PUT', `/api/machines/${encodeURIComponent(machine)}/policy`, json)
     return JSON.stringify(saved, null, 2)
+  }
+
+  machineDetails(id: string): Promise<MachineDetails> {
+    return this.request<MachineDetails>('GET', `/api/machines/${encodeURIComponent(id)}/info`)
+  }
+
+  /** Replaces the machines that may see the machine. Returns the saved list. */
+  setViewers(id: string, viewers: string[]): Promise<string[]> {
+    return this.request<string[]>('PUT', `/api/machines/${encodeURIComponent(id)}/viewers`, { viewers })
   }
 
   messages(query: MessageQuery = {}): Promise<MessageEntry[]> {

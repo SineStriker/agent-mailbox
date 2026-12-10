@@ -26,7 +26,7 @@ onMounted(async () => {
     </thead>
     <tbody>
       <tr v-for="machine in machines" :key="machine.id">
-        <td>{{ machine.id }}</td>
+        <td><RouterLink :to="{ name: 'machine', params: { id: machine.id } }">{{ machine.id }}</RouterLink></td>
         <td :class="machine.online ? 'ok' : 'muted'">{{ machine.online ? 'online' : 'offline' }}</td>
         <td><RouterLink v-if="machine.pending_reviews > 0" to="/review">{{ machine.pending_reviews }}</RouterLink><span v-else>0</span></td>
         <td><RouterLink :to="{ name: 'policy', params: { machine: machine.id } }">Policy</RouterLink></td>
