@@ -33,10 +33,22 @@ internal sealed partial class MailboxCommands
                                  [--subject <text>] [--body <text> | --body-file <file|->]
           mailbox review edit <item-id> [--user <name>]
           mailbox review reject <item-id>... [--user <name>] [--comment <text>]
+          mailbox fs stat <machine:root/path>
+          mailbox fs ls <machine:root/path> [-l]
+          mailbox fs tree <machine:root/path> [--depth <n>]
+          mailbox fs cat <machine:root/path> [--lines <first>-<last>] [-n]
+          mailbox fs grep <machine:root/path> <pattern> [--glob <glob>] [-F] [-i]
+          mailbox fs diff <machine:root/path> <machine:root/path>
 
         Review commands read the password of the hub user from the terminal, like sudo.
         The interactive review asks once, then exits when done, on q, or after 15 idle minutes.
         The user defaults to $MAILBOX_USER, then to the login name.
+
+        File commands are read-only. A path is machine:root/path, or :root/path for this machine.
+        The target machine decides access by its configured roots and never follows symbolic links.
+        grep patterns use .NET regular expression syntax without backreferences or lookarounds;
+        -F matches literally, -i ignores case, and --glob '*.py' limits the files searched.
+        Printed paths are relative to the root.
 
         Global options:
           --as <agent>      Agent name. Default: $MAILBOX_AGENT
@@ -50,8 +62,15 @@ internal sealed partial class MailboxCommands
     private const int ExitUsage = 2;
     private const int ExitUnreachable = 3;
 
-    private static readonly HashSet<string> Options = ["--as", "--socket", "--to", "--cc", "--kind", "--subject", "--body", "--body-file", "--limit", "--user", "--comment", "-m"];
-    private static readonly HashSet<string> Flags = ["--all", "--json", "--help", "-h"];
+    private static readonly HashSet<string> Options =
+        ["--as", "--socket", "--to", "--cc", "--kind", "--subject", "--body", "--body-file", "--limit", "--user", "--comment", "-m", "--lines", "--depth", "--glob"];
+
+    private static readonly HashSet<string> Flags = ["--all", "--json", "--help", "-h", "-l", "-n", "-F", "--fixed-strings", "-i", "--ignore-case"];
+
+    /// <summary>
+    /// The parsed arguments of a command without options, used to print a response in text form.
+    /// </summary>
+    private static readonly CliArguments NoOptions = new([], new HashSet<string>(), new HashSet<string>());
 
     private readonly TextWriter _out;
     private readonly TextWriter _error;
@@ -123,6 +142,7 @@ internal sealed partial class MailboxCommands
                 "sent" => await SentAsync(client, parsed, agent!, cancellationToken),
                 "status" => await ExecuteAsync(client, new StatusRequest(), parsed, cancellationToken),
                 "review" => await ReviewAsync(client, parsed, cancellationToken),
+                "fs" => await FilesAsync(client, parsed, agent!, cancellationToken),
                 _ => UsageError($"Unknown command or wrong number of arguments: {string.Join(' ', parsed.Positional)}"),
             };
         }
