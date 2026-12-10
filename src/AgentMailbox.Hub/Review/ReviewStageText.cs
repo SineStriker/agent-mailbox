@@ -1,20 +1,6 @@
+using AgentMailbox.Protocol.Review;
+
 namespace AgentMailbox.Hub.Review;
-
-/// <summary>
-/// Specifies the review stage of a review item.
-/// </summary>
-internal enum ReviewStage
-{
-    /// <summary>
-    /// The review by an owner of the sending machine.
-    /// </summary>
-    Outbound,
-
-    /// <summary>
-    /// The review by an owner of a receiving machine.
-    /// </summary>
-    Inbound,
-}
 
 /// <summary>
 /// Converts <see cref="ReviewStage"/> to and from the lowercase names stored in the database.

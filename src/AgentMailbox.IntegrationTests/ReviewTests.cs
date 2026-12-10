@@ -1,5 +1,6 @@
 using AgentMailbox.Hub.Accounts;
 using AgentMailbox.Hub.Review;
+using AgentMailbox.Protocol.Review;
 
 namespace AgentMailbox.IntegrationTests;
 
