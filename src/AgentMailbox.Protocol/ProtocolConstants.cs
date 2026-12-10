@@ -59,4 +59,14 @@ public static class ProtocolConstants
     /// The environment variable that overrides the path of the local socket.
     /// </summary>
     public const string SocketEnvironmentVariable = "MAILBOX_SOCKET";
+
+    /// <summary>
+    /// The environment variable that names the hub user running the review commands.
+    /// </summary>
+    public const string UserEnvironmentVariable = "MAILBOX_USER";
+
+    /// <summary>
+    /// The maximum length of a password in characters.
+    /// </summary>
+    public const int MaxPasswordLength = 1024;
 }

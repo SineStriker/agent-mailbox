@@ -36,6 +36,26 @@ public static class ErrorCodes
     public const string MissingAgent = "missing_agent";
 
     /// <summary>
+    /// The user name or the password is wrong.
+    /// </summary>
+    public const string Unauthorized = "unauthorized";
+
+    /// <summary>
+    /// The user is locked after repeated login failures.
+    /// </summary>
+    public const string RateLimited = "rate_limited";
+
+    /// <summary>
+    /// The review item was already decided.
+    /// </summary>
+    public const string AlreadyDecided = "already_decided";
+
+    /// <summary>
+    /// The daemon is not connected to the hub, or the hub did not answer in time.
+    /// </summary>
+    public const string HubUnavailable = "hub_unavailable";
+
+    /// <summary>
     /// An unexpected error occurred.
     /// </summary>
     public const string Internal = "internal";

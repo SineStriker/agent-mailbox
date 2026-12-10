@@ -16,5 +16,8 @@ namespace AgentMailbox.Protocol.Frames;
 [JsonDerivedType(typeof(MessageDeliverFrame), "msg.deliver")]
 [JsonDerivedType(typeof(MessageAckFrame), "msg.ack")]
 [JsonDerivedType(typeof(MessageReceiptFrame), "msg.receipt")]
+[JsonDerivedType(typeof(ReviewListFrame), "review.list")]
+[JsonDerivedType(typeof(ReviewActionFrame), "review.action")]
+[JsonDerivedType(typeof(ReviewResponseFrame), "review.response")]
 [JsonDerivedType(typeof(ErrorFrame), "error")]
 public abstract record Frame;
