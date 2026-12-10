@@ -1,3 +1,5 @@
+using System.CommandLine;
+using System.CommandLine.Help;
 using System.Globalization;
 using System.Net.Sockets;
 using System.Text.Json;
@@ -14,77 +16,9 @@ namespace AgentMailbox.Cli.Commands;
 /// </summary>
 internal sealed partial class MailboxCommands
 {
-    /// <summary>
-    /// The help text.
-    /// </summary>
-    public const string Usage = """
-        Usage:
-          mailbox send --to <agent@machine> [--to ...] [--cc ...] --subject <text>
-                       [--kind message|task|result|question] [--body <text> | --body-file <file|->]
-          mailbox inbox [--all]
-          mailbox read <message-id>
-          mailbox reply <message-id> [--all] [--kind <kind>] [--subject <text>] [--body <text> | --body-file <file|->]
-          mailbox sent [--limit <n>]
-          mailbox status
-          mailbox review [--user <name>]          Review pending items one by one
-          mailbox review list [--user <name>]
-          mailbox review show <item-id> [--user <name>]
-          mailbox review approve <item-id>... [--user <name>]
-                                 [--subject <text>] [--body <text> | --body-file <file|->]
-          mailbox review edit <item-id> [--user <name>]
-          mailbox review reject <item-id>... [--user <name>] [--comment <text>]
-          mailbox fs stat <machine:root/path>
-          mailbox fs ls <machine:root/path> [-l]
-          mailbox fs tree <machine:root/path> [--depth <n>]
-          mailbox fs cat <machine:root/path> [--lines <first>-<last>] [-n]
-          mailbox fs grep <machine:root/path> <pattern> [--glob <glob>] [-F] [-i]
-          mailbox fs diff <machine:root/path> <machine:root/path>
-          mailbox fs write <machine:root/path> --from-file <file|-> [--expect <sha256> | --new]
-          mailbox fs patch <machine:root/path> --from-file <file|-> [--expect <sha256>]
-          mailbox fs mkdir <machine:root/path> [-p]
-          mailbox fs mv <machine:root/path> <machine:root/path>
-          mailbox fs rm <machine:root/path> [--expect <sha256>]
-          mailbox fs sync <machine:root/path> <machine:root/path> [--dry-run]
-
-        Review commands read the password of the hub user from the terminal, like sudo.
-        The interactive review asks once, then exits when done, on q, or after 15 idle minutes.
-        The user defaults to $MAILBOX_USER, then to the login name.
-
-        A path is machine:root/path, or :root/path for this machine. The target machine decides
-        access by its configured roots, rejects writes to its deny list (.git, .ssh, shell startup
-        files, agent configuration and similar), and never follows symbolic links.
-        fs write replaces a file only if it still has the SHA-256 seen before: --expect gives it,
-        --new requires that the file does not exist, and by default the current hash is taken.
-        fs patch applies a unified diff exactly, without offsets or fuzz. fs mv moves a file
-        within one root. fs rm requires allow_rm on the root. fs sync copies the files whose
-        content differs, creates missing directories, and never deletes files.
-        If a review policy applies, a write prints "pending review" with the identifier of the held
-        write, and its outcome arrives later as a message from review@hub.
-        grep patterns use .NET regular expression syntax without backreferences or lookarounds;
-        -F matches literally, -i ignores case, and --glob '*.py' limits the files searched.
-        Printed paths are relative to the root.
-
-        Global options:
-          --as <agent>      Agent name. Default: $MAILBOX_AGENT
-          --socket <path>   Daemon socket. Default: $MAILBOX_SOCKET or $XDG_RUNTIME_DIR/agent-mailbox/mailbox.sock
-          --json            Print the daemon response as JSON
-
-        Exit codes: 0 success, 1 rejected request, 2 usage error, 3 daemon unreachable.
-        """;
-
     private const int ExitRejected = 1;
     private const int ExitUsage = 2;
     private const int ExitUnreachable = 3;
-
-    private static readonly HashSet<string> Options =
-        ["--as", "--socket", "--to", "--cc", "--kind", "--subject", "--body", "--body-file", "--limit", "--user", "--comment", "-m", "--lines", "--depth", "--glob", "--from-file", "--expect"];
-
-    private static readonly HashSet<string> Flags = ["--all", "--json", "--help", "-h", "-l", "-n", "-F", "--fixed-strings", "-i", "--ignore-case", "-p", "--new", "--dry-run"];
-
-    /// <summary>
-    /// The parsed arguments of a command without options, used to print a response in text form.
-    /// </summary>
-    private static readonly CliArguments NoOptions = new([], new HashSet<string>(), new HashSet<string>());
 
     private readonly TextWriter _out;
     private readonly TextWriter _error;
@@ -112,27 +46,37 @@ internal sealed partial class MailboxCommands
     /// <returns>The process exit code.</returns>
     public async Task<int> RunAsync(IReadOnlyList<string> args, CancellationToken cancellationToken)
     {
-        var parsed = new CliArguments(args, Options, Flags);
-        if (parsed.Has("--help") || parsed.Has("-h") || parsed.Positional.Count == 0)
+        RootCommand root = MailboxCommandLine.Create(RunCommandAsync);
+
+        // A response file would let an argument that starts with @, such as a message body, read a local file.
+        ParseResult parsed = root.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null });
+        if (parsed.Errors.Count > 0 && parsed.Action is not HelpAction)
         {
-            _out.WriteLine(Usage);
-            return parsed.Positional.Count == 0 && !parsed.Has("--help") && !parsed.Has("-h") ? ExitUsage : 0;
+            return UsageError(parsed.Errors[0].Message);
         }
 
-        if (parsed.Error is not null)
+        var configuration = new InvocationConfiguration
         {
-            return UsageError(parsed.Error);
-        }
+            Output = _out,
+            Error = _error,
+            EnableDefaultExceptionHandler = false,
+            ProcessTerminationTimeout = null,
+        };
+        return await parsed.InvokeAsync(configuration, cancellationToken);
+    }
 
-        string command = parsed.Positional[0];
-        string? agent = parsed.Value("--as") ?? Environment.GetEnvironmentVariable(ProtocolConstants.AgentEnvironmentVariable);
-        bool needsAgent = command is not ("status" or "review");
+    /// <summary>
+    /// Connects to the daemon and runs <paramref name="handler"/> for the command in <paramref name="parsed"/>.
+    /// </summary>
+    private async Task<int> RunCommandAsync(ParseResult parsed, MailboxCommandLine.Handler handler, bool needsAgent, CancellationToken cancellationToken)
+    {
+        string? agent = parsed.GetValue(CliOptions.As) ?? Environment.GetEnvironmentVariable(ProtocolConstants.AgentEnvironmentVariable);
         if (needsAgent && string.IsNullOrEmpty(agent))
         {
             return UsageError($"The agent name is missing. Set {ProtocolConstants.AgentEnvironmentVariable} or pass --as.");
         }
 
-        string socketPath = parsed.Value("--socket") ?? LocalSocket.ResolvePath();
+        string socketPath = parsed.GetValue(CliOptions.Socket) ?? LocalSocket.ResolvePath();
         LocalClient client;
         try
         {
@@ -147,50 +91,49 @@ internal sealed partial class MailboxCommands
 
         await using (client)
         {
-            return command switch
-            {
-                "send" => await SendAsync(client, parsed, agent!, cancellationToken),
-                "inbox" => await ExecuteAsync(client, new InboxRequest(agent!, parsed.Has("--all")), parsed, cancellationToken),
-                "read" when parsed.Positional.Count == 2 => await ExecuteAsync(client, new ReadRequest(agent!, parsed.Positional[1]), parsed, cancellationToken),
-                "reply" when parsed.Positional.Count == 2 => await ReplyAsync(client, parsed, agent!, parsed.Positional[1], cancellationToken),
-                "sent" => await SentAsync(client, parsed, agent!, cancellationToken),
-                "status" => await ExecuteAsync(client, new StatusRequest(), parsed, cancellationToken),
-                "review" => await ReviewAsync(client, parsed, cancellationToken),
-                "fs" => await FilesAsync(client, parsed, agent!, cancellationToken),
-                _ => UsageError($"Unknown command or wrong number of arguments: {string.Join(' ', parsed.Positional)}"),
-            };
+            return await handler(this, client, parsed, agent ?? "", cancellationToken);
         }
     }
 
-    private async Task<int> SendAsync(LocalClient client, CliArguments parsed, string agent, CancellationToken cancellationToken)
+    internal Task<int> InboxAsync(LocalClient client, ParseResult parsed, string agent, CancellationToken cancellationToken) =>
+        ExecuteAsync(client, new InboxRequest(agent, parsed.GetValue(CliOptions.All)), parsed, cancellationToken);
+
+    internal Task<int> ReadAsync(LocalClient client, ParseResult parsed, string agent, CancellationToken cancellationToken) =>
+        ExecuteAsync(client, new ReadRequest(agent, parsed.GetRequiredValue(CliOptions.MessageId)), parsed, cancellationToken);
+
+    internal Task<int> StatusAsync(LocalClient client, ParseResult parsed, CancellationToken cancellationToken) =>
+        ExecuteAsync(client, new StatusRequest(), parsed, cancellationToken);
+
+    internal async Task<int> SendAsync(LocalClient client, ParseResult parsed, string agent, CancellationToken cancellationToken)
     {
-        IReadOnlyList<string> to = parsed.Values("--to");
-        string? subject = parsed.Value("--subject");
+        IReadOnlyList<string> to = Recipients(parsed.GetValue(CliOptions.To));
+        string? subject = parsed.GetValue(CliOptions.Subject);
         if (to.Count == 0 || subject is null)
         {
             return UsageError("send requires --to and --subject.");
         }
 
-        MessageKind? kind = ParseKind(parsed.Value("--kind") ?? "message");
+        MessageKind? kind = ParseKind(parsed.GetValue(CliOptions.Kind) ?? "message");
         string? body = await ReadBodyAsync(parsed, cancellationToken);
         if (kind is null || body is null)
         {
             return ExitUsage;
         }
 
-        var request = new SendRequest(agent, to, parsed.Values("--cc"), kind.Value, subject, body);
+        var request = new SendRequest(agent, to, Recipients(parsed.GetValue(CliOptions.Cc)), kind.Value, subject, body);
         return await ExecuteAsync(client, request, parsed, cancellationToken);
     }
 
-    private async Task<int> ReplyAsync(LocalClient client, CliArguments parsed, string agent, string messageId, CancellationToken cancellationToken)
+    internal async Task<int> ReplyAsync(LocalClient client, ParseResult parsed, string agent, CancellationToken cancellationToken)
     {
+        string messageId = parsed.GetRequiredValue(CliOptions.MessageId);
         LocalResponse original = await client.SendAsync(new ReadRequest(agent, messageId), cancellationToken);
         if (original is not ReadResponse { Message: MailMessage message })
         {
             return Print(original, parsed);
         }
 
-        MessageKind? kind = ParseKind(parsed.Value("--kind") ?? (message.Kind == MessageKind.Task ? "result" : "message"));
+        MessageKind? kind = ParseKind(parsed.GetValue(CliOptions.Kind) ?? (message.Kind == MessageKind.Task ? "result" : "message"));
         string? body = await ReadBodyAsync(parsed, cancellationToken);
         if (kind is null || body is null)
         {
@@ -199,11 +142,11 @@ internal sealed partial class MailboxCommands
 
         // The daemon removes the replying agent from the secondary recipients.
         var to = new List<string> { message.From.ToString() };
-        List<string> cc = parsed.Has("--all")
+        List<string> cc = parsed.GetValue(CliOptions.All)
             ? message.AllRecipients().Where(r => r != message.From).Select(r => r.ToString()).ToList()
             : [];
 
-        string subject = parsed.Value("--subject")
+        string subject = parsed.GetValue(CliOptions.Subject)
             ?? (message.Subject.StartsWith("Re: ", StringComparison.Ordinal) ? message.Subject : $"Re: {message.Subject}");
         if (subject.Length > ProtocolConstants.MaxSubjectLength)
         {
@@ -214,27 +157,23 @@ internal sealed partial class MailboxCommands
         return await ExecuteAsync(client, request, parsed, cancellationToken);
     }
 
-    private async Task<int> SentAsync(LocalClient client, CliArguments parsed, string agent, CancellationToken cancellationToken)
-    {
-        int limit = 20;
-        string? limitText = parsed.Value("--limit");
-        if (limitText is not null && !int.TryParse(limitText, NumberStyles.None, CultureInfo.InvariantCulture, out limit))
-        {
-            return UsageError($"Invalid --limit '{limitText}'.");
-        }
+    internal Task<int> SentAsync(LocalClient client, ParseResult parsed, string agent, CancellationToken cancellationToken) =>
+        ExecuteAsync(client, new SentRequest(agent, parsed.GetValue(CliOptions.Limit)), parsed, cancellationToken);
 
-        return await ExecuteAsync(client, new SentRequest(agent, limit), parsed, cancellationToken);
-    }
-
-    private async Task<int> ExecuteAsync(LocalClient client, LocalRequest request, CliArguments parsed, CancellationToken cancellationToken)
+    private async Task<int> ExecuteAsync(LocalClient client, LocalRequest request, ParseResult parsed, CancellationToken cancellationToken)
     {
         LocalResponse response = await client.SendAsync(request, cancellationToken);
         return Print(response, parsed);
     }
 
-    private int Print(LocalResponse response, CliArguments parsed)
+    private int Print(LocalResponse response, ParseResult parsed) => Print(response, parsed.GetValue(CliOptions.Json));
+
+    /// <summary>
+    /// Prints <paramref name="response"/> as JSON or as text, and returns the exit code that corresponds to it.
+    /// </summary>
+    private int Print(LocalResponse response, bool json)
     {
-        if (parsed.Has("--json"))
+        if (json)
         {
             _out.WriteLine(JsonSerializer.Serialize(response, ProtocolJsonContext.Default.LocalResponse));
             return response is ErrorResponse ? ExitRejected : 0;
@@ -323,10 +262,10 @@ internal sealed partial class MailboxCommands
         output.WriteLine(message.Body);
     }
 
-    private async Task<string?> ReadBodyAsync(CliArguments parsed, CancellationToken cancellationToken)
+    private async Task<string?> ReadBodyAsync(ParseResult parsed, CancellationToken cancellationToken)
     {
-        string? body = parsed.Value("--body");
-        string? bodyFile = parsed.Value("--body-file");
+        string? body = parsed.GetValue(CliOptions.Body);
+        string? bodyFile = parsed.GetValue(CliOptions.BodyFile);
         if (body is not null && bodyFile is not null)
         {
             UsageError("Use either --body or --body-file.");
@@ -359,6 +298,12 @@ internal sealed partial class MailboxCommands
 
         return kind;
     }
+
+    /// <summary>
+    /// Returns the recipients given by repeated options, each of which may list several recipients separated by commas.
+    /// </summary>
+    private static List<string> Recipients(string[]? values) =>
+        (values ?? []).SelectMany(v => v.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).ToList();
 
     private int UsageError(string detail)
     {

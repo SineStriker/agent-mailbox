@@ -3,7 +3,13 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>mailbox</AssemblyName>
     <RootNamespace>AgentMailbox.Cli</RootNamespace>
+    <!-- Messages are English only, therefore the translated resources of packages are not copied. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.CommandLine" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="../AgentMailbox.Protocol/AgentMailbox.Protocol.csproj" />

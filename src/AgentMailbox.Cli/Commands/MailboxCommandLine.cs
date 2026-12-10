@@ -1,0 +1,132 @@
+using System.CommandLine;
+
+using static AgentMailbox.Cli.Commands.CliOptions;
+
+namespace AgentMailbox.Cli.Commands;
+
+/// <summary>
+/// Builds the command tree of <c>mailbox</c> and connects each command to its handler in <see cref="MailboxCommands"/>.
+/// </summary>
+internal static class MailboxCommandLine
+{
+    /// <summary>
+    /// The description shown at the start of the help text.
+    /// </summary>
+    public const string Description = """
+        Send and receive messages between coding agents, and access files of other machines through the local mailbox daemon.
+
+        A path is machine:root/path, or :root/path for this machine. The target machine decides access by
+        its configured roots, rejects writes to its deny list (.git, .ssh, shell startup files, agent
+        configuration and similar), and never follows symbolic links. Printed paths are relative to the root.
+
+        Review commands read the password of the hub user from the terminal, like sudo. If a review policy
+        applies, a write prints "pending review" with the identifier of the held write, and its outcome
+        arrives later as a message from review@hub.
+
+        Exit codes: 0 success, 1 rejected request, 2 usage error, 3 daemon unreachable.
+        """;
+
+    /// <summary>
+    /// The handler of a command that runs with a daemon connection.
+    /// </summary>
+    public delegate Task<int> Handler(MailboxCommands commands, LocalClient client, ParseResult parsed, string agent, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Returns the command tree. Each invocation of a command calls <paramref name="run"/> with the handler of that command.
+    /// </summary>
+    /// <param name="run">Connects to the daemon and calls the handler. The flag specifies whether the command requires an agent name.</param>
+    public static RootCommand Create(Func<ParseResult, Handler, bool, CancellationToken, Task<int>> run)
+    {
+        Command Leaf(string name, string description, Handler handler, bool needsAgent = true, params Symbol[] symbols)
+        {
+            var command = new Command(name, description);
+            foreach (Symbol symbol in symbols)
+            {
+                switch (symbol)
+                {
+                    case Option option:
+                        command.Add(option);
+                        break;
+                    case Argument argument:
+                        command.Add(argument);
+                        break;
+                }
+            }
+
+            command.SetAction((parsed, cancellationToken) => run(parsed, handler, needsAgent, cancellationToken));
+            return command;
+        }
+
+        var root = new RootCommand(Description) { As, Socket, Json };
+
+        // Directives such as [suggest] would claim arguments that start with a bracket.
+        root.Directives.Clear();
+
+        root.Add(Leaf("send", "Send a message", static (c, client, p, agent, ct) => c.SendAsync(client, p, agent, ct), true,
+            To, Cc, Subject, Kind, Body, BodyFile));
+        root.Add(Leaf("inbox", "List unread messages", static (c, client, p, agent, ct) => c.InboxAsync(client, p, agent, ct), true, All));
+        root.Add(Leaf("read", "Print a message and mark it read", static (c, client, p, agent, ct) => c.ReadAsync(client, p, agent, ct), true, MessageId));
+        root.Add(Leaf("reply", "Reply to a message", static (c, client, p, agent, ct) => c.ReplyAsync(client, p, agent, ct), true,
+            MessageId, All, Kind, Subject, Body, BodyFile));
+        root.Add(Leaf("sent", "List sent messages and their delivery", static (c, client, p, agent, ct) => c.SentAsync(client, p, agent, ct), true, Limit));
+        root.Add(Leaf("status", "Show the connection of the daemon", static (c, client, p, _, ct) => c.StatusAsync(client, p, ct), false));
+        root.Add(CreateReview(run));
+        root.Add(CreateFiles(Leaf));
+        return root;
+    }
+
+    private static Command CreateReview(Func<ParseResult, Handler, bool, CancellationToken, Task<int>> run)
+    {
+        Command Review(string name, string description, string subcommand, params Symbol[] symbols)
+        {
+            var command = new Command(name, description);
+            foreach (Symbol symbol in symbols)
+            {
+                if (symbol is Option option)
+                {
+                    command.Add(option);
+                }
+                else
+                {
+                    command.Add((Argument)symbol);
+                }
+            }
+
+            command.SetAction((parsed, cancellationToken) =>
+                run(parsed, (c, client, p, _, ct) => c.ReviewAsync(client, p, subcommand, ct), false, cancellationToken));
+            return command;
+        }
+
+        var review = new Command("review", "Review pending items one by one. The review exits when done, on q, or after 15 idle minutes") { User };
+        review.SetAction((parsed, cancellationToken) => run(parsed, static (c, client, p, _, ct) => c.ReviewAsync(client, p, "", ct), false, cancellationToken));
+        review.Add(Review("list", "List pending review items", "list"));
+        review.Add(Review("show", "Show a review item", "show", ItemId));
+        review.Add(Review("approve", "Approve review items. --subject and --body edit a single message before approval", "approve",
+            ItemIds, Subject, Body, BodyFile));
+        review.Add(Review("edit", "Edit a message in the editor, then approve it", "edit", ItemId));
+        review.Add(Review("reject", "Reject review items", "reject", ItemIds, Comment));
+        return review;
+    }
+
+    private static Command CreateFiles(Func<string, string, Handler, bool, Symbol[], Command> leaf)
+    {
+        Command File(string name, string description, params Symbol[] symbols) =>
+            leaf(name, description, (c, client, p, agent, ct) => c.FilesAsync(client, p, agent, name, ct), true, symbols);
+
+        return new Command("fs", "Access files of this and other machines")
+        {
+            File("stat", "Show the type, size, time and SHA-256 of a path", FirstPath),
+            File("ls", "List a directory", FirstPath, Long),
+            File("tree", "List a directory recursively", FirstPath, Depth),
+            File("cat", "Print a file", FirstPath, Lines, Number),
+            File("grep", "Search files for a regular expression", FirstPath, Pattern, Glob, FixedStrings, IgnoreCase),
+            File("diff", "Print a unified diff of two files", FirstPath, SecondPath),
+            File("write", "Create or replace a file. By default the file must still have the SHA-256 seen at the start", FirstPath, FromFile, Expect, New),
+            File("patch", "Apply a unified diff exactly, without offsets or fuzz", FirstPath, FromFile, Expect),
+            File("mkdir", "Create a directory", FirstPath, Parents),
+            File("mv", "Move a file within one root", FirstPath, SecondPath),
+            File("rm", "Delete a file. The root must allow it with allow_rm", FirstPath, Expect),
+            File("sync", "Copy the files whose content differs and create missing directories. Never deletes files", FirstPath, SecondPath, DryRun),
+        };
+    }
+}

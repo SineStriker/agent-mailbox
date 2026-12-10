@@ -62,6 +62,16 @@ public sealed class CliUsageTests : IAsyncLifetime
         }
     }
 
+    [Theory]
+    [InlineData("fs", "write", "--help")]
+    [InlineData("review", "approve", "-h")]
+    public async Task CommandHelp_Succeeds(params string[] args)
+    {
+        CliResult result = await RunAsync(args);
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("Usage:", result.Output, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task NoCommand_ExitsWithUsageError() => Assert.Equal(2, (await RunAsync()).ExitCode);
 
@@ -82,6 +92,9 @@ public sealed class CliUsageTests : IAsyncLifetime
     [InlineData("--as", "claude", "fs", "write", ":repo/a", "--from-file", "-", "--expect", "abc")]
     [InlineData("review", "approve", "01J0000000000000000000000A", "01J0000000000000000000000B", "--subject", "s")]
     [InlineData("review", "--json")]
+    [InlineData("--as", "claude", "inbox", "extra")]
+    [InlineData("--as", "claude", "send", "--to", "codex@gpu2", "dsh@gpu2", "--subject", "s")]
+    [InlineData("review", "reject", "01J0000000000000000000000A", "--bogus")]
     public async Task InvalidUsage_ExitsWithUsageError(params string[] args) => AssertUsageError(await RunAsync(args));
 
     [Fact]

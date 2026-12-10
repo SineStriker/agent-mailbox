@@ -1,3 +1,4 @@
+using System.CommandLine;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -21,24 +22,15 @@ namespace AgentMailbox.Cli.Commands;
 /// </remarks>
 internal sealed partial class MailboxCommands
 {
-    private async Task<int> FilesAsync(LocalClient client, CliArguments parsed, string agent, CancellationToken cancellationToken)
+    /// <summary>
+    /// Runs the file command <paramref name="sub"/>, such as <c>stat</c> or <c>write</c>.
+    /// </summary>
+    internal async Task<int> FilesAsync(LocalClient client, ParseResult parsed, string agent, string sub, CancellationToken cancellationToken)
     {
-        List<string> args = parsed.Positional;
-        string? sub = args.Count > 1 ? args[1] : null;
-        int expected = sub switch
-        {
-            "stat" or "ls" or "tree" or "cat" or "write" or "patch" or "mkdir" or "rm" => 3,
-            "grep" or "diff" or "mv" or "sync" => 4,
-            _ => -1,
-        };
-        if (expected < 0 || args.Count != expected)
-        {
-            return UsageError("Use mailbox fs stat|ls|tree|cat|write|patch|mkdir|rm <machine:root/path>, mailbox fs grep <machine:root/path> <pattern>, or mailbox fs diff|mv|sync <path> <path>. See mailbox --help.");
-        }
-
+        bool json = parsed.GetValue(CliOptions.Json);
         if (sub is "write" or "patch" or "mkdir" or "rm" or "mv" or "sync")
         {
-            if (parsed.Has("--json") && sub == "sync")
+            if (json && sub == "sync")
             {
                 return UsageError("--json is not supported by fs sync.");
             }
@@ -46,12 +38,12 @@ internal sealed partial class MailboxCommands
             return await FileWriteAsync(client, parsed, agent, sub, cancellationToken);
         }
 
-        if (parsed.Has("--json") && (sub == "diff" || (sub == "cat" && parsed.Value("--lines") is null)))
+        if (json && (sub == "diff" || (sub == "cat" && parsed.GetValue(CliOptions.Lines) is null)))
         {
             return UsageError($"--json is not supported by fs {sub}{(sub == "cat" ? " without --lines" : "")}.");
         }
 
-        RemotePath? path = await ResolveAsync(client, args[2], cancellationToken);
+        RemotePath? path = await ResolveAsync(client, parsed.GetRequiredValue(CliOptions.FirstPath), cancellationToken);
         if (path is null)
         {
             return ExitUsage;
@@ -63,33 +55,27 @@ internal sealed partial class MailboxCommands
                 return await FileQueryAsync(client, agent, path, new FileQuery(path.Root, path.Path, FileOperation.Stat), parsed, cancellationToken);
 
             case "ls":
-                return await FileQueryAsync(client, agent, path, new FileQuery(path.Root, path.Path, FileOperation.List, Depth: 1, Details: parsed.Has("-l")), parsed, cancellationToken);
+                return await FileQueryAsync(client, agent, path, new FileQuery(path.Root, path.Path, FileOperation.List, Depth: 1, Details: parsed.GetValue(CliOptions.Long)), parsed, cancellationToken);
 
             case "tree":
-                int depth = int.MaxValue;
-                string? depthText = parsed.Value("--depth");
-                if (depthText is not null && (!int.TryParse(depthText, NumberStyles.None, CultureInfo.InvariantCulture, out depth) || depth < 1))
-                {
-                    return UsageError($"Invalid --depth '{depthText}'.");
-                }
-
+                int depth = parsed.GetValue(CliOptions.Depth) ?? int.MaxValue;
                 return await FileQueryAsync(client, agent, path, new FileQuery(path.Root, path.Path, FileOperation.List, Depth: depth), parsed, cancellationToken);
 
             case "cat":
-                return parsed.Value("--lines") is { } lines
+                return parsed.GetValue(CliOptions.Lines) is { } lines
                     ? await CatLinesAsync(client, agent, path, lines, parsed, cancellationToken)
                     : await CatAsync(client, agent, path, cancellationToken);
 
             case "grep":
                 var search = new FileQuery(path.Root, path.Path, FileOperation.Search,
-                    Pattern: args[3],
-                    Literal: parsed.Has("-F") || parsed.Has("--fixed-strings"),
-                    IgnoreCase: parsed.Has("-i") || parsed.Has("--ignore-case"),
-                    Include: parsed.Value("--glob"));
+                    Pattern: parsed.GetRequiredValue(CliOptions.Pattern),
+                    Literal: parsed.GetValue(CliOptions.FixedStrings),
+                    IgnoreCase: parsed.GetValue(CliOptions.IgnoreCase),
+                    Include: parsed.GetValue(CliOptions.Glob));
                 return await FileQueryAsync(client, agent, path, search, parsed, cancellationToken);
 
             default:
-                RemotePath? other = await ResolveAsync(client, args[3], cancellationToken);
+                RemotePath? other = await ResolveAsync(client, parsed.GetRequiredValue(CliOptions.SecondPath), cancellationToken);
                 return other is null ? ExitUsage : await DiffAsync(client, agent, path, other, cancellationToken);
         }
     }
@@ -114,10 +100,10 @@ internal sealed partial class MailboxCommands
         return path.WithMachine(((StatusResponse)status).MachineId);
     }
 
-    private async Task<int> FileQueryAsync(LocalClient client, string agent, RemotePath path, FileQuery query, CliArguments parsed, CancellationToken cancellationToken)
+    private async Task<int> FileQueryAsync(LocalClient client, string agent, RemotePath path, FileQuery query, ParseResult parsed, CancellationToken cancellationToken)
     {
         LocalResponse response = await client.SendAsync(new FileRequest(agent, path.Machine, query), cancellationToken);
-        if (parsed.Has("--json") || response is not FileResponse { Result: { } result })
+        if (parsed.GetValue(CliOptions.Json) || response is not FileResponse { Result: { } result })
         {
             return Print(response, parsed);
         }
@@ -183,7 +169,7 @@ internal sealed partial class MailboxCommands
         return 0;
     }
 
-    private async Task<int> CatLinesAsync(LocalClient client, string agent, RemotePath path, string range, CliArguments parsed, CancellationToken cancellationToken)
+    private async Task<int> CatLinesAsync(LocalClient client, string agent, RemotePath path, string range, ParseResult parsed, CancellationToken cancellationToken)
     {
         if (!TryParseRange(range, out int first, out int? last))
         {
@@ -192,12 +178,12 @@ internal sealed partial class MailboxCommands
 
         var query = new FileQuery(path.Root, path.Path, FileOperation.ReadLines, FirstLine: first, LastLine: last);
         LocalResponse response = await client.SendAsync(new FileRequest(agent, path.Machine, query), cancellationToken);
-        if (parsed.Has("--json") || response is not FileResponse { Result: { } result })
+        if (parsed.GetValue(CliOptions.Json) || response is not FileResponse { Result: { } result })
         {
             return Print(response, parsed);
         }
 
-        bool numbered = parsed.Has("-n");
+        bool numbered = parsed.GetValue(CliOptions.Number);
         IReadOnlyList<string> lines = result.Lines!;
         for (int i = 0; i < lines.Count; i++)
         {
@@ -274,7 +260,7 @@ internal sealed partial class MailboxCommands
             LocalResponse response = await client.SendAsync(new FileRequest(agent, path.Machine, query), cancellationToken);
             if (response is not FileResponse { Result: { Data: { } data } result })
             {
-                return (null, Print(response, NoOptions));
+                return (null, Print(response, json: false));
             }
 
             // Every chunk reports the hash of the whole file. A different hash means that the file changed between chunks.

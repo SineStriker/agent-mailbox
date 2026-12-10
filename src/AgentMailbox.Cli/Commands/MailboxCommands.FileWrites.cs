@@ -1,3 +1,4 @@
+using System.CommandLine;
 using System.Text;
 
 using AgentMailbox.Protocol;
@@ -22,16 +23,15 @@ internal sealed partial class MailboxCommands
     /// </summary>
     private const int SyncBatchBytes = 3 << 19;
 
-    private async Task<int> FileWriteAsync(LocalClient client, CliArguments parsed, string agent, string sub, CancellationToken cancellationToken)
+    private async Task<int> FileWriteAsync(LocalClient client, ParseResult parsed, string agent, string sub, CancellationToken cancellationToken)
     {
-        List<string> args = parsed.Positional;
-        RemotePath? path = await ResolveAsync(client, args[2], cancellationToken);
+        RemotePath? path = await ResolveAsync(client, parsed.GetRequiredValue(CliOptions.FirstPath), cancellationToken);
         if (path is null)
         {
             return ExitUsage;
         }
 
-        string? expect = parsed.Value("--expect");
+        string? expect = parsed.GetValue(CliOptions.Expect);
         if (expect is not null && (expect.Length != 64 || !expect.All(char.IsAsciiHexDigit)))
         {
             return UsageError($"Invalid --expect '{expect}'. Give the SHA-256 as 64 hexadecimal digits.");
@@ -52,13 +52,13 @@ internal sealed partial class MailboxCommands
                 return await WriteQueryAsync(client, agent, path, new FileQuery(path.Root, path.Path, FileOperation.Patch, Patch: patch, ExpectedSha256: expect), parsed, "patched", cancellationToken);
 
             case "mkdir":
-                return await WriteQueryAsync(client, agent, path, new FileQuery(path.Root, path.Path, FileOperation.CreateDirectory, Parents: parsed.Has("-p")), parsed, "created", cancellationToken);
+                return await WriteQueryAsync(client, agent, path, new FileQuery(path.Root, path.Path, FileOperation.CreateDirectory, Parents: parsed.GetValue(CliOptions.Parents)), parsed, "created", cancellationToken);
 
             case "rm":
                 return await WriteQueryAsync(client, agent, path, new FileQuery(path.Root, path.Path, FileOperation.Delete, ExpectedSha256: expect), parsed, "deleted", cancellationToken);
 
             case "mv":
-                RemotePath? destination = await ResolveAsync(client, args[3], cancellationToken);
+                RemotePath? destination = await ResolveAsync(client, parsed.GetRequiredValue(CliOptions.SecondPath), cancellationToken);
                 if (destination is null)
                 {
                     return ExitUsage;
@@ -72,19 +72,19 @@ internal sealed partial class MailboxCommands
                 return await WriteQueryAsync(client, agent, path, new FileQuery(path.Root, path.Path, FileOperation.Move, Destination: destination.Path), parsed, "moved", cancellationToken);
 
             default:
-                RemotePath? target = await ResolveAsync(client, args[3], cancellationToken);
-                return target is null ? ExitUsage : await SyncAsync(client, agent, path, target, parsed.Has("--dry-run"), cancellationToken);
+                RemotePath? target = await ResolveAsync(client, parsed.GetRequiredValue(CliOptions.SecondPath), cancellationToken);
+                return target is null ? ExitUsage : await SyncAsync(client, agent, path, target, parsed.GetValue(CliOptions.DryRun), cancellationToken);
         }
     }
 
-    private async Task<int> WriteFileAsync(LocalClient client, string agent, RemotePath path, CliArguments parsed, string? expect, CancellationToken cancellationToken)
+    private async Task<int> WriteFileAsync(LocalClient client, string agent, RemotePath path, ParseResult parsed, string? expect, CancellationToken cancellationToken)
     {
-        if (parsed.Value("--from-file") is null)
+        if (parsed.GetValue(CliOptions.FromFile) is null)
         {
             return UsageError("fs write requires --from-file <file|->.");
         }
 
-        if (expect is not null && parsed.Has("--new"))
+        if (expect is not null && parsed.GetValue(CliOptions.New))
         {
             return UsageError("--expect and --new exclude each other.");
         }
@@ -101,7 +101,7 @@ internal sealed partial class MailboxCommands
             return ExitRejected;
         }
 
-        if (expect is null && !parsed.Has("--new"))
+        if (expect is null && !parsed.GetValue(CliOptions.New))
         {
             // Without --expect or --new, the current hash is taken, so that a change after this point still conflicts.
             LocalResponse status = await client.SendAsync(new FileRequest(agent, path.Machine, new FileQuery(path.Root, path.Path, FileOperation.Stat)), cancellationToken);
@@ -116,7 +116,7 @@ internal sealed partial class MailboxCommands
                     _error.WriteLine($"mailbox: {path} is a {KindText(other.Kind)}, not a regular file within the hashing limit.");
                     return ExitRejected;
                 default:
-                    return Print(status, NoOptions);
+                    return Print(status, json: false);
             }
         }
 
@@ -124,10 +124,10 @@ internal sealed partial class MailboxCommands
         return await WriteQueryAsync(client, agent, path, query, parsed, expect is null ? "created" : "replaced", cancellationToken);
     }
 
-    private async Task<int> WriteQueryAsync(LocalClient client, string agent, RemotePath path, FileQuery query, CliArguments parsed, string verb, CancellationToken cancellationToken)
+    private async Task<int> WriteQueryAsync(LocalClient client, string agent, RemotePath path, FileQuery query, ParseResult parsed, string verb, CancellationToken cancellationToken)
     {
         LocalResponse response = await client.SendAsync(new FileRequest(agent, path.Machine, query), cancellationToken);
-        if (parsed.Has("--json") || response is not FileResponse { Result: { } result })
+        if (parsed.GetValue(CliOptions.Json) || response is not FileResponse { Result: { } result })
         {
             return Print(response, parsed);
         }
@@ -143,7 +143,7 @@ internal sealed partial class MailboxCommands
         return 0;
     }
 
-    private async Task<string?> ReadInputAsync(CliArguments parsed, CancellationToken cancellationToken)
+    private async Task<string?> ReadInputAsync(ParseResult parsed, CancellationToken cancellationToken)
     {
         byte[]? bytes = await ReadInputBytesAsync(parsed, cancellationToken);
         return bytes is null ? null : Encoding.UTF8.GetString(bytes);
@@ -152,9 +152,9 @@ internal sealed partial class MailboxCommands
     /// <summary>
     /// Reads the file named by <c>--from-file</c>, or the standard input as UTF-8 text for <c>-</c>.
     /// </summary>
-    private async Task<byte[]?> ReadInputBytesAsync(CliArguments parsed, CancellationToken cancellationToken)
+    private async Task<byte[]?> ReadInputBytesAsync(ParseResult parsed, CancellationToken cancellationToken)
     {
-        string? file = parsed.Value("--from-file");
+        string? file = parsed.GetValue(CliOptions.FromFile);
         if (file is null)
         {
             UsageError("This command requires --from-file <file|->.");
@@ -331,7 +331,7 @@ internal sealed partial class MailboxCommands
         LocalResponse response = await client.SendAsync(new FileRequest(agent, target.Machine, query), cancellationToken);
         if (response is not FileResponse { Result.Results: { } entries } || entries.Count != batch.Count)
         {
-            Print(response, NoOptions);
+            Print(response, json: false);
             return batch.Count;
         }
 
@@ -370,7 +370,7 @@ internal sealed partial class MailboxCommands
 
         if (status is not FileResponse { Result.Status: { } info })
         {
-            Print(status, NoOptions);
+            Print(status, json: false);
             return null;
         }
 
@@ -383,7 +383,7 @@ internal sealed partial class MailboxCommands
         LocalResponse response = await client.SendAsync(new FileRequest(agent, path.Machine, query), cancellationToken);
         if (response is not FileResponse { Result: { Entries: { } entries } result })
         {
-            Print(response, NoOptions);
+            Print(response, json: false);
             return null;
         }
 

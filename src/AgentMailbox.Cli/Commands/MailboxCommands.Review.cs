@@ -1,3 +1,4 @@
+using System.CommandLine;
 using System.Text.Json;
 
 using AgentMailbox.Protocol;
@@ -23,39 +24,30 @@ internal sealed partial class MailboxCommands
     /// </summary>
     internal static readonly TimeSpan InteractiveIdleTimeout = TimeSpan.FromMinutes(15);
 
-    private async Task<int> ReviewAsync(LocalClient client, CliArguments parsed, CancellationToken cancellationToken)
+    /// <summary>
+    /// Runs the review command <paramref name="subcommand"/>, or the interactive review if it is empty.
+    /// </summary>
+    internal async Task<int> ReviewAsync(LocalClient client, ParseResult parsed, string subcommand, CancellationToken cancellationToken)
     {
-        string subcommand = parsed.Positional.Count > 1 ? parsed.Positional[1] : "";
-        List<string> ids = parsed.Positional.Skip(2).ToList();
-        bool hasEdit = parsed.Value("--subject") is not null || parsed.Value("--body") is not null || parsed.Value("--body-file") is not null;
-        string? comment = parsed.Value("--comment") ?? parsed.Value("-m");
-
-        string? usage = subcommand switch
+        List<string> ids = subcommand switch
         {
-            "" when parsed.Has("--json") => "The interactive review does not support --json.",
-            "" or "list" when ids.Count == 0 => null,
-            "show" or "edit" when ids.Count == 1 => null,
-            "approve" when ids.Count == 1 || (ids.Count > 1 && !hasEdit) => null,
-            "reject" when ids.Count >= 1 => null,
-            "approve" when ids.Count > 1 => "approve accepts --subject and --body only for a single item.",
-            _ => $"Unknown review command or wrong number of arguments: {string.Join(' ', parsed.Positional)}",
+            "show" or "edit" => [parsed.GetRequiredValue(CliOptions.ItemId)],
+            "approve" or "reject" => [.. parsed.GetRequiredValue(CliOptions.ItemIds)],
+            _ => [],
         };
-        if (usage is null && hasEdit && subcommand != "approve")
+        bool hasEdit = parsed.GetValue(CliOptions.Subject) is not null || parsed.GetValue(CliOptions.Body) is not null || parsed.GetValue(CliOptions.BodyFile) is not null;
+        string? comment = parsed.GetValue(CliOptions.Comment);
+        if (subcommand == "" && parsed.GetValue(CliOptions.Json))
         {
-            usage = "--subject and --body apply only to review approve.";
+            return UsageError("The interactive review does not support --json.");
         }
 
-        if (usage is null && comment is not null && subcommand != "reject")
+        if (subcommand == "approve" && ids.Count > 1 && hasEdit)
         {
-            usage = "--comment applies only to review reject.";
+            return UsageError("approve accepts --subject and --body only for a single item.");
         }
 
-        if (usage is not null)
-        {
-            return UsageError(usage);
-        }
-
-        string user = parsed.Value("--user") ?? DefaultUser();
+        string user = parsed.GetValue(CliOptions.User) ?? DefaultUser();
         string? password = ReadPassword(user);
         if (password is null)
         {
@@ -96,10 +88,10 @@ internal sealed partial class MailboxCommands
         return password;
     }
 
-    private async Task<int> ReviewListAsync(LocalClient client, CliArguments parsed, string user, string password, CancellationToken cancellationToken)
+    private async Task<int> ReviewListAsync(LocalClient client, ParseResult parsed, string user, string password, CancellationToken cancellationToken)
     {
         LocalResponse response = await client.SendAsync(new ReviewListRequest(user, password), cancellationToken);
-        if (response is not ReviewListResponse list || parsed.Has("--json"))
+        if (response is not ReviewListResponse list || parsed.GetValue(CliOptions.Json))
         {
             return Print(response, parsed);
         }
@@ -118,7 +110,7 @@ internal sealed partial class MailboxCommands
         return 0;
     }
 
-    private async Task<int> ReviewShowAsync(LocalClient client, CliArguments parsed, string user, string password, string itemId, CancellationToken cancellationToken)
+    private async Task<int> ReviewShowAsync(LocalClient client, ParseResult parsed, string user, string password, string itemId, CancellationToken cancellationToken)
     {
         LocalResponse response = await client.SendAsync(new ReviewListRequest(user, password), cancellationToken);
         if (response is not ReviewListResponse list)
@@ -132,7 +124,7 @@ internal sealed partial class MailboxCommands
             return ExitRejected;
         }
 
-        if (parsed.Has("--json"))
+        if (parsed.GetValue(CliOptions.Json))
         {
             _out.WriteLine(JsonSerializer.Serialize(new ReviewListResponse([entry]), ProtocolJsonContext.Default.LocalResponse));
             return 0;
@@ -144,11 +136,11 @@ internal sealed partial class MailboxCommands
         return 0;
     }
 
-    private async Task<int> ReviewApproveAsync(LocalClient client, CliArguments parsed, string user, string password, List<string> ids, CancellationToken cancellationToken)
+    private async Task<int> ReviewApproveAsync(LocalClient client, ParseResult parsed, string user, string password, List<string> ids, CancellationToken cancellationToken)
     {
-        string? subject = parsed.Value("--subject");
+        string? subject = parsed.GetValue(CliOptions.Subject);
         string? body = null;
-        if (parsed.Value("--body") is not null || parsed.Value("--body-file") is not null)
+        if (parsed.GetValue(CliOptions.Body) is not null || parsed.GetValue(CliOptions.BodyFile) is not null)
         {
             body = await ReadBodyAsync(parsed, cancellationToken);
             if (body is null)
@@ -161,7 +153,7 @@ internal sealed partial class MailboxCommands
             id => new ReviewActionRequest(user, password, id, ReviewAction.Approve, subject, body), cancellationToken);
     }
 
-    private async Task<int> ReviewEditAsync(LocalClient client, CliArguments parsed, string user, string password, string itemId, CancellationToken cancellationToken)
+    private async Task<int> ReviewEditAsync(LocalClient client, ParseResult parsed, string user, string password, string itemId, CancellationToken cancellationToken)
     {
         LocalResponse response = await client.SendAsync(new ReviewListRequest(user, password), cancellationToken);
         if (response is not ReviewListResponse list)
@@ -269,14 +261,14 @@ internal sealed partial class MailboxCommands
         return (first[EditSubjectPrefix.Length..].Trim(), body);
     }
 
-    private async Task<int> ReviewDecideAsync(LocalClient client, CliArguments parsed, List<string> ids,
+    private async Task<int> ReviewDecideAsync(LocalClient client, ParseResult parsed, List<string> ids,
         Func<string, ReviewActionRequest> request, CancellationToken cancellationToken)
     {
         int exitCode = 0;
         foreach (string id in ids)
         {
             LocalResponse response = await client.SendAsync(request(id), cancellationToken);
-            if (response is ReviewActionResponse done && !parsed.Has("--json"))
+            if (response is ReviewActionResponse done && !parsed.GetValue(CliOptions.Json))
             {
                 _out.WriteLine($"{done.ItemId} {(done.Action == ReviewAction.Approve ? "approved" : "rejected")}");
             }
