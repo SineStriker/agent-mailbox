@@ -36,19 +36,29 @@ agent-mailbox 是一个供多台机器上的 coding agent 互发消息、协作�
 
 结构：
 
-- **程序由库和薄驱动组成。** `Program.cs` 只包含入口与参数分派，其余逻辑位于库中，因为可执行项目无法被测试项目直接引用。
-- 目录规划如下。`Mailbox.Protocol` 与 `Mailbox.Core` 不依赖 ASP.NET Core，以便独立测试。
+- 项目名称采用 `AgentMailbox.<组件>` 的形式。源代码位于 `src/`，测试位于 `tests/`，每个项目一个同名目录。
 
 ```
-src/Mailbox.Protocol/   # DTO、帧定义、JSON source gen
-src/Mailbox.Core/       # 路径安全、禁止列表、审核策略、存储
-src/Mailbox.Hub/
-src/Mailbox.Daemon/
-src/Mailbox.Cli/        # 包括 mcp 子命令
+AgentMailbox.slnx
+Directory.Build.props             # shared settings: net10.0, Nullable, TreatWarningsAsErrors, AOT analyzers
+Directory.Packages.props          # central package version management
+global.json
+.editorconfig
+src/
+  AgentMailbox.Protocol/          # class library: message model, addresses, frames, local IPC, JSON source gen
+  AgentMailbox.FileSystem/        # class library: root resolution, path validation, deny list, file operations
+  AgentMailbox.Daemon/            # executable mailboxd
+  AgentMailbox.Hub/               # executable mailbox-hub (ASP.NET Core)
+  AgentMailbox.Cli/               # executable mailbox, includes the mcp subcommand
 tests/
+  AgentMailbox.<项目>.Tests/
+  AgentMailbox.IntegrationTests/  # hub and multiple daemons in one process
 ```
 
-- 命名空间与项目名、目录一致，例如 `src/Mailbox.Core/Paths/RootResolver.cs` 的命名空间为 `Mailbox.Core.Paths`。使用 file-scoped namespace。
+- **项目依赖关系固定如下**，新增引用前先与作者确认：`Cli`、`Hub`、`Daemon` 引用 `Protocol`，只有 `Daemon` 引用 `FileSystem`。`Cli` 与 `Hub` 不引用 `FileSystem`，以便在编译期保证文件操作只能由目标机器的 daemon 执行。
+- `Protocol` 与 `FileSystem` 不引用任何其他项目，也不依赖 ASP.NET Core。`FileSystem` 不依赖 `Protocol`，协议请求与文件操作之间的转换由 `Daemon` 完成。
+- **`Program.cs` 只包含入口与参数分派。** 测试项目直接引用可执行项目，不为每个程序另设一个库项目。
+- 命名空间与项目名、目录一致，例如 `src/AgentMailbox.FileSystem/Paths/RootResolver.cs` 的命名空间为 `AgentMailbox.FileSystem.Paths`。使用 file-scoped namespace。
 - 一个文件只定义一个顶层类型，文件名与该类型同名。
 
 命名：
@@ -61,7 +71,7 @@ tests/
 
 - 所有项目启用 `<Nullable>enable</Nullable>` 与 `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`。不要用 `!` 抑制可空警告，除非紧邻处有注释说明为何该值不可能为 null。
 - 可能不存在的结果返回可空类型（`T?`）。仅在与 BCL 的解析类接口保持一致时使用 `bool TryXxx(..., out T)` 模式。不要用特定值表示「不存在」。
-- **契约性常量集中定义**，不要在使用处就地定义。协议版本、帧大小上限、默认禁止列表等值定义在 `Mailbox.Protocol` 或 `Mailbox.Core` 的常量类中，因为定义在两处必然导致取值在不知不觉中产生分歧。
+- **契约性常量集中定义**，不要在使用处就地定义。协议版本、帧大小上限、默认禁止列表等值定义在 `AgentMailbox.Protocol` 或 `AgentMailbox.FileSystem` 的常量类中，因为定义在两处必然导致取值在不知不觉中产生分歧。
 - 不使用反射、`dynamic` 和运行时代码生成，原因同 Native AOT。
 
 文体（注释、文档、README、帮助文本、诊断消息通用）：
@@ -96,9 +106,9 @@ Markdown：
 
 ## 构建与验证
 
-- 测试框架使用 xUnit。`tests/` 下的测试项目与 `src/` 下的项目一一对应，例如 `tests/Mailbox.Core.Tests/` 对应 `src/Mailbox.Core/`，目录结构与被测项目相同。
+- 测试框架使用 xUnit。`tests/` 下的测试项目与 `src/` 下的项目一一对应，例如 `tests/AgentMailbox.FileSystem.Tests/` 对应 `src/AgentMailbox.FileSystem/`，目录结构与被测项目相同。
 - **一个 `XxxTests.cs` 对应一个 `Xxx.cs`**，名称一一对应，以便从目录列表判断哪些类型尚无测试。
-- 端到端测试位于 `tests/Mailbox.E2E.Tests/`，在同一进程内启动 hub 与多个 daemon，不依赖网络和真实机器。
+- 端到端测试位于 `tests/AgentMailbox.IntegrationTests/`，在同一进程内启动 hub 与多个 daemon，不依赖网络和真实机器。
 - **确认测试通过之前，先确认构建的退出码为 0。**
 - 新增测试后确认断言确实被执行，空的测试集同样会「通过」。
 - 区分断言的是当前行为还是设计意图，测试可能只是将缺陷固化了下来。

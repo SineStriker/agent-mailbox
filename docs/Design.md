@@ -274,19 +274,38 @@ default = "auto"
 - **本地 IPC**：Unix domain socket。.NET 在 Windows 10 及以上版本同样支持，因此 WSL 与原生 Windows 均可使用。
 - **MCP**：`mailbox mcp` 子命令，基于官方 C# MCP SDK，以 stdio 提供服务。
 
-代码结构：
+### 12.1 项目划分
 
 ```
 src/
-  Mailbox.Protocol/   # DTOs, frame definitions, JSON source generation
-  Mailbox.Core/       # path validation, deny list, review policy, storage
-  Mailbox.Hub/
-  Mailbox.Daemon/
-  Mailbox.Cli/        # includes the mcp subcommand
+  AgentMailbox.Protocol/          # message model, addresses, frames, local IPC, JSON source generation
+  AgentMailbox.FileSystem/        # root resolution, path validation, deny list, file operations
+  AgentMailbox.Daemon/            # mailboxd
+  AgentMailbox.Hub/               # mailbox-hub
+  AgentMailbox.Cli/               # mailbox, includes the mcp subcommand
 tests/
-  Mailbox.Core.Tests/ # path escape, symbolic link and deny list tests
-  Mailbox.E2E.Tests/  # hub and two daemons in one process
+  AgentMailbox.Protocol.Tests/
+  AgentMailbox.FileSystem.Tests/  # path escape, symbolic link and deny list tests
+  AgentMailbox.Daemon.Tests/
+  AgentMailbox.Hub.Tests/
+  AgentMailbox.IntegrationTests/  # hub and multiple daemons in one process
 ```
+
+| 项目 | 类型 | 内容 | 依赖 |
+|---|---|---|---|
+| `AgentMailbox.Protocol` | 类库 | 消息模型，地址类型（`AgentAddress`、`MachineId`、`RemotePath`）及其解析，hub 与 daemon 之间的帧（`Frames/`），CLI 与 daemon 之间的本地 IPC 消息（`Local/`），`JsonSerializerContext` | 无 |
+| `AgentMailbox.FileSystem` | 类库 | root 解析，路径规范化，`O_NOFOLLOW` 打开，禁止列表，各项文件操作的实现 | 无 |
+| `AgentMailbox.Daemon` | 可执行，输出名 `mailboxd` | `HubConnection/`、`Outbox/`、`Review/`、`Wake/`、`LocalServer/`、`Configuration/`、`Storage/` | Protocol、FileSystem |
+| `AgentMailbox.Hub` | 可执行，输出名 `mailbox-hub` | `Authentication/`、`Routing/`、`Storage/`、`Audit/` | Protocol |
+| `AgentMailbox.Cli` | 可执行，输出名 `mailbox` | `Commands/`、`Mcp/` | Protocol |
+
+### 12.2 划分理由
+
+- **`FileSystem` 独立成项目**，因为该项目承载安全底线，独立后可以集中测试。该项目不依赖 `Protocol`，协议请求与文件操作之间的转换由 `Daemon` 完成。
+- **`Cli` 与 `Hub` 只依赖 `Protocol`**，因此在编译期即无法取得文件操作的实现。远程请求只能交由目标机器的 daemon 执行，与 6.2 节的权限判定规则一致。
+- 审核与唤醒只由 daemon 使用，暂时作为 `Daemon` 的子目录，出现复用需求时再拆分。
+- MCP 暂时位于 `Cli/Mcp/`。官方 MCP SDK 与 Native AOT 的兼容性确认之后，再决定是否独立成项目。
+- 测试项目直接引用可执行项目，不为每个程序另设库项目。
 
 ## 13. 里程碑
 
