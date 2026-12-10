@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 using Microsoft.Win32.SafeHandles;
 
-namespace AgentMailbox.FileSystem.Native;
+namespace AgentMailbox.Foundation.IO;
 
 /// <summary>
 /// Implements <see cref="NativeFiles"/> on Linux and macOS with <c>openat</c> and <c>O_NOFOLLOW</c>.
@@ -59,7 +59,7 @@ internal sealed partial class UnixNativeFiles : NativeFiles
 
         try
         {
-            return Marshal.PtrToStringUTF8(resolved) ?? throw new FileSystemException(FileSystemErrorCode.IOError, $"Cannot resolve '{path}'.");
+            return Marshal.PtrToStringUTF8(resolved) ?? throw new FileAccessException(FileAccessError.IOError, $"Cannot resolve '{path}'.");
         }
         finally
         {
@@ -84,7 +84,7 @@ internal sealed partial class UnixNativeFiles : NativeFiles
             // Linux reports ENOTDIR instead of ELOOP for a symbolic link opened with O_DIRECTORY and
             // O_NOFOLLOW. A second opening without O_DIRECTORY distinguishes a link from a file.
             using SafeFileHandle entry = OpenEntry(parent, name);
-            throw new FileSystemException(FileSystemErrorCode.NotADirectory, $"'{name}' is not a directory.");
+            throw new FileAccessException(FileAccessError.NotADirectory, $"'{name}' is not a directory.");
         }
 
         var child = new OpenDirectory(Check(fd, name, expectDirectory: true), Path.Combine(parent.Path, name));
@@ -175,7 +175,7 @@ internal sealed partial class UnixNativeFiles : NativeFiles
     }
 
     /// <inheritdoc />
-    public override IReadOnlyList<NativeEntry> List(OpenDirectory directory)
+    public override IReadOnlyList<DirectoryChild> List(OpenDirectory directory)
     {
         // fdopendir takes ownership of the descriptor, therefore it receives a duplicate.
         int copy = Dup(Descriptor(directory.Handle));
@@ -192,7 +192,7 @@ internal sealed partial class UnixNativeFiles : NativeFiles
             throw Error(error, directory.Path);
         }
 
-        var entries = new List<NativeEntry>();
+        var entries = new List<DirectoryChild>();
         try
         {
             while (true)
@@ -216,7 +216,7 @@ internal sealed partial class UnixNativeFiles : NativeFiles
                 }
 
                 byte type = Marshal.ReadByte(entry, _platform.DirentTypeOffset);
-                entries.Add(new NativeEntry(name, type == UnknownType ? Probe(directory, name) : KindOf(type)));
+                entries.Add(new DirectoryChild(name, type == UnknownType ? Probe(directory, name) : KindOf(type)));
             }
         }
         finally
@@ -228,7 +228,7 @@ internal sealed partial class UnixNativeFiles : NativeFiles
     }
 
     /// <inheritdoc />
-    public override unsafe FileKind KindOf(SafeFileHandle handle)
+    public override unsafe EntryKind KindOf(SafeFileHandle handle)
     {
         // struct statx has the same layout on every Linux architecture: 256 bytes, with the 16-bit
         // stx_mode at offset 28. struct stat of macOS arm64 is 144 bytes, with the 16-bit st_mode at
@@ -255,38 +255,38 @@ internal sealed partial class UnixNativeFiles : NativeFiles
         int mode = *(ushort*)(buffer + modeOffset) & TypeBits;
         return mode switch
         {
-            RegularMode => FileKind.File,
-            DirectoryMode => FileKind.Directory,
-            LinkMode => FileKind.SymbolicLink,
-            _ => FileKind.Other,
+            RegularMode => EntryKind.File,
+            DirectoryMode => EntryKind.Directory,
+            LinkMode => EntryKind.SymbolicLink,
+            _ => EntryKind.Other,
         };
     }
 
-    private static FileKind KindOf(byte type) => type switch
+    private static EntryKind KindOf(byte type) => type switch
     {
-        RegularType => FileKind.File,
-        DirectoryType => FileKind.Directory,
-        LinkType => FileKind.SymbolicLink,
-        _ => FileKind.Other,
+        RegularType => EntryKind.File,
+        DirectoryType => EntryKind.Directory,
+        LinkType => EntryKind.SymbolicLink,
+        _ => EntryKind.Other,
     };
 
     /// <summary>
     /// Determines the type of an entry on a file system that does not report it in <c>d_type</c>.
     /// </summary>
-    private FileKind Probe(OpenDirectory directory, string name)
+    private EntryKind Probe(OpenDirectory directory, string name)
     {
         try
         {
             using SafeFileHandle handle = OpenEntry(directory, name);
             return KindOf(handle);
         }
-        catch (FileSystemException ex) when (ex.Code == FileSystemErrorCode.SymbolicLink)
+        catch (FileAccessException ex) when (ex.Error == FileAccessError.SymbolicLink)
         {
-            return FileKind.SymbolicLink;
+            return EntryKind.SymbolicLink;
         }
-        catch (FileSystemException)
+        catch (FileAccessException)
         {
-            return FileKind.Other;
+            return EntryKind.Other;
         }
     }
 
@@ -296,28 +296,28 @@ internal sealed partial class UnixNativeFiles : NativeFiles
         {
             int error = Marshal.GetLastPInvokeError();
             throw error == NotDirectoryError && expectDirectory
-                ? new FileSystemException(FileSystemErrorCode.NotADirectory, $"'{name}' is not a directory.")
+                ? new FileAccessException(FileAccessError.NotADirectory, $"'{name}' is not a directory.")
                 : Error(error, name);
         }
 
         return new SafeFileHandle(fd, ownsHandle: true);
     }
 
-    private FileSystemException Error(int error, string name)
+    private FileAccessException Error(int error, string name)
     {
         if (error == _platform.LoopError)
         {
-            return new FileSystemException(FileSystemErrorCode.SymbolicLink, $"'{name}' is a symbolic link, which file operations do not follow.");
+            return new FileAccessException(FileAccessError.SymbolicLink, $"'{name}' is a symbolic link, which file operations do not follow.");
         }
 
         return error switch
         {
-            NotFoundError => new FileSystemException(FileSystemErrorCode.NotFound, $"'{name}' does not exist."),
-            AccessError => new FileSystemException(FileSystemErrorCode.AccessDenied, $"Access to '{name}' is denied."),
-            NotDirectoryError => new FileSystemException(FileSystemErrorCode.NotADirectory, $"'{name}' is not a directory."),
-            ExistsError => new FileSystemException(FileSystemErrorCode.AlreadyExists, $"'{name}' already exists."),
-            IsDirectoryError => new FileSystemException(FileSystemErrorCode.NotAFile, $"'{name}' is a directory."),
-            _ => new FileSystemException(FileSystemErrorCode.IOError, $"Cannot open '{name}': {Marshal.GetPInvokeErrorMessage(error)}"),
+            NotFoundError => new FileAccessException(FileAccessError.NotFound, $"'{name}' does not exist."),
+            AccessError => new FileAccessException(FileAccessError.AccessDenied, $"Access to '{name}' is denied."),
+            NotDirectoryError => new FileAccessException(FileAccessError.NotADirectory, $"'{name}' is not a directory."),
+            ExistsError => new FileAccessException(FileAccessError.AlreadyExists, $"'{name}' already exists."),
+            IsDirectoryError => new FileAccessException(FileAccessError.NotAFile, $"'{name}' is a directory."),
+            _ => new FileAccessException(FileAccessError.IOError, $"Cannot open '{name}': {Marshal.GetPInvokeErrorMessage(error)}"),
         };
     }
 

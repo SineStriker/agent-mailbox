@@ -1,3 +1,4 @@
+using AgentMailbox.Foundation.Security;
 using AgentMailbox.Hub.Storage;
 using AgentMailbox.Protocol;
 using AgentMailbox.Protocol.Addressing;

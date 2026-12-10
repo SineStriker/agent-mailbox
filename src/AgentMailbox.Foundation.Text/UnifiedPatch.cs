@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace AgentMailbox.FileSystem.Operations;
+namespace AgentMailbox.Foundation.Text;
 
 /// <summary>
 /// Applies a unified diff of one file exactly, without fuzz and without offsets.
@@ -21,12 +21,12 @@ namespace AgentMailbox.FileSystem.Operations;
 /// newline; such a line must be the last line of the file.
 /// </para>
 /// </remarks>
-internal static partial class UnifiedPatch
+public static partial class UnifiedPatch
 {
     /// <summary>
     /// Returns <paramref name="original"/> with <paramref name="patch"/> applied.
     /// </summary>
-    /// <exception cref="FileSystemException">Thrown with <see cref="FileSystemErrorCode.PatchFailed"/> if the patch is malformed or does not apply exactly.</exception>
+    /// <exception cref="PatchException">Thrown if the patch is malformed or does not apply exactly.</exception>
     public static string Apply(string original, string patch)
     {
         List<string> lines = SplitKeepingNewlines(original);
@@ -183,7 +183,7 @@ internal static partial class UnifiedPatch
         return lines;
     }
 
-    private static FileSystemException Failed(string message) => new(FileSystemErrorCode.PatchFailed, message);
+    private static PatchException Failed(string message) => new(message);
 
     [GeneratedRegex(@"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", RegexOptions.CultureInvariant)]
     private static partial Regex HunkHeader();

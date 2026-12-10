@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../AgentMailbox.Foundation.Text/AgentMailbox.Foundation.Text.csproj" />
+  </ItemGroup>
+</Project>

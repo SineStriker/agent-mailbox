@@ -1,6 +1,4 @@
-using AgentMailbox.Hub.Accounts;
-
-namespace AgentMailbox.Hub.Tests.Accounts;
+namespace AgentMailbox.Foundation.Security.Tests;
 
 public sealed class PasswordHasherTests
 {

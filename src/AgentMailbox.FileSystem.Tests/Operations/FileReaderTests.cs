@@ -5,6 +5,7 @@ using System.Text;
 using AgentMailbox.FileSystem.Operations;
 using AgentMailbox.FileSystem.Paths;
 using AgentMailbox.FileSystem.Roots;
+using AgentMailbox.Foundation.Text;
 
 namespace AgentMailbox.FileSystem.Tests.Operations;
 

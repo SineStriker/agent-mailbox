@@ -1,4 +1,4 @@
-using AgentMailbox.Hub.Accounts;
+using AgentMailbox.Foundation.Security;
 using AgentMailbox.Hub.ConsoleApi;
 using AgentMailbox.Hub.Storage;
 

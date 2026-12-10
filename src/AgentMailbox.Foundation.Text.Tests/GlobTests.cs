@@ -1,11 +1,9 @@
-using AgentMailbox.FileSystem.Paths;
-
-namespace AgentMailbox.FileSystem.Tests.Paths;
+namespace AgentMailbox.Foundation.Text.Tests;
 
 public sealed class GlobTests
 {
     private static bool Matches(string pattern, string path, bool ignoreCase = false) =>
-        Glob.Parse(pattern, ignoreCase).IsMatch(RelativePath.Parse(path, windows: false));
+        Glob.Parse(pattern, ignoreCase).IsMatch(path);
 
     [Theory]
     [InlineData("*.py", "train.py", true)]
@@ -50,7 +48,7 @@ public sealed class GlobTests
     [Fact]
     public void Root_NeverMatches()
     {
-        Assert.False(Glob.Parse("**").IsMatch(RelativePath.Root));
+        Assert.False(Glob.Parse("**").IsMatch(""));
     }
 
     [Theory]

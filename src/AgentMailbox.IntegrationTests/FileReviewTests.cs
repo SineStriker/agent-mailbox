@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 
 using AgentMailbox.FileSystem.Roots;
-using AgentMailbox.Hub.Accounts;
+using AgentMailbox.Foundation.Security;
 using AgentMailbox.Hub.Review;
 using AgentMailbox.Hub.Routing;
 using AgentMailbox.Protocol;

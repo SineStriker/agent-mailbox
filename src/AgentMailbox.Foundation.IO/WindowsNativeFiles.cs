@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 using Microsoft.Win32.SafeHandles;
 
-namespace AgentMailbox.FileSystem.Native;
+namespace AgentMailbox.Foundation.IO;
 
 /// <summary>
 /// Implements <see cref="NativeFiles"/> on Windows with <c>CreateFileW</c> and <c>FILE_FLAG_OPEN_REPARSE_POINT</c>.
@@ -79,7 +79,7 @@ internal sealed partial class WindowsNativeFiles : NativeFiles
 
             if ((attributes & FileAttributes.Directory) == 0)
             {
-                throw new FileSystemException(FileSystemErrorCode.NotADirectory, $"'{name}' is not a directory.");
+                throw new FileAccessException(FileAccessError.NotADirectory, $"'{name}' is not a directory.");
             }
         }
         catch
@@ -115,7 +115,7 @@ internal sealed partial class WindowsNativeFiles : NativeFiles
     }
 
     /// <inheritdoc />
-    public override IReadOnlyList<NativeEntry> List(OpenDirectory directory)
+    public override IReadOnlyList<DirectoryChild> List(OpenDirectory directory)
     {
         // Enumeration by path is safe because the directory and its ancestors stay open without delete sharing.
         var options = new EnumerationOptions
@@ -130,16 +130,16 @@ internal sealed partial class WindowsNativeFiles : NativeFiles
         {
             return new DirectoryInfo(directory.Path)
                 .EnumerateFileSystemInfos("*", options)
-                .Select(info => new NativeEntry(info.Name, KindOf(info.Attributes)))
+                .Select(info => new DirectoryChild(info.Name, KindOf(info.Attributes)))
                 .ToList();
         }
         catch (UnauthorizedAccessException)
         {
-            throw new FileSystemException(FileSystemErrorCode.AccessDenied, "Access to the directory is denied.");
+            throw new FileAccessException(FileAccessError.AccessDenied, "Access to the directory is denied.");
         }
         catch (IOException ex)
         {
-            throw new FileSystemException(FileSystemErrorCode.IOError, $"Cannot list the directory: {ex.Message}");
+            throw new FileAccessException(FileAccessError.IOError, $"Cannot list the directory: {ex.Message}");
         }
     }
 
@@ -191,30 +191,30 @@ internal sealed partial class WindowsNativeFiles : NativeFiles
     private static string Child(OpenDirectory parent, string name) => parent.Path.TrimEnd('\\') + "\\" + name;
 
     /// <inheritdoc />
-    public override FileKind KindOf(SafeFileHandle handle)
+    public override EntryKind KindOf(SafeFileHandle handle)
     {
         // A disk file has the file type FILE_TYPE_DISK. Pipes and character devices are reported as other.
         if (GetFileType(handle) != DiskFileType)
         {
-            return FileKind.Other;
+            return EntryKind.Other;
         }
 
         return KindOf(File.GetAttributes(handle));
     }
 
-    private static FileKind KindOf(FileAttributes attributes)
+    private static EntryKind KindOf(FileAttributes attributes)
     {
         if ((attributes & FileAttributes.ReparsePoint) != 0)
         {
-            return FileKind.SymbolicLink;
+            return EntryKind.SymbolicLink;
         }
 
         if ((attributes & FileAttributes.Directory) != 0)
         {
-            return FileKind.Directory;
+            return EntryKind.Directory;
         }
 
-        return (attributes & FileAttributes.Device) != 0 ? FileKind.Other : FileKind.File;
+        return (attributes & FileAttributes.Device) != 0 ? EntryKind.Other : EntryKind.File;
     }
 
     private static string Extended(string path) => path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path
@@ -237,14 +237,14 @@ internal sealed partial class WindowsNativeFiles : NativeFiles
         return handle;
     }
 
-    private static FileSystemException Error(int error, string name) => error switch
+    private static FileAccessException Error(int error, string name) => error switch
     {
-        FileNotFoundError or PathNotFoundError => new FileSystemException(FileSystemErrorCode.NotFound, $"'{name}' does not exist."),
-        AccessDeniedError => new FileSystemException(FileSystemErrorCode.AccessDenied, $"Access to '{name}' is denied."),
-        SharingViolationError => new FileSystemException(FileSystemErrorCode.IOError, $"'{name}' is in use by another process."),
-        InvalidNameError => new FileSystemException(FileSystemErrorCode.InvalidPath, $"'{name}' is not a valid name."),
-        FileExistsError or AlreadyExistsError => new FileSystemException(FileSystemErrorCode.AlreadyExists, $"'{name}' already exists."),
-        _ => new FileSystemException(FileSystemErrorCode.IOError, $"Cannot access '{name}': {Marshal.GetPInvokeErrorMessage(error)}"),
+        FileNotFoundError or PathNotFoundError => new FileAccessException(FileAccessError.NotFound, $"'{name}' does not exist."),
+        AccessDeniedError => new FileAccessException(FileAccessError.AccessDenied, $"Access to '{name}' is denied."),
+        SharingViolationError => new FileAccessException(FileAccessError.IOError, $"'{name}' is in use by another process."),
+        InvalidNameError => new FileAccessException(FileAccessError.InvalidName, $"'{name}' is not a valid name."),
+        FileExistsError or AlreadyExistsError => new FileAccessException(FileAccessError.AlreadyExists, $"'{name}' already exists."),
+        _ => new FileAccessException(FileAccessError.IOError, $"Cannot access '{name}': {Marshal.GetPInvokeErrorMessage(error)}"),
     };
 
     private static unsafe string FinalPath(SafeFileHandle handle)
@@ -260,7 +260,7 @@ internal sealed partial class WindowsNativeFiles : NativeFiles
 
             if (length == 0)
             {
-                throw new FileSystemException(FileSystemErrorCode.IOError,
+                throw new FileAccessException(FileAccessError.IOError,
                     $"Cannot resolve the root: {Marshal.GetPInvokeErrorMessage(Marshal.GetLastPInvokeError())}");
             }
 
@@ -273,8 +273,8 @@ internal sealed partial class WindowsNativeFiles : NativeFiles
         }
     }
 
-    private static FileSystemException LinkError(string name) =>
-        new(FileSystemErrorCode.SymbolicLink, $"'{name}' is a symbolic link or another reparse point, which file operations do not follow.");
+    private static FileAccessException LinkError(string name) =>
+        new(FileAccessError.SymbolicLink, $"'{name}' is a symbolic link or another reparse point, which file operations do not follow.");
 
     [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
     private static partial SafeFileHandle CreateFile(string path, uint access, uint share, nint security, uint disposition, uint flags, nint template);

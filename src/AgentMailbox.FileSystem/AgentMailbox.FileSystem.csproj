@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <!-- The platform calls in Native/ use LibraryImport, whose generated marshalling code is unsafe. -->
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../AgentMailbox.Foundation.IO/AgentMailbox.Foundation.IO.csproj" />
+    <ProjectReference Include="../AgentMailbox.Foundation.Text/AgentMailbox.Foundation.Text.csproj" />
+  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="AgentMailbox.FileSystem.Tests" />

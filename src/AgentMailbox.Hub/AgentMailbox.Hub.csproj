@@ -5,6 +5,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../AgentMailbox.Foundation.Security/AgentMailbox.Foundation.Security.csproj" />
     <ProjectReference Include="../AgentMailbox.Protocol/AgentMailbox.Protocol.csproj" />
   </ItemGroup>
 

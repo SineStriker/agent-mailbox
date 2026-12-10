@@ -1,6 +1,7 @@
 using AgentMailbox.FileSystem.Native;
 using AgentMailbox.FileSystem.Operations;
 using AgentMailbox.FileSystem.Paths;
+using AgentMailbox.Foundation.IO;
 
 namespace AgentMailbox.FileSystem.Roots;
 
@@ -73,12 +74,12 @@ public sealed class FileRoot
     /// <summary>
     /// Opens the root directory for one operation.
     /// </summary>
-    internal OpenDirectory Open(NativeFiles native) => native.OpenRoot(ResolvedPath);
+    internal OpenDirectory Open(NativeFileAccess native) => native.OpenRoot(ResolvedPath);
 
     /// <summary>
     /// Opens the directory <paramref name="path"/> from the root, one component at a time without following symbolic links.
     /// </summary>
-    internal OpenDirectory OpenDirectory(NativeFiles native, RelativePath path)
+    internal OpenDirectory OpenDirectory(NativeFileAccess native, RelativePath path)
     {
         OpenDirectory directory = Open(native);
         foreach (string segment in path.Segments)

@@ -4,9 +4,9 @@ using AgentMailbox.FileSystem;
 using AgentMailbox.FileSystem.Operations;
 using AgentMailbox.FileSystem.Paths;
 using AgentMailbox.FileSystem.Roots;
+using AgentMailbox.Foundation.Text;
 using AgentMailbox.Protocol;
 using AgentMailbox.Protocol.Files;
-using AgentMailbox.Protocol.Text;
 
 namespace AgentMailbox.Daemon.Files;
 

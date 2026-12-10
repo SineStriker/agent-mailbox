@@ -1,4 +1,5 @@
 using AgentMailbox.Cli.Commands;
+using AgentMailbox.Foundation.Security;
 using AgentMailbox.Hub.Accounts;
 using AgentMailbox.Hub.Review;
 using AgentMailbox.Protocol.Review;

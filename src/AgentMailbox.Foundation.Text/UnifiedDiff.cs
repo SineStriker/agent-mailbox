@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace AgentMailbox.Protocol.Text;
+namespace AgentMailbox.Foundation.Text;
 
 /// <summary>
 /// Computes line differences with the algorithm of Myers and formats them as a unified diff.

@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using AgentMailbox.FileSystem.Native;
 using AgentMailbox.FileSystem.Paths;
 using AgentMailbox.FileSystem.Roots;
+using AgentMailbox.Foundation.IO;
 
 using Microsoft.Win32.SafeHandles;
 
@@ -16,7 +17,7 @@ namespace AgentMailbox.FileSystem.Operations;
 /// <remarks>
 /// <para>
 /// Every path is opened from the root one component at a time without following symbolic links,
-/// see <see cref="NativeFiles"/>. A symbolic link is reported by listings, but its target is never
+/// see <see cref="NativeFileAccess"/>. A symbolic link is reported by listings, but its target is never
 /// read, listed or searched.
 /// </para>
 /// <para>
@@ -31,18 +32,18 @@ public sealed class FileReader
 
     private readonly FileRoot _root;
     private readonly FileLimits _limits;
-    private readonly NativeFiles _native;
+    private readonly NativeFileAccess _native;
 
     /// <summary>
     /// Initializes a reader for <paramref name="root"/>.
     /// </summary>
     /// <exception cref="FileSystemException">Thrown with <see cref="FileSystemErrorCode.Unsupported"/> if file operations are not supported on this platform.</exception>
     public FileReader(FileRoot root, FileLimits limits)
-        : this(root, limits, NativeFiles.Current)
+        : this(root, limits, NativeFileAccess.Current)
     {
     }
 
-    internal FileReader(FileRoot root, FileLimits limits, NativeFiles native)
+    internal FileReader(FileRoot root, FileLimits limits, NativeFileAccess native)
     {
         _root = root;
         _limits = limits;
@@ -250,7 +251,7 @@ public sealed class FileReader
         foreach (RelativePath file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (query.Include is not null && !query.Include.IsMatch(file))
+            if (query.Include is not null && !query.Include.IsMatch(file.Segments))
             {
                 continue;
             }

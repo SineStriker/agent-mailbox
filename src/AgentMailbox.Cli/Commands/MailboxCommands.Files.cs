@@ -2,11 +2,11 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
+using AgentMailbox.Foundation.Text;
 using AgentMailbox.Protocol;
 using AgentMailbox.Protocol.Addressing;
 using AgentMailbox.Protocol.Files;
 using AgentMailbox.Protocol.Local;
-using AgentMailbox.Protocol.Text;
 
 namespace AgentMailbox.Cli.Commands;
 

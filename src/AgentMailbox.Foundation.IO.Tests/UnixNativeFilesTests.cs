@@ -1,10 +1,8 @@
 using System.Text;
 
-using AgentMailbox.FileSystem.Native;
-
 using Microsoft.Win32.SafeHandles;
 
-namespace AgentMailbox.FileSystem.Tests.Native;
+namespace AgentMailbox.Foundation.IO.Tests;
 
 public sealed class UnixNativeFilesTests : IDisposable
 {
@@ -54,7 +52,7 @@ public sealed class UnixNativeFilesTests : IDisposable
     {
         NativeFiles native = NativeFiles.Current;
         using OpenDirectory root = native.OpenRoot(_tree.RootPath);
-        Assert.Throws<FileSystemException>(() => native.Descend(root, "missing"));
+        Assert.Throws<FileAccessException>(() => native.Descend(root, "missing"));
         Assert.False(root.Handle.IsClosed);
         Assert.Empty(native.List(root));
     }
@@ -65,7 +63,7 @@ public sealed class UnixNativeFilesTests : IDisposable
         _tree.Write("a.txt", "x");
         NativeFiles native = NativeFiles.Current;
         using OpenDirectory root = native.OpenRoot(_tree.RootPath);
-        Assert.Equal(FileSystemErrorCode.NotADirectory, Assert.Throws<FileSystemException>(() => native.Descend(root, "a.txt")).Code);
+        Assert.Equal(FileAccessError.NotADirectory, Assert.Throws<FileAccessException>(() => native.Descend(root, "a.txt")).Error);
     }
 
     [Fact]
@@ -77,15 +75,15 @@ public sealed class UnixNativeFilesTests : IDisposable
         _tree.Link("dangling", Path.Combine(_tree.Base, "missing"));
         NativeFiles native = NativeFiles.Current;
         using OpenDirectory root = native.OpenRoot(_tree.RootPath);
-        Dictionary<string, FileKind> kinds = native.List(root).ToDictionary(e => e.Name, e => e.Kind);
-        Assert.Equal(FileKind.Directory, kinds["dir"]);
-        Assert.Equal(FileKind.File, kinds["file.txt"]);
-        Assert.Equal(FileKind.SymbolicLink, kinds["link"]);
-        Assert.Equal(FileKind.SymbolicLink, kinds["dangling"]);
+        Dictionary<string, EntryKind> kinds = native.List(root).ToDictionary(e => e.Name, e => e.Kind);
+        Assert.Equal(EntryKind.Directory, kinds["dir"]);
+        Assert.Equal(EntryKind.File, kinds["file.txt"]);
+        Assert.Equal(EntryKind.SymbolicLink, kinds["link"]);
+        Assert.Equal(EntryKind.SymbolicLink, kinds["dangling"]);
         Assert.Equal(4, kinds.Count);
     }
 
-    private static FileSystemErrorCode CodeOf(Action action) => Assert.Throws<FileSystemException>(action).Code;
+    private static FileAccessError CodeOf(Action action) => Assert.Throws<FileAccessException>(action).Error;
 
     [Fact]
     public void CreateExclusive_ExistingFileOrLink_IsRejectedWithoutFollowing()
@@ -95,8 +93,8 @@ public sealed class UnixNativeFilesTests : IDisposable
         _tree.Link("dangling", planted);
         NativeFiles native = NativeFiles.Current;
         using OpenDirectory root = native.OpenRoot(_tree.RootPath);
-        Assert.Equal(FileSystemErrorCode.AlreadyExists, CodeOf(() => native.CreateExclusive(root, "a.txt").Dispose()));
-        Assert.Equal(FileSystemErrorCode.AlreadyExists, CodeOf(() => native.CreateExclusive(root, "dangling").Dispose()));
+        Assert.Equal(FileAccessError.AlreadyExists, CodeOf(() => native.CreateExclusive(root, "a.txt").Dispose()));
+        Assert.Equal(FileAccessError.AlreadyExists, CodeOf(() => native.CreateExclusive(root, "dangling").Dispose()));
         Assert.False(File.Exists(planted));
         Assert.Equal("keep", File.ReadAllText(Path.Combine(_tree.RootPath, "a.txt")));
     }
@@ -108,7 +106,7 @@ public sealed class UnixNativeFilesTests : IDisposable
         _tree.Write("b.txt", "b");
         NativeFiles native = NativeFiles.Current;
         using OpenDirectory root = native.OpenRoot(_tree.RootPath);
-        Assert.Equal(FileSystemErrorCode.AlreadyExists, CodeOf(() => native.Rename(root, "a.txt", root, "b.txt", replace: false)));
+        Assert.Equal(FileAccessError.AlreadyExists, CodeOf(() => native.Rename(root, "a.txt", root, "b.txt", replace: false)));
         Assert.Equal("b", File.ReadAllText(Path.Combine(_tree.RootPath, "b.txt")));
         native.Rename(root, "a.txt", root, "b.txt", replace: true);
         Assert.Equal("a", File.ReadAllText(Path.Combine(_tree.RootPath, "b.txt")));
@@ -134,10 +132,10 @@ public sealed class UnixNativeFilesTests : IDisposable
         _tree.Link("out", _tree.OutsidePath);
         NativeFiles native = NativeFiles.Current;
         using OpenDirectory root = native.OpenRoot(_tree.RootPath);
-        Assert.Throws<FileSystemException>(() => native.DeleteFile(root, "dir"));
+        Assert.Throws<FileAccessException>(() => native.DeleteFile(root, "dir"));
         Assert.True(Directory.Exists(Path.Combine(_tree.RootPath, "dir")));
-        Assert.Equal(FileSystemErrorCode.AlreadyExists, CodeOf(() => native.CreateDirectory(root, "dir")));
-        Assert.Equal(FileSystemErrorCode.AlreadyExists, CodeOf(() => native.CreateDirectory(root, "out")));
+        Assert.Equal(FileAccessError.AlreadyExists, CodeOf(() => native.CreateDirectory(root, "dir")));
+        Assert.Equal(FileAccessError.AlreadyExists, CodeOf(() => native.CreateDirectory(root, "out")));
         native.DeleteFile(root, "out");
         Assert.True(File.Exists(Path.Combine(_tree.OutsidePath, "secret.txt")));
     }

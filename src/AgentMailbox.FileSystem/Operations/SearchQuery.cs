@@ -1,4 +1,4 @@
-using AgentMailbox.FileSystem.Paths;
+using AgentMailbox.Foundation.Text;
 
 namespace AgentMailbox.FileSystem.Operations;
 

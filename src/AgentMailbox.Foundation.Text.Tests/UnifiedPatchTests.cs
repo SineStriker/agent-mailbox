@@ -1,11 +1,7 @@
-using AgentMailbox.FileSystem.Operations;
-
-namespace AgentMailbox.FileSystem.Tests.Operations;
+namespace AgentMailbox.Foundation.Text.Tests;
 
 public sealed class UnifiedPatchTests
 {
-    private static FileSystemErrorCode CodeOf(Action action) => Assert.Throws<FileSystemException>(action).Code;
-
     [Fact]
     public void Apply_GnuDiffOutput_ReproducesTarget()
     {
@@ -34,7 +30,7 @@ public sealed class UnifiedPatchTests
     public void Apply_CarriageReturns_MustAppearInPatch()
     {
         Assert.Equal("a\r\nB\r\n", UnifiedPatch.Apply("a\r\nb\r\n", "@@ -2 +2 @@\n-b\r\n+B\r\n"));
-        Assert.Equal(FileSystemErrorCode.PatchFailed, CodeOf(() => UnifiedPatch.Apply("a\r\nb\r\n", "@@ -2 +2 @@\n-b\n+B\n")));
+        Assert.Throws<PatchException>(() => UnifiedPatch.Apply("a\r\nb\r\n", "@@ -2 +2 @@\n-b\n+B\n"));
     }
 
     [Fact]
@@ -58,8 +54,7 @@ public sealed class UnifiedPatchTests
     [InlineData("@@ -99999999999 +1 @@\n-a\n+A\n", "out of range")]
     public void Apply_MalformedOrMismatched_IsRejected(string patch, string reason)
     {
-        FileSystemException ex = Assert.Throws<FileSystemException>(() => UnifiedPatch.Apply("a\nb\n", patch));
-        Assert.Equal(FileSystemErrorCode.PatchFailed, ex.Code);
+        PatchException ex = Assert.Throws<PatchException>(() => UnifiedPatch.Apply("a\nb\n", patch));
         Assert.Contains(reason, ex.Message, StringComparison.Ordinal);
     }
 }

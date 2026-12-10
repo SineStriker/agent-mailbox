@@ -42,7 +42,7 @@ public sealed class RootSet
             string resolved;
             try
             {
-                resolved = NativeFiles.Current.Resolve(option.Path);
+                resolved = NativeFileAccess.Current.Resolve(option.Path);
             }
             catch (FileSystemException ex) when (ex.Code != FileSystemErrorCode.Unsupported)
             {

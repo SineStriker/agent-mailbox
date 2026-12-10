@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../AgentMailbox.Protocol/AgentMailbox.Protocol.csproj" />
     <ProjectReference Include="../AgentMailbox.FileSystem/AgentMailbox.FileSystem.csproj" />
+    <ProjectReference Include="../AgentMailbox.Foundation.Text/AgentMailbox.Foundation.Text.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,23 +1,21 @@
-using AgentMailbox.Protocol.Messages;
+namespace AgentMailbox.Foundation.Text.Tests;
 
-namespace AgentMailbox.Protocol.Tests.Messages;
-
-public sealed class MessageIdTests
+public sealed class UlidTests
 {
     [Fact]
     public void New_ReturnsValidIdentifier()
     {
-        string id = MessageId.New();
+        string id = Ulid.New();
 
-        Assert.Equal(MessageId.Length, id.Length);
-        Assert.True(MessageId.IsValid(id));
+        Assert.Equal(Ulid.Length, id.Length);
+        Assert.True(Ulid.IsValid(id));
     }
 
     [Fact]
     public void New_SortsByTime()
     {
-        string earlier = MessageId.New(DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_000));
-        string later = MessageId.New(DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_001));
+        string earlier = Ulid.New(DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_000));
+        string later = Ulid.New(DateTimeOffset.FromUnixTimeMilliseconds(1_700_000_000_001));
 
         Assert.True(string.CompareOrdinal(earlier, later) < 0);
     }
@@ -26,7 +24,7 @@ public sealed class MessageIdTests
     public void New_EncodesTimestampInFirstTenCharacters()
     {
         // 0 milliseconds encodes as ten zero digits.
-        string id = MessageId.New(DateTimeOffset.UnixEpoch);
+        string id = Ulid.New(DateTimeOffset.UnixEpoch);
 
         Assert.StartsWith("0000000000", id, StringComparison.Ordinal);
     }
@@ -39,6 +37,6 @@ public sealed class MessageIdTests
     [InlineData("81JF3ZABCDEFGHJKMNPQRSTVWX")]
     public void IsValid_Malformed_ReturnsFalse(string value)
     {
-        Assert.False(MessageId.IsValid(value));
+        Assert.False(Ulid.IsValid(value));
     }
 }

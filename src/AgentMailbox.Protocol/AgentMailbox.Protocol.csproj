@@ -1,7 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-
   <ItemGroup>
-    <InternalsVisibleTo Include="AgentMailbox.Protocol.Tests" />
+    <ProjectReference Include="../AgentMailbox.Foundation.Text/AgentMailbox.Foundation.Text.csproj" />
   </ItemGroup>
-
 </Project>

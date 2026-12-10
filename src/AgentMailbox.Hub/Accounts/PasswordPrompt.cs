@@ -1,5 +1,7 @@
 using System.Text;
 
+using AgentMailbox.Foundation.Security;
+
 namespace AgentMailbox.Hub.Accounts;
 
 /// <summary>

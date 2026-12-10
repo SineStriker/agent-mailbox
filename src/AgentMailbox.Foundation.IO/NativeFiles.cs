@@ -2,11 +2,11 @@ using System.Runtime.InteropServices;
 
 using Microsoft.Win32.SafeHandles;
 
-namespace AgentMailbox.FileSystem.Native;
+namespace AgentMailbox.Foundation.IO;
 
 /// <summary>
-/// Opens files and directories below a root without following symbolic links, as required by
-/// <c>docs/Design.md</c> section 6.2.
+/// Opens files and directories below a root directory without following symbolic links. The
+/// file tool of agent-mailbox relies on this class for the path checks of <c>docs/Design.md</c> section 6.2.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -20,22 +20,22 @@ namespace AgentMailbox.FileSystem.Native;
 /// root is opened.
 /// </para>
 /// </remarks>
-internal abstract class NativeFiles
+public abstract class NativeFiles
 {
     private static readonly Lazy<NativeFiles?> CurrentInstance = new(Create);
 
     /// <summary>
     /// Returns the implementation for the current platform.
     /// </summary>
-    /// <exception cref="FileSystemException">Thrown if the platform is not supported.</exception>
-    public static NativeFiles Current => CurrentInstance.Value ?? throw new FileSystemException(FileSystemErrorCode.Unsupported,
+    /// <exception cref="FileAccessException">Thrown if the platform is not supported.</exception>
+    public static NativeFiles Current => CurrentInstance.Value ?? throw new FileAccessException(FileAccessError.Unsupported,
         $"File operations are not supported on {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture}).");
 
     /// <summary>
     /// Returns the absolute path of the directory <paramref name="path"/> with all symbolic links resolved.
     /// </summary>
     /// <remarks>
-    /// The daemon resolves the path of each root once at startup. Later operations open the resolved
+    /// A caller resolves the path of each root once, for example at startup. Later operations open the resolved
     /// path with <see cref="OpenRoot"/>, which does not follow links.
     /// </remarks>
     public abstract string Resolve(string path);
@@ -44,7 +44,7 @@ internal abstract class NativeFiles
     /// Opens the directory at the resolved absolute path <paramref name="resolved"/>, starting from the
     /// root of its volume and not following symbolic links at any level.
     /// </summary>
-    /// <exception cref="FileSystemException">Thrown with <see cref="FileSystemErrorCode.RootUnavailable"/> if the directory cannot be reached.</exception>
+    /// <exception cref="FileAccessException">Thrown with <see cref="FileAccessError.Unavailable"/> if the directory cannot be reached.</exception>
     public OpenDirectory OpenRoot(string resolved)
     {
         string volume = Path.GetPathRoot(resolved) ?? throw Unavailable();
@@ -54,7 +54,7 @@ internal abstract class NativeFiles
         {
             directory = OpenVolume(volume);
         }
-        catch (FileSystemException)
+        catch (FileAccessException)
         {
             throw Unavailable();
         }
@@ -65,7 +65,7 @@ internal abstract class NativeFiles
             {
                 directory = Descend(directory, component);
             }
-            catch (FileSystemException)
+            catch (FileAccessException)
             {
                 directory.Dispose();
                 throw Unavailable();
@@ -105,7 +105,7 @@ internal abstract class NativeFiles
     /// The creation fails if any entry with the name exists, including a symbolic link. The new file
     /// has the permissions <c>0666</c> reduced by the umask, therefore it is never executable.
     /// </remarks>
-    /// <exception cref="FileSystemException">Thrown with <see cref="FileSystemErrorCode.AlreadyExists"/> if the name exists.</exception>
+    /// <exception cref="FileAccessException">Thrown with <see cref="FileAccessError.AlreadyExists"/> if the name exists.</exception>
     public abstract SafeFileHandle CreateExclusive(OpenDirectory parent, string name);
 
     /// <summary>
@@ -116,7 +116,7 @@ internal abstract class NativeFiles
     /// <param name="toParent">The directory of the destination entry.</param>
     /// <param name="to">The name of the destination entry.</param>
     /// <param name="replace">Whether an existing destination is replaced. If <see langword="false"/>, the check and the rename are one atomic step.</param>
-    /// <exception cref="FileSystemException">Thrown with <see cref="FileSystemErrorCode.AlreadyExists"/> if <paramref name="replace"/> is <see langword="false"/> and the destination exists.</exception>
+    /// <exception cref="FileAccessException">Thrown with <see cref="FileAccessError.AlreadyExists"/> if <paramref name="replace"/> is <see langword="false"/> and the destination exists.</exception>
     public abstract void Rename(OpenDirectory fromParent, string from, OpenDirectory toParent, string to, bool replace);
 
     /// <summary>
@@ -127,7 +127,7 @@ internal abstract class NativeFiles
     /// <summary>
     /// Creates the directory <paramref name="name"/> in <paramref name="parent"/> with the permissions <c>0777</c> reduced by the umask.
     /// </summary>
-    /// <exception cref="FileSystemException">Thrown with <see cref="FileSystemErrorCode.AlreadyExists"/> if the name exists.</exception>
+    /// <exception cref="FileAccessException">Thrown with <see cref="FileAccessError.AlreadyExists"/> if the name exists.</exception>
     public abstract void CreateDirectory(OpenDirectory parent, string name);
 
     /// <summary>
@@ -138,15 +138,15 @@ internal abstract class NativeFiles
     /// <summary>
     /// Returns the type of the file or directory open as <paramref name="handle"/>.
     /// </summary>
-    public abstract FileKind KindOf(SafeFileHandle handle);
+    public abstract EntryKind KindOf(SafeFileHandle handle);
 
     /// <summary>
     /// Returns the entries of <paramref name="directory"/> except <c>.</c> and <c>..</c>, without following symbolic links.
     /// </summary>
-    public abstract IReadOnlyList<NativeEntry> List(OpenDirectory directory);
+    public abstract IReadOnlyList<DirectoryChild> List(OpenDirectory directory);
 
-    private static FileSystemException Unavailable() => new(FileSystemErrorCode.RootUnavailable,
-        "The root directory does not exist, is not accessible, or has been replaced by a symbolic link since the daemon started.");
+    private static FileAccessException Unavailable() => new(FileAccessError.Unavailable,
+        "The root directory does not exist, is not accessible, or has been replaced by a symbolic link since its path was resolved.");
 
     private static NativeFiles? Create()
     {

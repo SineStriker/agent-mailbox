@@ -1,6 +1,4 @@
-using AgentMailbox.Protocol.Text;
-
-namespace AgentMailbox.Protocol.Tests.Text;
+namespace AgentMailbox.Foundation.Text.Tests;
 
 /// <summary>
 /// Tests of the unified diff. The expected outputs were produced by GNU diff 3 with <c>diff -u --label a --label b</c>.

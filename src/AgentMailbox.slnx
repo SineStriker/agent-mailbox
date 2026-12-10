@@ -7,6 +7,12 @@
   <Project Path="AgentMailbox.Daemon/AgentMailbox.Daemon.csproj" />
   <Project Path="AgentMailbox.FileSystem.Tests/AgentMailbox.FileSystem.Tests.csproj" />
   <Project Path="AgentMailbox.FileSystem/AgentMailbox.FileSystem.csproj" />
+  <Project Path="AgentMailbox.Foundation.IO.Tests/AgentMailbox.Foundation.IO.Tests.csproj" />
+  <Project Path="AgentMailbox.Foundation.IO/AgentMailbox.Foundation.IO.csproj" />
+  <Project Path="AgentMailbox.Foundation.Security.Tests/AgentMailbox.Foundation.Security.Tests.csproj" />
+  <Project Path="AgentMailbox.Foundation.Security/AgentMailbox.Foundation.Security.csproj" />
+  <Project Path="AgentMailbox.Foundation.Text.Tests/AgentMailbox.Foundation.Text.Tests.csproj" />
+  <Project Path="AgentMailbox.Foundation.Text/AgentMailbox.Foundation.Text.csproj" />
   <Project Path="AgentMailbox.Hub/AgentMailbox.Hub.csproj" />
   <Project Path="AgentMailbox.Protocol/AgentMailbox.Protocol.csproj" />
 </Solution>

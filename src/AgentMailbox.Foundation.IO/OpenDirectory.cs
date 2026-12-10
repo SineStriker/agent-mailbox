@@ -1,6 +1,6 @@
 using Microsoft.Win32.SafeHandles;
 
-namespace AgentMailbox.FileSystem.Native;
+namespace AgentMailbox.Foundation.IO;
 
 /// <summary>
 /// An open directory handle reached from a root without following symbolic links.
@@ -10,7 +10,7 @@ namespace AgentMailbox.FileSystem.Native;
 /// are opened without delete sharing, which prevents renaming or replacing any directory on the path
 /// while the operation runs.
 /// </remarks>
-internal sealed class OpenDirectory : IDisposable
+public sealed class OpenDirectory : IDisposable
 {
     private bool _transferred;
 

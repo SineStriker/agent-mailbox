@@ -4,6 +4,8 @@ using System.Text;
 using AgentMailbox.FileSystem.Native;
 using AgentMailbox.FileSystem.Paths;
 using AgentMailbox.FileSystem.Roots;
+using AgentMailbox.Foundation.IO;
+using AgentMailbox.Foundation.Text;
 
 using Microsoft.Win32.SafeHandles;
 
@@ -35,18 +37,18 @@ public sealed class FileWriter
 
     private readonly FileRoot _root;
     private readonly FileLimits _limits;
-    private readonly NativeFiles _native;
+    private readonly NativeFileAccess _native;
 
     /// <summary>
     /// Initializes a writer for <paramref name="root"/>.
     /// </summary>
     /// <exception cref="FileSystemException">Thrown with <see cref="FileSystemErrorCode.Unsupported"/> if file operations are not supported on this platform.</exception>
     public FileWriter(FileRoot root, FileLimits limits)
-        : this(root, limits, NativeFiles.Current)
+        : this(root, limits, NativeFileAccess.Current)
     {
     }
 
-    internal FileWriter(FileRoot root, FileLimits limits, NativeFiles native)
+    internal FileWriter(FileRoot root, FileLimits limits, NativeFileAccess native)
     {
         _root = root;
         _limits = limits;
@@ -112,7 +114,7 @@ public sealed class FileWriter
                 throw new FileSystemException(FileSystemErrorCode.PatchFailed, $"'{path}' is not valid UTF-8 text.");
             }
 
-            byte[] result = StrictUtf8.GetBytes(UnifiedPatch.Apply(text, patch));
+            byte[] result = StrictUtf8.GetBytes(ApplyPatch(text, patch));
             if (result.Length > _limits.MaxFileBytes)
             {
                 throw new FileSystemException(FileSystemErrorCode.TooLarge, $"The patched file is {result.Length} bytes, larger than the limit of {_limits.MaxFileBytes} bytes.");
@@ -284,7 +286,7 @@ public sealed class FileWriter
                 throw new FileSystemException(FileSystemErrorCode.PatchFailed, $"'{path}' is not valid UTF-8 text.");
             }
 
-            return new WritePlan(current.Content, current.Sha256, StrictUtf8.GetBytes(UnifiedPatch.Apply(text, patch)));
+            return new WritePlan(current.Content, current.Sha256, StrictUtf8.GetBytes(ApplyPatch(text, patch)));
         }
     }
 
@@ -476,4 +478,20 @@ public sealed class FileWriter
         new(FileSystemErrorCode.TooLarge, $"The content is {size} bytes, larger than the write limit of {_limits.MaxWriteBytes} bytes.");
 
     private sealed record Current(byte[] Content, string Sha256, UnixFileMode? Mode);
+
+    /// <summary>
+    /// Applies <paramref name="patch"/> to <paramref name="text"/>, see <see cref="UnifiedPatch"/>.
+    /// </summary>
+    /// <exception cref="FileSystemException">Thrown with <see cref="FileSystemErrorCode.PatchFailed"/> if the patch is malformed or does not apply exactly.</exception>
+    private static string ApplyPatch(string text, string patch)
+    {
+        try
+        {
+            return UnifiedPatch.Apply(text, patch);
+        }
+        catch (PatchException ex)
+        {
+            throw new FileSystemException(FileSystemErrorCode.PatchFailed, ex.Message);
+        }
+    }
 }

@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace AgentMailbox.FileSystem.Native;
+namespace AgentMailbox.Foundation.IO;
 
 /// <summary>
 /// The constants of the C library that differ between Unix platforms.

@@ -1,16 +1,16 @@
 using System.Globalization;
 using System.Security.Cryptography;
 
-namespace AgentMailbox.Hub.Accounts;
+namespace AgentMailbox.Foundation.Security;
 
 /// <summary>
-/// Hashes and verifies user passwords with PBKDF2-HMAC-SHA256, as specified in <c>docs/Review.md</c> section 2.
+/// Hashes and verifies passwords with PBKDF2-HMAC-SHA256. The hub stores the passwords of its users in this form, see <c>docs/Review.md</c> section 2.
 /// </summary>
 /// <remarks>
 /// The stored form is <c>pbkdf2-sha256$&lt;iterations&gt;$&lt;salt&gt;$&lt;key&gt;</c> with Base64 salt and key.
 /// The iteration count is stored with each hash, therefore the default can be raised without invalidating existing hashes.
 /// </remarks>
-internal static class PasswordHasher
+public static class PasswordHasher
 {
     /// <summary>
     /// The default iteration count.

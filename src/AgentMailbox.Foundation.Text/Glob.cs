@@ -1,7 +1,7 @@
-namespace AgentMailbox.FileSystem.Paths;
+namespace AgentMailbox.Foundation.Text;
 
 /// <summary>
-/// A glob pattern matched against paths relative to a root.
+/// A glob pattern matched against relative paths, given as their components.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -67,14 +67,18 @@ public sealed class Glob
     }
 
     /// <summary>
-    /// Returns whether <paramref name="path"/> matches the pattern.
+    /// Returns whether the relative path <paramref name="path"/>, with components separated by <c>/</c>, matches the pattern.
     /// </summary>
-    public bool IsMatch(RelativePath path) => IsMatch(path.Segments);
+    public bool IsMatch(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return IsMatch(path.Length == 0 ? [] : path.Split('/'));
+    }
 
     /// <summary>
-    /// Returns whether the path made of <paramref name="components"/> matches the pattern.
+    /// Returns whether the path made of <paramref name="components"/> matches the pattern. An empty list never matches.
     /// </summary>
-    internal bool IsMatch(IReadOnlyList<string> components)
+    public bool IsMatch(IReadOnlyList<string> components)
     {
         if (components.Count == 0)
         {
