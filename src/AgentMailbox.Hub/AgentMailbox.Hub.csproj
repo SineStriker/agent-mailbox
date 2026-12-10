@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <AssemblyName>mailbox-hub</AssemblyName>
+    <RootNamespace>AgentMailbox.Hub</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../AgentMailbox.Protocol/AgentMailbox.Protocol.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentMailbox.Hub.Tests" />
+    <InternalsVisibleTo Include="AgentMailbox.IntegrationTests" />
+  </ItemGroup>
+</Project>
