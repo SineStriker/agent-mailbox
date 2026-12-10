@@ -6,7 +6,7 @@ namespace AgentMailbox.Daemon;
 /// Writes timestamped log lines.
 /// </summary>
 /// <remarks>
-/// The daemon avoids <c>Microsoft.Extensions.Logging</c> to keep the Native AOT binary small. Writes are serialized.
+/// Writes are serialized.
 /// </remarks>
 internal sealed class DaemonLog
 {

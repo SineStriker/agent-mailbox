@@ -42,7 +42,7 @@ src/
 - 所有项目启用 `<Nullable>enable</Nullable>` 与 `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`。不要用 `!` 抑制可空警告，除非紧邻处有注释说明为何该值不可能为 null。
 - 可能不存在的结果返回可空类型（`T?`）。仅在与 BCL 的解析类接口保持一致时使用 `bool TryXxx(..., out T)` 模式。不要用特定值表示「不存在」。
 - **契约性常量集中定义**，不要在使用处就地定义。协议版本、帧大小上限、默认禁止列表等值定义在 `AgentMailbox.Protocol` 或 `AgentMailbox.FileSystem` 的常量类中，因为定义在两处必然导致取值在不知不觉中产生分歧。
-- 不使用反射、`dynamic` 和运行时代码生成，原因同 Native AOT。
+- JSON 与 TOML 的序列化统一通过 source-generated context 进行，不直接调用基于反射的重载，以保证序列化选项只在一处定义。
 
 ## 注释
 
@@ -67,4 +67,3 @@ src/
 - 新增测试后确认断言确实被执行，空的测试集同样会「通过」。
 - 区分断言的是当前行为还是设计意图，测试可能只是将缺陷固化了下来。
 - **完成一项行为的测试后，将缺陷放回，确认测试会失败。** 修改一行、重新构建、运行、还原。安全底线相关的测试必须执行这一步。
-- 发布 AOT 产物后确认没有 trimming 与 AOT 警告（`IL2xxx`、`IL3xxx`）。

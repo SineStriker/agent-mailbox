@@ -17,10 +17,8 @@ M1（基本收发）已实现，验收标准见 `docs/Design.md` 第 13 节。
 |---|---|
 | Maildir 风格的消息文件导出（5.3 节） | 未实现，计划在 M2 之前补上 |
 | TLS | hub 目前只监听 HTTP。跨网络部署前需要在 hub 前放置反向代理，或为 Kestrel 配置证书，见第 14 节待定事项 |
-| Native AOT 发布 | 未验证。本机缺少 clang，需执行 `sudo apt install clang zlib1g-dev` 后发布并检查 `IL2xxx`、`IL3xxx` 警告 |
 
 ## 待办
 
 - M2：用户与负责人、控制台、出站与入站审核、终端审核界面。
 - 补充 Maildir 导出。
-- 验证 Native AOT 发布。

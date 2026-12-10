@@ -3,7 +3,6 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>mailbox</AssemblyName>
     <RootNamespace>AgentMailbox.Cli</RootNamespace>
-    <PublishAot>true</PublishAot>
   </PropertyGroup>
 
   <ItemGroup>

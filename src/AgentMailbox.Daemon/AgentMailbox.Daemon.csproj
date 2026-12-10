@@ -3,7 +3,6 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>mailboxd</AssemblyName>
     <RootNamespace>AgentMailbox.Daemon</RootNamespace>
-    <PublishAot>true</PublishAot>
   </PropertyGroup>
 
   <ItemGroup>

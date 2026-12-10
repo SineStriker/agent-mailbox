@@ -28,9 +28,9 @@ agent-mailbox 是一个供多台机器上的 coding agent 互发消息、协作�
 
 ## 技术栈
 
-- C#，.NET 10。`mailboxd` 与 `mailbox` 以 Native AOT 发布，因此不使用反射序列化、`dynamic` 与运行时代码生成。
+- C#，.NET 10。三个程序均以依赖框架（framework-dependent）的方式发布，不使用 Native AOT。
 - `mailbox-hub` 使用 ASP.NET Core。控制台使用 Vue 3、Vite 与 TypeScript。
-- 引入新的第三方依赖之前，先确认该依赖兼容 Native AOT，并与作者确认。
+- 引入新的第三方依赖之前，先与作者确认。
 
 ## 仓库布局
 

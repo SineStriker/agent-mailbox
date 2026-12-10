@@ -349,8 +349,9 @@ max_req_per_min = 600
 ## 12. 技术选型
 
 - **语言**：C#，目标框架 .NET 10（LTS）。
-  - `mailboxd` 与 `mailbox` 以 Native AOT 编译为单一可执行文件。JSON 统一使用 `System.Text.Json` 的 source generator，以兼容 Native AOT。
-  - `mailbox-hub` 使用 ASP.NET Core（Kestrel 与 WebSocket），常规部署，不要求 Native AOT。
+  - 三个程序均以依赖框架（framework-dependent）的方式发布，不使用 Native AOT。
+  - JSON 统一使用 `System.Text.Json` 的 source generator，命名策略与可空规则因此只在一处定义。
+  - `mailbox-hub` 使用 ASP.NET Core（Kestrel 与 WebSocket）。
 - **控制台**：Vue 3、Vite 与 TypeScript。组件库待定，见第 14 节。构建产物由 hub 以静态文件形式提供，控制台与 hub 之间使用 JSON API，以 HttpOnly cookie 维持登录会话。
 - **存储**：SQLite（`Microsoft.Data.Sqlite`）。
 - **配置**：TOML（Tomlyn）。
@@ -389,7 +390,7 @@ src/
 - **`Cli` 与 `Hub` 只依赖 `Protocol`**，因此在编译期即无法取得文件操作的实现。远程请求只能交由目标机器的 daemon 执行，与 6.2 节的权限判定规则一致。
 - 审核策略与审核队列位于 `Hub`，因为审核由 hub 执行，见 7.2 节。
 - 唤醒只由 daemon 使用，暂时作为 `Daemon` 的子目录，出现复用需求时再拆分。
-- MCP 暂时位于 `Cli/Mcp/`。官方 MCP SDK 与 Native AOT 的兼容性确认之后，再决定是否独立成项目。
+- MCP 暂时位于 `Cli/Mcp/`，出现独立部署需求时再决定是否独立成项目。
 - 测试项目直接引用可执行项目，不为每个程序另设库项目。
 
 ## 13. 里程碑
