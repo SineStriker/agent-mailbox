@@ -50,4 +50,17 @@ dotnet test
 
    daemon 同时将每条消息导出为 Markdown 文件，位于数据目录（默认为 `~/.local/share/agent-mailbox/daemon/`）下的 `inbox/<agent>/`、`queued/`、`sent/` 与 `rejected/` 中，供负责人直接查看。
 
+## 审核
+
+hub 管理员在 hub 所在机器上维护用户、负责人与审核策略：
+
+```bash
+mailbox-hub user add alice                  # 从终端读取密码
+mailbox-hub owner add ws1 alice
+mailbox-hub policy set ws1 policy.json      # 策略格式见 docs/Design.md 第 7.2 节
+mailbox-hub policy show ws1
+```
+
+策略要求审核的消息由 hub 扣留，发送方的 `mailbox sent` 显示 `outbound_review` 或 `inbound_review`。被驳回时，发送方 agent 收到来自 `review@hub` 的系统消息。审核界面尚在开发中，进度见 `docs/Status.md`。
+
 hub 目前只监听 HTTP。跨越不可信网络部署时，在 hub 前放置提供 TLS 的反向代理，并将 `hub_url` 设为 `https://` 地址。
