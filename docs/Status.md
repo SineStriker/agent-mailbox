@@ -9,7 +9,7 @@ M1（基本收发）已实现。M2（审核）进行中，已完成 M2a（hub �
 - hub：机器注册与 token 签发（`mailbox-hub machine add|list|remove`），WebSocket 鉴权，消息存储与转发，投递与已读回执，离线补发，hub 停止时主动断开会话。
 - daemon：TOML 配置，本地 SQLite 存储，与 hub 的连接与指数退避重连，离线排队与重连后重新提交，权限为 0600 的本地 socket，Maildir 风格的消息文件导出。
 - CLI：`send`、`inbox`、`read`、`reply`、`sent`、`status`，以及 `--json` 输出。
-- 测试：协议层 81 个、daemon 38 个、hub 71 个、端到端 79 个，前端 Vitest 30 个。安全相关的检查（冒充其他机器发信、为其他机器确认已读、导出文件名中的路径逃逸）已做缺陷回放验证。
+- 测试：协议层 81 个、daemon 38 个、hub 71 个、端到端 89 个，前端 Vitest 30 个。安全相关的检查（冒充其他机器发信、为其他机器确认已读、导出文件名中的路径逃逸）已做缺陷回放验证。
 
 ## M2a 已实现
 
@@ -21,7 +21,7 @@ M1（基本收发）已实现。M2（审核）进行中，已完成 M2a（hub �
 
 ## M2b 已实现
 
-- 终端审核命令 `mailbox review list|show|approve|edit|reject`：单行命令，每条命令以 sudo 的方式从终端读取密码，标准输入不是终端时拒绝执行。不设审核会话，作用范围限于本机的审核项。详见 `docs/Review.md` 第 7 节。
+- 终端审核命令：交互模式 `mailbox review`（一次密码，逐条处理，闲置 15 分钟退出），以及单行命令 `mailbox review list|show|approve|edit|reject`：单行命令，每条命令以 sudo 的方式从终端读取密码，标准输入不是终端时拒绝执行。不设审核会话，作用范围限于本机的审核项。详见 `docs/Review.md` 第 7 节。
 - `review.list`、`review.action`、`review.response` 帧，daemon 以 `request_id` 关联应答，未连接或 30 秒无应答时返回 `hub_unavailable`。
 - 登录失败锁定：同一用户名连续 5 次失败后锁定 1 分钟，不存在的用户名同样处理。
 - 缺陷回放验证：去掉机器范围限制、跳过密码验证、跳过锁定检查，对应测试均失败。以真实程序经伪终端完成了密码输入、错误密码、`$EDITOR` 编辑后批准的冒烟测试，并确认日志中不含密码。

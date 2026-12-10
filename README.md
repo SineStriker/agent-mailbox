@@ -73,6 +73,7 @@ mailbox-hub policy show ws1
 
 ```bash
 export MAILBOX_USER=alice
+mailbox review                                # 交互模式：输入一次密码，逐条批准、编辑、驳回或跳过
 mailbox review list
 mailbox review show <item-id>
 mailbox review approve <item-id>...

@@ -207,7 +207,7 @@ mailbox fs sync ws1:repo/src/ gpu2:repo/src/ --dry-run
 | 控制台 | 浏览器登录 hub | 用户名与密码 |
 | 终端审核命令 | 在本机运行 `mailbox review` 的子命令 | 每条命令从终端读取该用户的密码，方式与 sudo 相同 |
 
-终端审核命令是一组单行命令（`list`、`show`、`approve`、`edit`、`reject`），每条命令执行一个操作后退出，输出适合 agent 与脚本解析。身份验证流程：
+终端审核命令包括交互模式（不带子命令的 `mailbox review`，输入一次密码后逐条处理）与一组单行命令（`list`、`show`、`approve`、`edit`、`reject`，每条命令执行一个操作后退出，输出适合 agent 与脚本解析）。身份验证流程：
 
 1. 命令从终端读取密码，不回显。标准输入不是终端时，命令拒绝执行。不提供以参数、环境变量或管道传入密码的方式。
 2. `mailbox` 经由本机 daemon 将密码随请求提交给 hub。hub 逐个请求验证密码，并确认该用户是该审核项所属机器的负责人后执行。
