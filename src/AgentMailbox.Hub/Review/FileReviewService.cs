@@ -44,12 +44,15 @@ internal sealed class FileReviewService
     private readonly HubStore _store;
     private readonly PolicyEvaluator _policies;
     private readonly FileRequestSender _sender;
+    private readonly ConnectionRegistry _registry;
     private readonly Dispatcher _dispatcher;
     private readonly TimeProvider _time;
     private readonly ILogger<FileReviewService> _logger;
 
-    public FileReviewService(HubStore store, PolicyEvaluator policies, FileRequestSender sender, Dispatcher dispatcher, TimeProvider time, ILogger<FileReviewService> logger)
+    public FileReviewService(HubStore store, PolicyEvaluator policies, FileRequestSender sender, ConnectionRegistry registry, Dispatcher dispatcher, TimeProvider time,
+        ILogger<FileReviewService> logger)
     {
+        _registry = registry;
         _store = store;
         _policies = policies;
         _sender = sender;
@@ -225,7 +228,9 @@ internal sealed class FileReviewService
     /// <summary>
     /// Sends the approved write <paramref name="writeId"/> to its target and notifies the requesting agent of the outcome.
     /// </summary>
-    public async Task ExecuteAsync(string writeId)
+    public Task ExecuteAsync(string writeId) => ExecuteAsync(writeId, attempts: 3);
+
+    private async Task ExecuteAsync(string writeId, int attempts)
     {
         try
         {
@@ -238,8 +243,15 @@ internal sealed class FileReviewService
             FileResponseFrame response = await _sender.SendAsync(request, CancellationToken.None);
             if (response.Error == ErrorCodes.TargetOffline)
             {
-                // The write is sent again when the target connects.
+                // The write is sent again when the target connects. A target that connected after this
+                // attempt found it offline, but before the release, skipped the write because the write was
+                // claimed, therefore the release checks the connection again.
                 _store.ReleaseFileWrite(writeId);
+                if (attempts > 1 && _registry.Find(write.Target) is not null)
+                {
+                    await ExecuteAsync(writeId, attempts - 1);
+                }
+
                 return;
             }
 
