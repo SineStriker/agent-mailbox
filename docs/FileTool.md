@@ -8,7 +8,7 @@
 |---|---|
 | M3a | `AgentMailbox.FileSystem` 类库：路径校验、root 解析、逐级打开、glob，以及只读操作 `stat`、`ls`、`tree`、`cat`、`grep` |
 | M3b | `fs.*` 帧，daemon 的 root 配置与请求执行，hub 的路由、`target_offline` 与审计日志，见第 8 节与第 9 节 |
-| M3c | CLI 命令 `mailbox fs`，包括在 CLI 侧比较两次读取结果的 `diff` |
+| M3c | CLI 命令 `mailbox fs`，包括在 CLI 侧比较两次读取结果的 `diff`，见第 10 节 |
 
 ## 2. 路径
 
@@ -139,3 +139,25 @@ hub 不保存文件内容，只保存审计记录。
 - hub 在数据库的 `file_audit` 表中记录经其路由的请求，另含 `target` 字段。`timeout`、`target_offline` 等由 hub 返回的结果同样记录。
 - 记录中的 root 与路径取自请求，超过 4096 个字符的部分被截断。
 - 写入操作所需的操作前后哈希随 M4 加入。
+
+## 10. CLI
+
+| 命令 | 对应操作 |
+|---|---|
+| `mailbox fs stat <路径>` | `stat` |
+| `mailbox fs ls <路径> [-l]` | `list`，深度为 1，`-l` 附带类型、大小与修改时间 |
+| `mailbox fs tree <路径> [--depth <n>]` | `list`，默认不限层数 |
+| `mailbox fs cat <路径>` | 连续的 `read` 请求，按 1 MiB 分块读取整个文件 |
+| `mailbox fs cat <路径> --lines <起>-<止> [-n]` | `read_lines`，`-n` 显示行号 |
+| `mailbox fs grep <路径> <模式> [--glob <glob>] [-F] [-i]` | `search` |
+| `mailbox fs diff <路径> <路径>` | 两次完整读取，在 CLI 中比较 |
+
+- 路径形如 `机器:root/路径`。`:root/路径` 表示本机，CLI 先向 daemon 查询本机的机器标识符。路径部分为空时表示 root 本身。
+- 输出中的路径均相对于 root，可以直接拼成下一条命令的参数。`ls` 与 `tree` 以 `/` 标记目录、`@` 标记符号链接、`?` 标记其他类型。`grep` 每行输出 `路径:行号:内容`。
+- 分块读取时，CLI 检查每一块报告的整个文件的 SHA-256 是否一致，并在读完后核对拼接结果的 SHA-256。不一致表示文件在读取期间被修改，命令失败并提示重试。
+- `cat` 与 `diff` 只处理文本。前 8000 字节含 NUL 的文件视为二进制文件：`cat` 拒绝输出，`diff` 只报告是否相同。
+- `diff` 输出统一格式（unified diff），上下文为 3 行，文件相同时无输出。算法为 Myers 算法，先去除共同的首尾行，剩余部分的编辑距离超过 2000 时按整体替换输出，以限制内存占用。输出格式与 GNU diff 一致，包括 `\ No newline at end of file` 标记。
+- `--json` 打印 daemon 的原始应答，不适用于整文件的 `cat` 与 `diff`，二者由多次请求组成。
+- 退出码与其他命令相同：0 成功，1 请求被拒绝，2 用法错误，3 无法连接 daemon。`grep` 无匹配与 `diff` 有差异时退出码均为 0。
+- CLI 自身不打开任何被访问的文件，本机文件同样经 daemon 读取，因此本机与远程路径的权限和审计一致。
+

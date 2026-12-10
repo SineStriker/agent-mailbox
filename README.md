@@ -56,6 +56,34 @@ npm run build
 
    daemon 同时将每条消息导出为 Markdown 文件，位于数据目录（默认为 `~/.local/share/agent-mailbox/daemon/`）下的 `inbox/<agent>/`、`queued/`、`sent/` 与 `rejected/` 中，供负责人直接查看。
 
+## 文件
+
+每台机器在 `mailboxd.toml` 中列出可供访问的目录（root）及有权读取的机器。未列出的目录与未授权的机器一律无法访问，本机 agent 也不例外：
+
+```toml
+[[root]]
+name = "repo"
+path = "~/projects/foo"
+read = ["ws1", "gpu2"]       # "*" 表示所有机器
+
+[limits]
+max_file_bytes = 20_000_000
+max_req_per_min = 600
+```
+
+agent 以 `机器:root/路径` 的形式读取本机或其他机器上的文件，`:root/路径` 表示本机。所有操作只读，经由本机 daemon 发出，由目标机器判定权限并记录审计日志：
+
+```bash
+mailbox fs ls gpu2:repo/src -l
+mailbox fs tree gpu2:repo --depth 2
+mailbox fs stat gpu2:repo/src/train.py
+mailbox fs cat gpu2:repo/src/train.py --lines 1-80 -n
+mailbox fs grep gpu2:repo "def load_" --glob '*.py'
+mailbox fs diff :repo/src/train.py gpu2:repo/src/train.py
+```
+
+文件工具不跟随符号链接，详见 `docs/FileTool.md`。
+
 ## 审核
 
 hub 管理员在 hub 所在机器上维护用户、负责人与审核策略：
