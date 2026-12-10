@@ -5,6 +5,7 @@ using AgentMailbox.FileSystem.Roots;
 using AgentMailbox.Foundation.Security;
 using AgentMailbox.Hub.Review;
 using AgentMailbox.Hub.Routing;
+using AgentMailbox.Hub.Storage;
 using AgentMailbox.Protocol;
 using AgentMailbox.Protocol.Files;
 using AgentMailbox.Protocol.Local;
@@ -190,14 +191,24 @@ public sealed class FileReviewTests : IAsyncLifetime
     public async Task ApprovedWriteToOfflineTarget_ExpiresAfterSevenDays()
     {
         ReviewInbound();
-        await HoldAsync(new FileQuery("repo", "never.txt", FileOperation.Write, Content: B("x")));
+        string writeId = await HoldAsync(new FileQuery("repo", "never.txt", FileOperation.Write, Content: B("x")));
         await StopGpuAsync();
         await _cluster.Review.ApproveAsync("bob", SinglePending("bob").Id, null, TestContext.Current.CancellationToken);
+        FileReviewService reviews = _cluster.HubServices.GetRequiredService<FileReviewService>();
+        HubStore store = _cluster.HubServices.GetRequiredService<HubStore>();
 
         _time.Offset = TimeSpan.FromDays(6);
-        await _cluster.HubServices.GetRequiredService<FileReviewService>().ExpireStaleAsync();
+        await reviews.ExpireStaleAsync();
+        Assert.NotEqual(StoredFileWrite.Expired, store.GetFileWrite(writeId)!.Status);
+
+        // The approval starts an attempt to execute the write, which holds the write until the hub finds
+        // the target offline. The expiry skips a write during such an attempt, therefore the check repeats.
         _time.Offset = TimeSpan.FromDays(7.1);
-        await _cluster.HubServices.GetRequiredService<FileReviewService>().ExpireStaleAsync();
+        await TestCluster.WaitUntilAsync(async () =>
+        {
+            await reviews.ExpireStaleAsync();
+            return store.GetFileWrite(writeId)!.Status == StoredFileWrite.Expired;
+        }, "the write expires");
         await WaitForNoticeAsync("Expired: file write");
 
         await StartGpuAsync();
