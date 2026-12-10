@@ -1,0 +1,314 @@
+using System.Net;
+using System.Text.Json;
+
+using AgentMailbox.FileSystem.Roots;
+using AgentMailbox.Foundation.Security;
+using AgentMailbox.Hub.Routing;
+using AgentMailbox.Hub.Storage;
+
+using Microsoft.Extensions.DependencyInjection;
+
+namespace AgentMailbox.IntegrationTests;
+
+/// <summary>
+/// Tests the message, password and administration API of the console, see <c>docs/Review.md</c> section 8.1.
+/// </summary>
+public sealed class AdminApiTests : IAsyncLifetime
+{
+    private const string AlicePassword = "password-a";
+    private const string BobPassword = "password-b";
+
+    private readonly TestCluster _cluster = new();
+    private readonly string _shared = Directory.CreateTempSubdirectory("amb-admin-").FullName;
+    private ConsoleClient _alice = null!;
+    private ConsoleClient _bob = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        await _cluster.StartHubAsync();
+        _cluster.RegisterMachine("ws1");
+        _cluster.RegisterMachine("gpu2");
+        _cluster.RegisterMachine("lab3");
+
+        // alice is the first user and therefore the administrator. bob owns gpu2.
+        Assert.True(_cluster.HubStore.AddUser("alice", PasswordHasher.Hash(AlicePassword, 1_000)));
+        Assert.True(_cluster.HubStore.AddUser("bob", PasswordHasher.Hash(BobPassword, 1_000)));
+        Assert.True(_cluster.HubStore.AddOwner("gpu2", "bob"));
+        _cluster.StartDaemon("ws1");
+        _cluster.StartDaemon("gpu2", [new RootOptions("work", _shared, ["*"], [], [])]);
+        _cluster.StartDaemon("lab3");
+
+        _alice = new ConsoleClient(_cluster.HubUrl);
+        _bob = new ConsoleClient(_cluster.HubUrl);
+        Assert.Equal(HttpStatusCode.OK, (await _alice.LoginAsync("alice", AlicePassword)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await _bob.LoginAsync("bob", BobPassword)).Status);
+        await WaitConnectedAsync("ws1");
+        await WaitConnectedAsync("gpu2");
+        await WaitConnectedAsync("lab3");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _alice.Dispose();
+        _bob.Dispose();
+        await _cluster.DisposeAsync();
+        Directory.Delete(_shared, recursive: true);
+    }
+
+    private ConnectionRegistry Registry => _cluster.HubServices.GetRequiredService<ConnectionRegistry>();
+
+    [Fact]
+    public async Task Session_ReportsAdministrator()
+    {
+        Assert.True((await _alice.GetAsync("/api/session")).Json.GetProperty("admin").GetBoolean());
+        Assert.False((await _bob.GetAsync("/api/session")).Json.GetProperty("admin").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/admin/users")]
+    [InlineData("GET", "/api/admin/machines")]
+    [InlineData("GET", "/api/admin/audit")]
+    [InlineData("POST", "/api/admin/users")]
+    [InlineData("POST", "/api/admin/machines/ws1/remove")]
+    public async Task AdminApi_NonAdministrator_IsDenied(string method, string path)
+    {
+        ApiResponse response = await _bob.SendAsync(new HttpMethod(method), path, $$"""{"password":"{{BobPassword}}"}""");
+
+        Assert.Equal((HttpStatusCode.Forbidden, "access_denied"), (response.Status, response.ErrorCode));
+        Assert.NotNull(_cluster.HubStore.FindRole("bob"));
+        Assert.Contains("ws1", _cluster.HubStore.ListMachines());
+    }
+
+    [Fact]
+    public async Task RoleChangedOnHub_AppliesToExistingSession()
+    {
+        Assert.True(_cluster.HubStore.SetRole("bob", UserRole.Admin));
+        Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync("/api/admin/users")).Status);
+
+        Assert.True(_cluster.HubStore.SetRole("alice", UserRole.User));
+        Assert.Equal(HttpStatusCode.Forbidden, (await _alice.GetAsync("/api/admin/users")).Status);
+    }
+
+    [Fact]
+    public async Task AddUser_RequiresPasswordOfAdministrator()
+    {
+        ApiResponse wrong = await _alice.PostAsync("/api/admin/users", """{"name":"carol","new_password":"password-c","password":"wrong-password"}""");
+        Assert.Equal((HttpStatusCode.Unauthorized, "unauthorized"), (wrong.Status, wrong.ErrorCode));
+        Assert.Null(_cluster.HubStore.FindRole("carol"));
+
+        ApiResponse added = await _alice.PostAsync("/api/admin/users", $$"""{"name":"carol","new_password":"password-c","password":"{{AlicePassword}}"}""");
+        Assert.Equal(HttpStatusCode.Created, added.Status);
+        Assert.Equal(UserRole.User, _cluster.HubStore.FindRole("carol"));
+        using var carol = new ConsoleClient(_cluster.HubUrl);
+        Assert.Equal(HttpStatusCode.OK, (await carol.LoginAsync("carol", "password-c")).Status);
+
+        ApiResponse again = await _alice.PostAsync("/api/admin/users", $$"""{"name":"carol","new_password":"password-c","password":"{{AlicePassword}}"}""");
+        Assert.Equal(HttpStatusCode.Conflict, again.Status);
+    }
+
+    [Theory]
+    [InlineData("""{"name":"Carol","new_password":"password-c"}""")]
+    [InlineData("""{"name":"carol","new_password":"short"}""")]
+    public async Task AddUser_InvalidNameOrPassword_IsRejected(string fields)
+    {
+        string body = fields.TrimEnd('}') + $$""","password":"{{AlicePassword}}"}""";
+        Assert.Equal(HttpStatusCode.BadRequest, (await _alice.PostAsync("/api/admin/users", body)).Status);
+    }
+
+    [Fact]
+    public async Task ResetPasswordAndRemove_EndSessionsOfUser()
+    {
+        ApiResponse reset = await _alice.PostAsync("/api/admin/users/bob/password", $$"""{"new_password":"password-new","password":"{{AlicePassword}}"}""");
+        Assert.Equal(HttpStatusCode.NoContent, reset.Status);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _bob.GetAsync("/api/session")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await _bob.LoginAsync("bob", "password-new")).Status);
+
+        ApiResponse removed = await _alice.PostAsync("/api/admin/users/bob/remove", $$"""{"password":"{{AlicePassword}}"}""");
+        Assert.Equal(HttpStatusCode.NoContent, removed.Status);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _bob.GetAsync("/api/session")).Status);
+        Assert.Null(_cluster.HubStore.FindRole("bob"));
+    }
+
+    [Theory]
+    [InlineData("alice")]
+    [InlineData("dave")]
+    public async Task ResetPasswordAndRemove_OfAdministrator_AreDenied(string target)
+    {
+        Assert.True(_cluster.HubStore.AddUser("dave", PasswordHasher.Hash("password-d", 1_000)));
+        Assert.True(_cluster.HubStore.SetRole("dave", UserRole.Admin));
+
+        ApiResponse reset = await _alice.PostAsync($"/api/admin/users/{target}/password", $$"""{"new_password":"password-new","password":"{{AlicePassword}}"}""");
+        ApiResponse removed = await _alice.PostAsync($"/api/admin/users/{target}/remove", $$"""{"password":"{{AlicePassword}}"}""");
+
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (reset.Status, removed.Status));
+        Assert.Equal(UserRole.Admin, _cluster.HubStore.FindRole(target));
+    }
+
+    [Fact]
+    public async Task ListUsersAndMachines_ShowRolesOwnersAndState()
+    {
+        JsonElement users = (await _alice.GetAsync("/api/admin/users")).Json;
+        Assert.Equal(["alice admin", "bob user"], users.EnumerateArray().Select(u => $"{u.GetProperty("name").GetString()} {u.GetProperty("role").GetString()}"));
+        Assert.Equal("gpu2", users[1].GetProperty("machines")[0].GetString());
+
+        JsonElement machines = (await _alice.GetAsync("/api/admin/machines")).Json;
+        JsonElement gpu2 = machines.EnumerateArray().Single(m => m.GetProperty("id").GetString() == "gpu2");
+        Assert.True(gpu2.GetProperty("online").GetBoolean());
+        Assert.Equal("bob", gpu2.GetProperty("owners")[0].GetString());
+    }
+
+    [Fact]
+    public async Task AddMachine_ReturnsTokenThatConnects()
+    {
+        ApiResponse added = await _alice.PostAsync("/api/admin/machines", $$"""{"id":"new4","password":"{{AlicePassword}}"}""");
+
+        Assert.Equal(HttpStatusCode.Created, added.Status);
+        _cluster.WriteToken("new4", added.Json.GetProperty("token").GetString()!);
+        _cluster.StartDaemon("new4");
+        await WaitConnectedAsync("new4");
+    }
+
+    [Fact]
+    public async Task AddMachine_WithSshKey_ReturnsAuthorizedKeyAndNoToken()
+    {
+        const string Key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGnTqTdbRzJ0x8u1lK0vN4m7uR3bH0h6b8iQ2yX2F9cP dev@new4";
+        ApiResponse added = await _alice.PostAsync("/api/admin/machines", JsonSerializer.Serialize(new { id = "new4", ssh_key = Key, password = AlicePassword }));
+
+        Assert.Equal(HttpStatusCode.Created, added.Status);
+        Assert.StartsWith("restrict,command=", added.Json.GetProperty("authorized_key").GetString(), StringComparison.Ordinal);
+        Assert.False(added.Json.TryGetProperty("token", out _));
+    }
+
+    [Theory]
+    [InlineData("""{"id":"hub"}""")]
+    [InlineData("""{"id":"../x"}""")]
+    [InlineData("""{"id":"new4","ssh_key":"-----BEGIN OPENSSH PRIVATE KEY-----"}""")]
+    public async Task AddMachine_InvalidRequest_IsRejected(string fields)
+    {
+        string body = fields.TrimEnd('}') + $$""","password":"{{AlicePassword}}"}""";
+        Assert.Equal(HttpStatusCode.BadRequest, (await _alice.PostAsync("/api/admin/machines", body)).Status);
+        Assert.DoesNotContain("new4", _cluster.HubStore.ListMachines());
+    }
+
+    [Fact]
+    public async Task ReplaceToken_DisconnectsAndRevokesOldToken()
+    {
+        ApiResponse replaced = await _alice.PostAsync("/api/admin/machines/lab3/token", $$"""{"password":"{{AlicePassword}}"}""");
+
+        Assert.Equal(HttpStatusCode.OK, replaced.Status);
+        await TestCluster.WaitUntilAsync(() => Task.FromResult(Registry.Find("lab3") is null), "lab3 is disconnected");
+        await Task.Delay(1_500, TestContext.Current.CancellationToken);
+        Assert.Null(Registry.Find("lab3"));
+
+        await _cluster.StopDaemonAsync("lab3");
+        _cluster.WriteToken("lab3", replaced.Json.GetProperty("token").GetString()!);
+        _cluster.StartDaemon("lab3");
+        await WaitConnectedAsync("lab3");
+    }
+
+    [Fact]
+    public async Task RemoveMachine_Disconnects()
+    {
+        ApiResponse removed = await _alice.PostAsync("/api/admin/machines/lab3/remove", $$"""{"password":"{{AlicePassword}}"}""");
+
+        Assert.Equal(HttpStatusCode.NoContent, removed.Status);
+        Assert.DoesNotContain("lab3", _cluster.HubStore.ListMachines());
+        await TestCluster.WaitUntilAsync(() => Task.FromResult(Registry.Find("lab3") is null), "lab3 is disconnected");
+    }
+
+    [Fact]
+    public async Task Owners_AddAndRemove()
+    {
+        Assert.Equal(HttpStatusCode.NoContent, (await _alice.PostAsync("/api/admin/machines/lab3/owners", $$"""{"user":"bob","password":"{{AlicePassword}}"}""")).Status);
+        Assert.Contains("lab3", _cluster.HubStore.OwnedMachines("bob"));
+        Assert.Equal(HttpStatusCode.NotFound, (await _alice.PostAsync("/api/admin/machines/lab3/owners", $$"""{"user":"nobody","password":"{{AlicePassword}}"}""")).Status);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await _alice.PostAsync("/api/admin/machines/lab3/owners/bob/remove", $$"""{"password":"{{AlicePassword}}"}""")).Status);
+        Assert.DoesNotContain("lab3", _cluster.HubStore.OwnedMachines("bob"));
+    }
+
+    [Fact]
+    public async Task Administrator_HasNoReviewRightsWithoutOwnership()
+    {
+        Assert.Empty((await _alice.GetAsync("/api/review/items")).Json.EnumerateArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await _alice.GetAsync("/api/machines/gpu2/policy")).Status);
+    }
+
+    [Fact]
+    public async Task Messages_UserSeesOnlyOwnedMachinesAndAdministratorSeesAll()
+    {
+        string toGpu2 = await SendAsync("ws1", "claude", "codex@gpu2", "基准测试", "请运行全部数据集");
+        string toLab3 = await SendAsync("ws1", "claude", "dsh@lab3", "private", "not for bob");
+
+        JsonElement bobList = (await _bob.GetAsync("/api/messages")).Json;
+        Assert.Equal([toGpu2], bobList.EnumerateArray().Select(m => m.GetProperty("id").GetString()));
+        Assert.False(bobList[0].TryGetProperty("body", out _));
+        Assert.Equal(HttpStatusCode.NotFound, (await _bob.GetAsync($"/api/messages/{toLab3}")).Status);
+
+        JsonElement detail = (await _bob.GetAsync($"/api/messages/{toGpu2}")).Json;
+        Assert.Equal("请运行全部数据集", detail.GetProperty("body").GetString());
+        Assert.Equal("codex@gpu2", detail.GetProperty("recipients")[0].GetProperty("address").GetString());
+
+        JsonElement aliceList = (await _alice.GetAsync("/api/messages")).Json;
+        Assert.Equal([toLab3, toGpu2], aliceList.EnumerateArray().Select(m => m.GetProperty("id").GetString()));
+    }
+
+    [Fact]
+    public async Task Messages_FilterAndPage()
+    {
+        string first = await SendAsync("ws1", "claude", "codex@gpu2", "基准测试", "body one");
+        string second = await SendAsync("lab3", "dsh", "codex@gpu2", "other", "body two");
+
+        Assert.Equal([first], Ids(await _alice.GetAsync("/api/messages?q=%E5%9F%BA%E5%87%86")));
+        Assert.Equal([first], Ids(await _alice.GetAsync("/api/messages?q=BODY%20ONE")));
+        Assert.Equal([second], Ids(await _alice.GetAsync("/api/messages?machine=lab3")));
+        Assert.Equal([second], Ids(await _alice.GetAsync("/api/messages?limit=1")));
+        Assert.Equal([first], Ids(await _alice.GetAsync($"/api/messages?limit=1&before={second}")));
+        Assert.Equal(HttpStatusCode.BadRequest, (await _alice.GetAsync("/api/messages?limit=500")).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _alice.GetAsync("/api/messages?before=x")).Status);
+
+        static string?[] Ids(ApiResponse response) => [.. response.Json.EnumerateArray().Select(m => m.GetProperty("id").GetString())];
+    }
+
+    [Fact]
+    public async Task Audit_ListsFileOperationsWithFilter()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_shared, "a.txt"), "a", TestContext.Current.CancellationToken);
+        Assert.Equal(0, (await _cluster.MailboxAsync("ws1", "claude", "fs", "cat", "gpu2:work/a.txt")).ExitCode);
+        Assert.Equal(0, (await _cluster.MailboxAsync("lab3", "dsh", "fs", "ls", "gpu2:work")).ExitCode);
+
+        JsonElement all = (await _alice.GetAsync("/api/admin/audit")).Json;
+        Assert.Equal(["lab3", "ws1"], all.EnumerateArray().Select(e => e.GetProperty("source").GetString()));
+
+        JsonElement ws1 = (await _alice.GetAsync("/api/admin/audit?machine=ws1")).Json;
+        JsonElement entry = Assert.Single(ws1.EnumerateArray());
+        Assert.Equal(("claude", "gpu2", "a.txt"), (entry.GetProperty("agent").GetString(), entry.GetProperty("target").GetString(), entry.GetProperty("path").GetString()));
+
+        long newest = all[0].GetProperty("id").GetInt64();
+        Assert.Equal("ws1", Assert.Single((await _alice.GetAsync($"/api/admin/audit?before={newest}")).Json.EnumerateArray()).GetProperty("source").GetString());
+    }
+
+    [Fact]
+    public async Task ChangePassword_RequiresCurrentPasswordAndEndsSession()
+    {
+        ApiResponse wrong = await _bob.PostAsync("/api/password", """{"password":"wrong-password","new_password":"password-new"}""");
+        Assert.Equal(HttpStatusCode.Unauthorized, wrong.Status);
+
+        ApiResponse changed = await _bob.PostAsync("/api/password", $$"""{"password":"{{BobPassword}}","new_password":"password-new"}""");
+        Assert.Equal(HttpStatusCode.NoContent, changed.Status);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _bob.GetAsync("/api/session")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await _bob.LoginAsync("bob", "password-new")).Status);
+    }
+
+    private Task WaitConnectedAsync(string machine) => TestCluster.WaitUntilAsync(
+        () => Task.FromResult(Registry.Find(machine) is not null), $"{machine} connects");
+
+    private async Task<string> SendAsync(string machine, string agent, string to, string subject, string body)
+    {
+        CliResult sent = await _cluster.MailboxAsync(machine, agent, "send", "--to", to, "--subject", subject, "--body", body);
+        Assert.Equal(0, sent.ExitCode);
+        string id = sent.FirstLine;
+        await TestCluster.WaitUntilAsync(() => Task.FromResult(_cluster.HubStore.FindMessage(id, null) is not null), $"the hub stores {id}");
+        return id;
+    }
+}

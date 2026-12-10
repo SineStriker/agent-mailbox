@@ -12,6 +12,12 @@ internal static class AuthorizedKeyLine
     ];
 
     /// <summary>
+    /// Returns the absolute path of the running <c>mailbox-hub</c> executable, for the forced command.
+    /// </summary>
+    public static string HubExecutablePath() =>
+        Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "mailbox-hub.exe" : "mailbox-hub");
+
+    /// <summary>
     /// Returns the line for the public key <paramref name="publicKey"/> of <paramref name="machineId"/>.
     /// </summary>
     /// <param name="publicKey">The content of a public key file: the key type, the Base64 key and an optional comment.</param>

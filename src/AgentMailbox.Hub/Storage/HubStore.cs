@@ -158,6 +158,15 @@ internal sealed partial class HubStore : IDisposable
             Execute("ALTER TABLE file_audit ADD COLUMN write_id TEXT;");
         }
 
+        // Databases before the administrator role lack the role column. The earliest user becomes the administrator.
+        if (!Column("users", "role"))
+        {
+            Execute($"""
+                ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT '{UserRole.User}';
+                UPDATE users SET role = '{UserRole.Admin}' WHERE rowid = (SELECT rowid FROM users ORDER BY created_at, rowid LIMIT 1);
+                """);
+        }
+
         // Databases of milestone M1 keep undelivered recipients in the state submitted without a copy.
         // They passed no review, therefore they are routed with the submitted content.
         Execute("""

@@ -88,6 +88,11 @@ internal sealed class TestCluster : IAsyncDisposable
     }
 
     /// <summary>
+    /// Writes <paramref name="token"/> to the token file that <see cref="StartDaemon"/> reads for <paramref name="machineId"/>.
+    /// </summary>
+    public void WriteToken(string machineId, string token) => File.WriteAllText(Path.Combine(MachineDirectory(machineId), "token"), token);
+
+    /// <summary>
     /// Starts the daemon of a registered machine.
     /// </summary>
     /// <param name="machineId">The machine.</param>

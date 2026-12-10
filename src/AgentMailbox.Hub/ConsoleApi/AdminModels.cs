@@ -1,0 +1,127 @@
+using System.Text;
+
+using AgentMailbox.Protocol.Messages;
+
+namespace AgentMailbox.Hub.ConsoleApi;
+
+// The request and response bodies of the message and administration API, see docs/Review.md section 8.1.
+// ToString of every request with a password omits the password.
+
+/// <summary>
+/// The body of an administration action that requires only the password of the current user.
+/// </summary>
+internal sealed record ConfirmRequest(string Password)
+{
+    private bool PrintMembers(StringBuilder builder) => false;
+}
+
+/// <summary>
+/// The body of <c>POST /api/password</c>.
+/// </summary>
+internal sealed record ChangePasswordRequest(string Password, string NewPassword)
+{
+    private bool PrintMembers(StringBuilder builder) => false;
+}
+
+/// <summary>
+/// The body of <c>POST /api/admin/users</c>.
+/// </summary>
+internal sealed record NewUserRequest(string Name, string NewPassword, string Password)
+{
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append($"Name = {Name}");
+        return true;
+    }
+}
+
+/// <summary>
+/// The body of <c>POST /api/admin/users/{name}/password</c>.
+/// </summary>
+internal sealed record ResetPasswordRequest(string NewPassword, string Password)
+{
+    private bool PrintMembers(StringBuilder builder) => false;
+}
+
+/// <summary>
+/// The body of <c>POST /api/admin/machines</c>.
+/// </summary>
+/// <param name="Id">The machine identifier.</param>
+/// <param name="Password">The password of the current user.</param>
+/// <param name="SshKey">The OpenSSH public key of the machine for the SSH transport, or <see langword="null"/> for a token.</param>
+internal sealed record NewMachineRequest(string Id, string Password, string? SshKey = null)
+{
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append($"Id = {Id}");
+        return true;
+    }
+}
+
+/// <summary>
+/// The body of <c>POST /api/admin/machines/{id}/owners</c>.
+/// </summary>
+internal sealed record AddOwnerRequest(string User, string Password)
+{
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append($"User = {User}");
+        return true;
+    }
+}
+
+/// <summary>
+/// The credential of a machine, returned once: a token, or the line of <c>authorized_keys</c> for the SSH transport.
+/// </summary>
+internal sealed record MachineCredential(string? Token = null, string? AuthorizedKey = null);
+
+/// <summary>
+/// A user in <c>GET /api/admin/users</c>.
+/// </summary>
+internal sealed record UserEntry(string Name, string Role, DateTimeOffset CreatedAt, IReadOnlyList<string> Machines);
+
+/// <summary>
+/// A machine in <c>GET /api/admin/machines</c>.
+/// </summary>
+internal sealed record AdminMachineEntry(string Id, bool Online, DateTimeOffset CreatedAt, IReadOnlyList<string> Owners, int PendingReviews);
+
+/// <summary>
+/// A message in <c>GET /api/messages</c> and <c>GET /api/messages/{id}</c>. The list omits the body and the references.
+/// </summary>
+internal sealed record MessageEntry(
+    string Id,
+    string Thread,
+    string? InReplyTo,
+    string From,
+    IReadOnlyList<string> To,
+    IReadOnlyList<string> Cc,
+    MessageKind Kind,
+    string Subject,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset SubmittedAt,
+    IReadOnlyList<RecipientEntry> Recipients,
+    string? Body = null,
+    IReadOnlyList<FileReference>? Refs = null);
+
+/// <summary>
+/// The delivery status of one recipient of a message.
+/// </summary>
+internal sealed record RecipientEntry(string Address, string Status, DateTimeOffset UpdatedAt);
+
+/// <summary>
+/// A record in <c>GET /api/admin/audit</c>.
+/// </summary>
+internal sealed record AuditEntry(
+    long Id,
+    DateTimeOffset At,
+    string Source,
+    string Agent,
+    string Target,
+    string Root,
+    string Operation,
+    string Path,
+    string Result,
+    string? Sha256,
+    string? PreviousSha256,
+    string? Destination,
+    string? WriteId);

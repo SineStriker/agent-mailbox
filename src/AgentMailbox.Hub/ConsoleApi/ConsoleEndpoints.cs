@@ -29,7 +29,7 @@ namespace AgentMailbox.Hub.ConsoleApi;
 /// <c>docs/Design.md</c> section 7.1. A machine or an item that the user does not own is reported as not found.
 /// </para>
 /// </remarks>
-internal static class ConsoleEndpoints
+internal static partial class ConsoleEndpoints
 {
     /// <summary>
     /// The name of the session cookie.
@@ -68,6 +68,10 @@ internal static class ConsoleEndpoints
         session.MapGet("/machines", ListMachines);
         session.MapGet("/machines/{id}/policy", GetPolicy);
         session.MapPut("/machines/{id}/policy", PutPolicyAsync);
+        session.MapGet("/messages", ListMessages);
+        session.MapGet("/messages/{id}", GetMessage);
+        session.MapPost("/password", ChangePasswordAsync);
+        MapAdminApi(session.MapGroup("/admin"));
 
         // An unknown API path returns a JSON error rather than the index page of the console.
         api.Map("/{**path}", () => Error(StatusCodes.Status404NotFound, ErrorCodes.NotFound, "Unknown API path."));
@@ -142,7 +146,7 @@ internal static class ConsoleEndpoints
             Path = "/",
         });
         logger.LogInformation("Console login of {User}", request.User);
-        return Results.Json(new SessionInfo(request.User, store.OwnedMachines(request.User)), ConsoleJsonContext.Default.SessionInfo);
+        return Results.Json(new SessionInfo(request.User, store.OwnedMachines(request.User), store.FindRole(request.User) == UserRole.Admin), ConsoleJsonContext.Default.SessionInfo);
     }
 
     private static IResult Logout(HttpContext http, ConsoleSessionStore sessions)
@@ -155,7 +159,7 @@ internal static class ConsoleEndpoints
     private static IResult GetSession(HttpContext http, HubStore store)
     {
         string user = User(http);
-        return Results.Json(new SessionInfo(user, store.OwnedMachines(user)), ConsoleJsonContext.Default.SessionInfo);
+        return Results.Json(new SessionInfo(user, store.OwnedMachines(user), store.FindRole(user) == UserRole.Admin), ConsoleJsonContext.Default.SessionInfo);
     }
 
     private static IResult ListItems(HttpContext http, ReviewService review) =>

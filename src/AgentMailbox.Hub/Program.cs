@@ -76,6 +76,8 @@ internal static class Program
         var output = new Option<string>("--out") { Description = "Directory of hub.crt and hub.key. Default: tls in the data directory", HelpName = "dir" };
         var machineId = new Argument<string>("machine-id") { Description = "Machine identifier" };
         var userName = new Argument<string>("user") { Description = "Hub user name" };
+        var role = new Argument<string>("role") { Description = "admin or user, see docs/Review.md section 8.1" };
+        role.AcceptOnlyFromAmong(UserRole.Admin, UserRole.User);
         var ownedMachine = new Argument<string?>("machine-id") { Description = "Machine identifier. Default: all machines", Arity = ArgumentArity.ZeroOrOne };
         var policyFile = new Argument<string>("file") { Description = "Policy file in JSON, or - for standard input" };
 
@@ -147,7 +149,12 @@ internal static class Program
         {
             Leaf("add", "Add a user and read the password", p => SetUser(Options(p), p.GetValue(userName)!, create: true), userName),
             Leaf("passwd", "Change the password of a user", p => SetUser(Options(p), p.GetValue(userName)!, create: false), userName),
-            Leaf("list", "List the users", p => WithStore(Options(p), store => PrintLines(store.ListUsers()))),
+            Leaf("list", "List the users and their roles", p => WithStore(Options(p), store => PrintLines(store.ListUserRecords().Select(u => $"{u.Name} {u.Role}")))),
+            Leaf("role", "Set the role of a user. The first user is an administrator", p => WithStore(Options(p), store =>
+            {
+                (string user, string value) = (p.GetValue(userName)!, p.GetValue(role)!);
+                return Report(store.SetRole(user, value), $"User '{user}' now has the role {value}.", $"User '{user}' does not exist.");
+            }), userName, role),
             Leaf("remove", "Remove a user", p => WithStore(Options(p), store =>
             {
                 string user = p.GetValue(userName)!;
@@ -249,8 +256,7 @@ internal static class Program
         {
             try
             {
-                string hubPath = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "mailbox-hub.exe" : "mailbox-hub");
-                authorizedKey = AuthorizedKeyLine.Create(File.ReadAllText(sshKeyFile), machineId, hubPath, options.DataDirectory);
+                authorizedKey = AuthorizedKeyLine.Create(File.ReadAllText(sshKeyFile), machineId, AuthorizedKeyLine.HubExecutablePath(), options.DataDirectory);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException)
             {

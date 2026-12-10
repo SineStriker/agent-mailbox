@@ -8,14 +8,18 @@ namespace AgentMailbox.Hub.Storage;
 internal sealed partial class HubStore
 {
     /// <summary>
-    /// Adds a user with the stored password form <paramref name="passwordHash"/>.
+    /// Adds a user with the stored password form <paramref name="passwordHash"/>. The first user of the hub becomes an administrator.
     /// </summary>
     /// <returns>Whether the user was added. Returns <see langword="false"/> if the name exists.</returns>
     public bool AddUser(string userName, string passwordHash)
     {
         lock (_lock)
         {
-            return Run("INSERT OR IGNORE INTO users (name, password_hash, created_at) VALUES ($name, $hash, $now)",
+            return Run(
+                $"""
+                INSERT OR IGNORE INTO users (name, password_hash, created_at, role)
+                VALUES ($name, $hash, $now, CASE WHEN EXISTS (SELECT 1 FROM users) THEN '{UserRole.User}' ELSE '{UserRole.Admin}' END)
+                """,
                 ("$name", userName), ("$hash", passwordHash), ("$now", Now())) == 1;
         }
     }

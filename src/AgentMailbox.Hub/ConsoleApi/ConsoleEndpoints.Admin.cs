@@ -1,0 +1,448 @@
+using System.Globalization;
+
+using AgentMailbox.Foundation.Security;
+using AgentMailbox.Hub.Accounts;
+using AgentMailbox.Hub.Authentication;
+using AgentMailbox.Hub.Relay;
+using AgentMailbox.Hub.Routing;
+using AgentMailbox.Hub.Storage;
+using AgentMailbox.Protocol;
+using AgentMailbox.Protocol.Addressing;
+using AgentMailbox.Protocol.Messages;
+
+namespace AgentMailbox.Hub.ConsoleApi;
+
+/// <summary>
+/// The message, password and administration API of the console, specified in <c>docs/Review.md</c> section 8.1.
+/// </summary>
+/// <remarks>
+/// Every request under <c>/api/admin</c> checks the role of the user in the database, because the role can
+/// change in another process. Every change made by an administrator requires the password of the
+/// administrator in the request body, independently of the session.
+/// </remarks>
+internal static partial class ConsoleEndpoints
+{
+    /// <summary>
+    /// The default number of entries of a list.
+    /// </summary>
+    public const int DefaultLimit = 50;
+
+    /// <summary>
+    /// The largest number of entries of a list.
+    /// </summary>
+    public const int MaxLimit = 200;
+
+    private static void MapAdminApi(RouteGroupBuilder admin)
+    {
+        admin.AddEndpointFilter(RequireAdminAsync);
+        admin.MapGet("/users", ListUsers);
+        admin.MapPost("/users", AddUserAsync);
+        admin.MapPost("/users/{name}/password", ResetPasswordAsync);
+        admin.MapPost("/users/{name}/remove", RemoveUserAsync);
+        admin.MapGet("/machines", ListAllMachines);
+        admin.MapPost("/machines", AddMachineAsync);
+        admin.MapPost("/machines/{id}/token", ReplaceTokenAsync);
+        admin.MapPost("/machines/{id}/remove", RemoveMachineAsync);
+        admin.MapPost("/machines/{id}/owners", AddOwnerAsync);
+        admin.MapPost("/machines/{id}/owners/{user}/remove", RemoveOwnerAsync);
+        admin.MapGet("/audit", ListAudit);
+    }
+
+    private static async ValueTask<object?> RequireAdminAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        HttpContext http = context.HttpContext;
+        if (http.RequestServices.GetRequiredService<HubStore>().FindRole(User(http)) != UserRole.Admin)
+        {
+            return Error(StatusCodes.Status403Forbidden, ErrorCodes.AccessDenied, "This page requires an administrator.");
+        }
+
+        return await next(context);
+    }
+
+    private static bool IsAdmin(HttpContext http, HubStore store) => store.FindRole(User(http)) == UserRole.Admin;
+
+    private static IResult ListMessages(HttpContext http, HubStore store, string? machine, string? q, string? before, int? limit)
+    {
+        if ((machine is not null && !Identifier.IsValid(machine)) || (before is not null && !MessageId.IsValid(before)))
+        {
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "machine or before is not a valid identifier.");
+        }
+
+        if (!TryLimit(limit, out int count))
+        {
+            return InvalidLimit();
+        }
+
+        string? visibleTo = IsAdmin(http, store) ? null : User(http);
+        IReadOnlyList<MessageEntry> messages = store.QueryMessages(visibleTo, machine, string.IsNullOrEmpty(q) ? null : q, before, count)
+            .Select(message => ToEntry(message, withBody: false))
+            .ToList();
+        return Results.Json(messages, ConsoleJsonContext.Default.IReadOnlyListMessageEntry);
+    }
+
+    private static IResult GetMessage(HttpContext http, string id, HubStore store)
+    {
+        StoredMessage? message = MessageId.IsValid(id) ? store.FindMessage(id, IsAdmin(http, store) ? null : User(http)) : null;
+        return message is null
+            ? Error(StatusCodes.Status404NotFound, ErrorCodes.NotFound, $"Message {id} does not exist or does not involve a machine of this user.")
+            : Results.Json(ToEntry(message, withBody: true), ConsoleJsonContext.Default.MessageEntry);
+    }
+
+    private static async Task<IResult> ChangePasswordAsync(HttpContext http, HubStore store, PasswordAuthenticator authenticator, ILoggerFactory loggers)
+    {
+        (ChangePasswordRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.ChangePasswordRequest);
+        if (request is null)
+        {
+            return invalid!;
+        }
+
+        if (Confirm(http, authenticator, request.Password) is { } denied)
+        {
+            return denied;
+        }
+
+        if (CheckNewPassword(request.NewPassword) is { } weak)
+        {
+            return weak;
+        }
+
+        // The session store ends every session of a user whose password changed, including this one.
+        store.SetPassword(User(http), PasswordHasher.Hash(request.NewPassword));
+        Log(http, loggers, "{User} changed their password", User(http));
+        return Results.NoContent();
+    }
+
+    private static IResult ListUsers(HubStore store)
+    {
+        ILookup<string, string> owned = store.ListOwners().ToLookup(owner => owner.User, owner => owner.Machine, StringComparer.Ordinal);
+        IReadOnlyList<UserEntry> users = store.ListUserRecords()
+            .Select(user => new UserEntry(user.Name, user.Role, user.CreatedAt, [.. owned[user.Name]]))
+            .ToList();
+        return Results.Json(users, ConsoleJsonContext.Default.IReadOnlyListUserEntry);
+    }
+
+    private static async Task<IResult> AddUserAsync(HttpContext http, HubStore store, PasswordAuthenticator authenticator, ILoggerFactory loggers)
+    {
+        (NewUserRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.NewUserRequest);
+        if (request is null)
+        {
+            return invalid!;
+        }
+
+        if (Confirm(http, authenticator, request.Password) is { } denied)
+        {
+            return denied;
+        }
+
+        if (!Identifier.IsValid(request.Name))
+        {
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, $"Invalid user name '{request.Name}'. Use 1 to 32 characters from a-z, 0-9 and '-'.");
+        }
+
+        if (CheckNewPassword(request.NewPassword) is { } weak)
+        {
+            return weak;
+        }
+
+        if (!store.AddUser(request.Name, PasswordHasher.Hash(request.NewPassword)))
+        {
+            return Error(StatusCodes.Status409Conflict, ErrorCodes.AlreadyExists, $"User '{request.Name}' already exists.");
+        }
+
+        Log(http, loggers, "{Admin} added user {User}", User(http), request.Name);
+        return Results.StatusCode(StatusCodes.Status201Created);
+    }
+
+    private static async Task<IResult> ResetPasswordAsync(HttpContext http, string name, HubStore store, PasswordAuthenticator authenticator, ILoggerFactory loggers)
+    {
+        (ResetPasswordRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.ResetPasswordRequest);
+        if (request is null)
+        {
+            return invalid!;
+        }
+
+        if (Confirm(http, authenticator, request.Password) is { } denied)
+        {
+            return denied;
+        }
+
+        if (ProtectedUser(http, store, name, "reset the password of") is { } protectedUser)
+        {
+            return protectedUser;
+        }
+
+        if (CheckNewPassword(request.NewPassword) is { } weak)
+        {
+            return weak;
+        }
+
+        store.SetPassword(name, PasswordHasher.Hash(request.NewPassword));
+        Log(http, loggers, "{Admin} reset the password of {User}", User(http), name);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> RemoveUserAsync(HttpContext http, string name, HubStore store, PasswordAuthenticator authenticator, ILoggerFactory loggers)
+    {
+        (ConfirmRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.ConfirmRequest);
+        if (request is null)
+        {
+            return invalid!;
+        }
+
+        if (Confirm(http, authenticator, request.Password) is { } denied)
+        {
+            return denied;
+        }
+
+        if (ProtectedUser(http, store, name, "remove") is { } protectedUser)
+        {
+            return protectedUser;
+        }
+
+        store.RemoveUser(name);
+        Log(http, loggers, "{Admin} removed user {User}", User(http), name);
+        return Results.NoContent();
+    }
+
+    private static IResult ListAllMachines(HubStore store, ConnectionRegistry registry)
+    {
+        IReadOnlyDictionary<string, int> pending = store.PendingReviewCounts();
+        ILookup<string, string> owners = store.ListOwners().ToLookup(owner => owner.Machine, owner => owner.User, StringComparer.Ordinal);
+        IReadOnlyList<AdminMachineEntry> machines = store.ListMachineRecords()
+            .Select(machine => new AdminMachineEntry(
+                machine.Id, registry.Find(machine.Id) is not null, machine.CreatedAt, [.. owners[machine.Id]], pending.GetValueOrDefault(machine.Id)))
+            .ToList();
+        return Results.Json(machines, ConsoleJsonContext.Default.IReadOnlyListAdminMachineEntry);
+    }
+
+    private static async Task<IResult> AddMachineAsync(HttpContext http, HubStore store, HubOptions options, PasswordAuthenticator authenticator, ILoggerFactory loggers)
+    {
+        (NewMachineRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.NewMachineRequest);
+        if (request is null)
+        {
+            return invalid!;
+        }
+
+        if (Confirm(http, authenticator, request.Password) is { } denied)
+        {
+            return denied;
+        }
+
+        if (!Identifier.IsValid(request.Id) || request.Id == ProtocolConstants.HubMachineId)
+        {
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest,
+                $"Invalid machine identifier '{request.Id}'. Use 1 to 32 characters from a-z, 0-9 and '-', other than '{ProtocolConstants.HubMachineId}'.");
+        }
+
+        string? authorizedKey = null;
+        if (!string.IsNullOrWhiteSpace(request.SshKey))
+        {
+            try
+            {
+                authorizedKey = AuthorizedKeyLine.Create(request.SshKey, request.Id, AuthorizedKeyLine.HubExecutablePath(), options.DataDirectory);
+            }
+            catch (FormatException ex)
+            {
+                return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, ex.Message);
+            }
+        }
+
+        string token = MachineToken.Generate();
+        if (!store.AddMachine(request.Id, MachineToken.Hash(token)))
+        {
+            return Error(StatusCodes.Status409Conflict, ErrorCodes.AlreadyExists, $"Machine '{request.Id}' already exists.");
+        }
+
+        Log(http, loggers, "{Admin} registered machine {Machine}", User(http), request.Id);
+
+        // The token of a machine on the SSH transport is never shown, because its SSH key authenticates it.
+        MachineCredential credential = authorizedKey is null ? new MachineCredential(Token: token) : new MachineCredential(AuthorizedKey: authorizedKey);
+        return Results.Json(credential, ConsoleJsonContext.Default.MachineCredential, statusCode: StatusCodes.Status201Created);
+    }
+
+    private static async Task<IResult> ReplaceTokenAsync(HttpContext http, string id, HubStore store, ConnectionRegistry registry,
+        PasswordAuthenticator authenticator, ILoggerFactory loggers)
+    {
+        (ConfirmRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.ConfirmRequest);
+        if (request is null)
+        {
+            return invalid!;
+        }
+
+        if (Confirm(http, authenticator, request.Password) is { } denied)
+        {
+            return denied;
+        }
+
+        string token = MachineToken.Generate();
+        if (!Identifier.IsValid(id) || !store.ReplaceMachineToken(id, MachineToken.Hash(token)))
+        {
+            return Error(StatusCodes.Status404NotFound, ErrorCodes.NotFound, $"Machine {id} does not exist.");
+        }
+
+        registry.Find(id)?.Channel.Abort();
+        Log(http, loggers, "{Admin} issued a new token for machine {Machine}", User(http), id);
+        return Results.Json(new MachineCredential(Token: token), ConsoleJsonContext.Default.MachineCredential);
+    }
+
+    private static async Task<IResult> RemoveMachineAsync(HttpContext http, string id, HubStore store, ConnectionRegistry registry,
+        PasswordAuthenticator authenticator, ILoggerFactory loggers)
+    {
+        (ConfirmRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.ConfirmRequest);
+        if (request is null)
+        {
+            return invalid!;
+        }
+
+        if (Confirm(http, authenticator, request.Password) is { } denied)
+        {
+            return denied;
+        }
+
+        if (!Identifier.IsValid(id) || !store.RemoveMachine(id))
+        {
+            return Error(StatusCodes.Status404NotFound, ErrorCodes.NotFound, $"Machine {id} does not exist.");
+        }
+
+        registry.Find(id)?.Channel.Abort();
+        Log(http, loggers, "{Admin} removed machine {Machine}", User(http), id);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> AddOwnerAsync(HttpContext http, string id, HubStore store, PasswordAuthenticator authenticator, ILoggerFactory loggers)
+    {
+        (AddOwnerRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.AddOwnerRequest);
+        if (request is null)
+        {
+            return invalid!;
+        }
+
+        if (Confirm(http, authenticator, request.Password) is { } denied)
+        {
+            return denied;
+        }
+
+        if (!store.AddOwner(id, request.User))
+        {
+            return Error(StatusCodes.Status404NotFound, ErrorCodes.NotFound,
+                $"Cannot make {request.User} an owner of {id}: the machine or the user does not exist, or the ownership exists.");
+        }
+
+        Log(http, loggers, "{Admin} made {User} an owner of {Machine}", User(http), request.User, id);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> RemoveOwnerAsync(HttpContext http, string id, string user, HubStore store,
+        PasswordAuthenticator authenticator, ILoggerFactory loggers)
+    {
+        (ConfirmRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.ConfirmRequest);
+        if (request is null)
+        {
+            return invalid!;
+        }
+
+        if (Confirm(http, authenticator, request.Password) is { } denied)
+        {
+            return denied;
+        }
+
+        if (!store.RemoveOwner(id, user))
+        {
+            return Error(StatusCodes.Status404NotFound, ErrorCodes.NotFound, $"{user} is not an owner of {id}.");
+        }
+
+        Log(http, loggers, "{Admin} removed {User} as an owner of {Machine}", User(http), user, id);
+        return Results.NoContent();
+    }
+
+    private static IResult ListAudit(HubStore store, string? machine, string? agent, string? operation, long? before, int? limit)
+    {
+        if ((machine is not null && !Identifier.IsValid(machine)) || (agent is not null && !Identifier.IsValid(agent)))
+        {
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "machine or agent is not a valid identifier.");
+        }
+
+        if (!TryLimit(limit, out int count))
+        {
+            return InvalidLimit();
+        }
+
+        IReadOnlyList<AuditEntry> records = store.QueryFileAudit(machine, agent, string.IsNullOrEmpty(operation) ? null : operation, before, count)
+            .Select(entry => new AuditEntry(entry.Id, entry.Record.At, entry.Record.Source, entry.Record.Agent, entry.Record.Target, entry.Record.Root,
+                entry.Record.Operation, entry.Record.Path, entry.Record.Result, entry.Record.Sha256, entry.Record.PreviousSha256,
+                entry.Record.Destination, entry.Record.WriteId))
+            .ToList();
+        return Results.Json(records, ConsoleJsonContext.Default.IReadOnlyListAuditEntry);
+    }
+
+    /// <summary>
+    /// Verifies the password of the current user for an action.
+    /// </summary>
+    /// <returns>The error response, or <see langword="null"/> if the password matches.</returns>
+    private static IResult? Confirm(HttpContext http, PasswordAuthenticator authenticator, string password) =>
+        authenticator.Check(User(http), password) switch
+        {
+            LoginOutcome.Success => null,
+            LoginOutcome.Locked => Error(StatusCodes.Status429TooManyRequests, ErrorCodes.RateLimited,
+                $"Too many failed attempts. Try again in {PasswordAuthenticator.LockDuration.TotalMinutes:0} minute(s)."),
+            _ => Error(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthorized, "Wrong password."),
+        };
+
+    /// <summary>
+    /// Rejects an action on the current user or on another administrator, which only <c>mailbox-hub</c> may perform.
+    /// </summary>
+    private static IResult? ProtectedUser(HttpContext http, HubStore store, string name, string action)
+    {
+        string? role = Identifier.IsValid(name) ? store.FindRole(name) : null;
+        if (role is null)
+        {
+            return Error(StatusCodes.Status404NotFound, ErrorCodes.NotFound, $"User {name} does not exist.");
+        }
+
+        if (name == User(http) || role == UserRole.Admin)
+        {
+            return Error(StatusCodes.Status403Forbidden, ErrorCodes.AccessDenied,
+                $"The console cannot {action} an administrator. Use mailbox-hub on the hub host.");
+        }
+
+        return null;
+    }
+
+    private static IResult? CheckNewPassword(string password) =>
+        password.Length < PasswordHasher.MinimumLength
+            ? Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, $"The password must have at least {PasswordHasher.MinimumLength} characters.")
+            : null;
+
+    private static bool TryLimit(int? limit, out int count)
+    {
+        count = limit ?? DefaultLimit;
+        return count is >= 1 and <= MaxLimit;
+    }
+
+    private static IResult InvalidLimit() =>
+        Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, string.Create(CultureInfo.InvariantCulture, $"limit must be between 1 and {MaxLimit}."));
+
+    private static MessageEntry ToEntry(StoredMessage stored, bool withBody)
+    {
+        MailMessage message = stored.Message;
+        return new MessageEntry(
+            message.Id,
+            message.Thread,
+            message.InReplyTo,
+            message.From.ToString(),
+            [.. message.To.Select(address => address.ToString())],
+            [.. message.Cc.Select(address => address.ToString())],
+            message.Kind,
+            message.Subject,
+            message.CreatedAt,
+            stored.SubmittedAt,
+            [.. stored.Recipients.Select(recipient => new RecipientEntry(recipient.Address, recipient.Status, recipient.UpdatedAt))],
+            withBody ? message.Body : null,
+            withBody ? message.Refs : null);
+    }
+
+#pragma warning disable CA2254 // The templates are constants at every call site.
+    private static void Log(HttpContext http, ILoggerFactory loggers, string template, params object[] values) =>
+        loggers.CreateLogger(typeof(ConsoleEndpoints)).LogInformation(template, values);
+#pragma warning restore CA2254
+}
