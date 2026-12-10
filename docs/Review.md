@@ -137,7 +137,36 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 - 与终端审核命令不同，控制台可以处理当前用户负责的所有机器的审核项。
 - 所有 API 响应带有 `Cache-Control: no-store`。请求体不超过 4 MiB。`/api` 下未定义的路径返回 404 与 `not_found`。
 
-### 8.1 页面
+### 8.1 管理员与公共接口
+
+- **角色**：hub 用户的角色为 `admin`（管理员）或 `user`（普通用户）。hub 创建的第一个用户自动成为管理员；已有数据库升级时，创建时间最早的用户成为管理员。角色只能由 hub 主机上的 `mailbox-hub user role <用户> admin|user` 修改，控制台不提供修改角色的接口。`mailbox-hub user list` 显示角色。
+- **管理员的权限范围**：管理员管理用户、机器、负责关系，并查看全部消息与文件审计记录。管理员身份不授予审核权限：审核项与策略仍然只对负责人可见。管理员需要审核某台机器时，须先将自己设为该机器的负责人，该操作写入 hub 日志。
+- **二次验证**：管理员的每个修改操作都在请求体的 `password` 字段中携带当前用户的密码，hub 校验后才执行，与终端审核命令相同，不依赖会话。密码错误返回 401 与 `unauthorized`，并计入登录失败锁定。
+- **管理员账号的保护**：控制台中，管理员不能删除自己，不能删除其他管理员，也不能重设其他管理员的密码。这些操作只能经由 `mailbox-hub` 命令完成。
+- 非管理员访问 `/api/admin` 下的接口时返回 403 与 `access_denied`。
+
+| 方法与路径 | 内容 | 成功时 |
+|---|---|---|
+| `GET /api/messages` | 可见的消息，新的在前。参数：`machine`（发送方或收件方机器）、`q`（主题、正文与地址中的子串，不区分大小写）、`before`（消息 ID，返回更早的消息）、`limit`（1 至 200，默认 50） | 200，返回摘要列表 |
+| `GET /api/messages/{id}` | 单条可见消息的完整内容与各收件人的状态 | 200 |
+| `POST /api/password` | `{"password", "new_password"}`，修改当前用户的密码 | 204，该用户的全部会话结束 |
+| `GET /api/admin/users` | 全部用户，含角色、创建时间与负责的机器 | 200 |
+| `POST /api/admin/users` | `{"name", "new_password", "password"}` | 201 |
+| `POST /api/admin/users/{name}/password` | `{"new_password", "password"}` | 204 |
+| `POST /api/admin/users/{name}/remove` | `{"password"}` | 204 |
+| `GET /api/admin/machines` | 全部机器，含在线状态、注册时间、负责人与待审数量 | 200 |
+| `POST /api/admin/machines` | `{"id", "ssh_key", "password"}`，`ssh_key` 可选 | 201，返回 `{"token"}` 或 `{"authorized_key"}`，只返回一次 |
+| `POST /api/admin/machines/{id}/token` | `{"password"}`，签发新 token，旧 token 立即失效，当前连接断开 | 200，返回 `{"token"}` |
+| `POST /api/admin/machines/{id}/remove` | `{"password"}`，删除机器并断开其连接 | 204 |
+| `POST /api/admin/machines/{id}/owners` | `{"user", "password"}` | 204 |
+| `POST /api/admin/machines/{id}/owners/{user}/remove` | `{"password"}` | 204 |
+| `GET /api/admin/audit` | 文件操作审计记录，新的在前。参数：`machine`（发起方或目标机器）、`agent`、`operation`、`before`（记录编号）、`limit` | 200 |
+
+- **消息的可见范围**：普通用户只能看到发送方机器或任一收件方机器由自己负责的消息；管理员可以看到全部消息。不可见的消息返回 404 与 `not_found`。
+- **以 SSH 公钥注册机器**：接口返回 `authorized_keys` 的一行，管理员以 hub 的系统用户将其追加到 `~/.ssh/authorized_keys`。hub 不经由网页修改 `authorized_keys`，因为该文件决定谁能登录 hub 主机。
+- **吊销**：删除机器或签发新 token 时，hub 立即断开该机器的当前连接。
+
+### 8.2 页面
 
 控制台页面由 hub 从可执行文件旁的 `wwwroot/` 提供。没有扩展名且不匹配任何端点的路径返回 `index.html`，由前端路由处理。
 
@@ -147,6 +176,12 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `/` | 当前用户负责的机器、在线状态与待审数量 |
 | `/review` | 审核队列：查看、批准、编辑后批准、驳回。未在编辑或驳回时每 10 秒刷新 |
 | `/policy/<机器>` | 以 JSON 查看与修改该机器的策略 |
+| `/messages` | 可见消息的列表，可按机器与关键词筛选 |
+| `/messages/<ID>` | 单条消息与各收件人的状态 |
+| `/account` | 修改当前用户的密码 |
+| `/admin/users` | 管理员：用户列表、新建、重设密码、删除 |
+| `/admin/machines` | 管理员：机器列表、注册、签发新 token、删除、负责人 |
+| `/admin/audit` | 管理员：文件操作审计记录 |
 
 hub 的所有响应带有以下安全响应头：内容安全策略 `default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`，以及 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`。消息正文与主题只作为文本显示。
 
@@ -155,4 +190,4 @@ hub 的所有响应带有以下安全响应头：内容安全策略 `default-src
 1. 已实施：出现新审核项时的桌面通知，默认关闭，见 `docs/Design.md` 7.3 节。
 2. 密码随审核请求经 hub 连接传输，控制台也以密码登录，因此跨网络部署时 hub 连接与控制台都必须使用 TLS。证书方案见 `docs/Design.md` 第 10 节。
 3. 已确定：hub 位于终止 TLS 的反向代理之后时以 `--allow-http` 运行，会话 cookie 始终带有 `Secure`，hub 不信任 `X-Forwarded-Proto` 等转发头。
-4. 控制台的用户管理、机器注册与审计日志页面需要区分管理员与普通负责人，管理员角色尚未定义。
+4. 已确定：控制台区分管理员与普通用户，第一个用户为管理员，见 8.1 节。
