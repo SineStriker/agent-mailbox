@@ -10,9 +10,9 @@
 | M3b | `fs.*` 帧，daemon 的 root 配置与请求执行，hub 的路由、`target_offline` 与审计日志，见第 8 节与第 9 节 |
 | M3c | CLI 命令 `mailbox fs`，包括在 CLI 侧比较两次读取结果的 `diff`，见第 10 节 |
 | M4a | 文件系统类库的写入操作与禁止列表，见第 11 节 |
-| M4b | 写入操作的帧、daemon 执行、hub 判定策略。策略为 `auto` 时同步执行，需要审核时暂时返回 `review_required`，见第 12.4 节 |
+| M4b | 写入操作的帧、daemon 执行、hub 判定策略。策略为 `auto` 时同步执行，见第 12.4 节 |
 | M4c | CLI 命令 `write`、`patch`、`mkdir`、`mv`、`rm` 与 `sync`，见第 13 节 |
-| M4d | 写入的审核：hub 保存请求、预览 diff、审核入口与结果通知，见第 12.1 至 12.3 节 |
+| M4d | 写入的审核：预览、hub 保存请求、审核入口、执行与结果通知，见第 12.1 至 12.3 节与第 12.6 节 |
 
 ## 2. 路径
 
@@ -116,9 +116,12 @@ hub 不保存文件内容，只保存审计记录。
 {"type":"fs.request","request_id":"…","agent":"claude","target":"gpu2","source":"ws1",
  "query":{"root":"repo","path":"src/a.py","operation":"write","content":"aW1wb3J0IG9zCg==","expected_sha256":"…"}}
 {"type":"fs.response","request_id":"…","result":{"status":{"path":"src/a.py","kind":"file"},"sha256":"…","previous_sha256":"…"}}
+{"type":"fs.response","request_id":"…","result":{"pending_review":"01J…"}}
 ```
 
-`operation` 取 `stat`、`list`、`read`、`read_lines`、`search`、`write`、`patch`、`mkdir`、`move`、`delete` 之一，其他取值在反序列化时被拒绝。写入操作的参数为 `content`（Base64）、`patch`、`expected_sha256`、`destination`（`move` 的目标路径，位于同一 root）与 `parents`（`mkdir -p`）。`list` 的 `hashes` 为真时，每个普通文件附带 SHA-256。`batch` 见第 13.2 节。`list` 的 `depth` 为 1 时对应 `ls`，大于 1 时对应 `tree`。`read` 的 `data` 在 JSON 中以 Base64 编码。
+写入请求需要审核时，hub 不转发请求，应答中只有 `pending_review`，即被保存的写入的编号，见第 12.6 节。
+
+`operation` 取 `stat`、`list`、`read`、`read_lines`、`search`、`write`、`patch`、`mkdir`、`move`、`delete` 之一，其他取值在反序列化时被拒绝。写入操作的参数为 `content`（Base64）、`patch`、`expected_sha256`、`destination`（`move` 的目标路径，位于同一 root）与 `parents`（`mkdir -p`）。`list` 的 `hashes` 为真时，每个普通文件附带 SHA-256。`batch` 见第 13.2 节。`preview` 只能由 hub 设置，见第 12.6 节。`list` 的 `depth` 为 1 时对应 `ls`，大于 1 时对应 `tree`。`read` 的 `data` 在 JSON 中以 Base64 编码。
 
 ### 8.4 错误码
 
@@ -133,7 +136,6 @@ hub 不保存文件内容，只保存审计记录。
 | `not_a_file`、`not_a_directory` | 路径类型与操作不符 |
 | `too_large` | 文件超过 `max_file_bytes`，或结果的 JSON 超过帧大小上限 |
 | `access_denied` | 目标机器的操作系统拒绝访问 |
-| `review_required` | 由 hub 返回：策略要求审核该写入请求，而 hub 尚不支持写入的审核（M4b 至 M4c 期间） |
 | `already_exists` | 写入操作要求路径不存在，但路径已存在（M4） |
 | `conflict` | 文件当前内容的 SHA-256 与 `expected_sha256` 不符（M4） |
 | `denied` | 路径匹配禁止列表，或该 root 未启用该操作（M4） |
@@ -250,13 +252,31 @@ hub 不保存文件内容，只保存审计记录。
 ### 12.4 M4b 的范围
 
 - 写入操作需要 root 的 `write` 授权，由目标 daemon 判定，与读取相同。授权不足时同样返回 `unknown_root`。
-- hub 对每个写入请求判定两道策略，判定顺序在目标机器是否在线之前。任一策略要求审核时，hub 返回 `review_required`，不转发请求，并在 `file_audit` 中记录该结果。M4d 实现审核之后，该情形改为保存请求并返回审核项编号。
+- hub 对每个写入请求判定两道策略。任一策略要求审核时，hub 按第 12.6 节保存请求。
 - 写入请求没有收件 agent 与消息类型，因此含 `to_agent` 或 `kind` 的规则不匹配写入请求。
 
 ### 12.5 审计
 
-- 写入记录增加 `sha256_before` 与 `sha256_after`，与 `docs/Design.md` 第 6.2 节一致。
-- 审核项编号写入两端的审计记录。
+- 写入记录中的 `previous_sha256` 与 `sha256` 分别对应 `docs/Design.md` 第 6.2 节的 `sha256_before` 与 `sha256_after`。
+- 预览请求在两端的审计记录中以 `preview` 为结果，hub 保存写入时记录 `pending_review`，审核通过后的执行按普通写入记录。审核项编号尚未写入审计记录。
+
+### 12.6 M4d 的实现
+
+**预览。** 需要审核时，hub 先向目标 daemon 发送同一请求，并设置 `preview`。目标 daemon 执行除修改之外的全部检查（授权、禁止列表、路径、`expected_sha256`、补丁能否应用），返回每个操作的预览文本与当前哈希，不修改文件。检查失败时 hub 将该错误直接返回发起方，不产生审核项，因此审核人只看到能够执行的写入。目标离线时返回 `target_offline`，不保存请求。daemon 发送的请求带 `preview` 时，hub 以 `invalid_request` 拒绝。
+
+**预览文本。** `write` 与 `patch` 显示当前内容与新内容的 unified diff，二进制内容只说明大小与哈希；`mkdir`、`move` 与 `delete` 各显示一行说明。发起方机器对该 root 没有读权限时，`write` 显示以空文件为旧文件的 diff，`patch` 显示补丁本身，均不包含当前内容。单个操作的预览不超过 256K 个字符，一个请求的预览合计不超过 768K 个字符，超出部分以说明代替。
+
+**锁定哈希。** hub 将预览返回的当前哈希写入 `patch` 与 `delete` 的 `expected_sha256` 后保存请求。`write` 的 `expected_sha256` 由发起方给出，或为空表示要求文件不存在，保持不变。审核期间文件被修改时，执行返回 `conflict`，因此执行结果与审核人看到的 diff 一致。
+
+**审核项。** 每个写入请求对应一个审核项，`batch` 同样只对应一个。预览失败的批次操作不进入审核项，在应答的 `results` 中以错误返回，其余操作的结果带 `pending_review`；全部失败时不产生审核项。审核项以消息的形式显示，发件人为发起方 agent，收件人为 `files@<目标机器>`，正文为操作摘要与预览文本，因此终端审核命令与控制台无需修改即可处理。写入不能编辑，编辑后批准返回错误，审核人只能批准或驳回。负责人身份与先到先得的条件更新与消息的审核相同。
+
+**执行。** 出站审核通过后判定入站策略，需要时产生入站审核项。全部通过后，hub 以原发起方的机器与 agent 将请求发给目标 daemon。目标离线时请求保持已批准状态，目标重新连接后执行。hub 每小时检查一次，审核通过 7 天后仍未执行的请求作废。hub 在执行期间重启时，请求在启动时恢复为已批准状态，再次执行时由 `expected_sha256` 防止重复修改。
+
+**通知。** 执行结果、驳回与作废均以 `review@hub` 的系统消息发给发起方 agent。执行结果逐个列出操作的 `ok` 与新哈希，或错误码与说明。目标未在超时内应答时，通知说明结果未知。
+
+**CLI。** 写入命令收到 `pending_review` 时输出 `pending review: write <编号>`，以退出码 0 结束。`sync` 在被保存的每个操作后注明 `pending review`。
+
+**已知限制。** 对某个 root 只有写权限的机器，可以借助 `expected_sha256` 的冲突、补丁能否应用以及结果中的 `previous_sha256` 推测文件内容。需要隐藏内容的 root 不应向该机器授予写权限。
 
 ## 13. CLI（M4）
 
@@ -282,7 +302,7 @@ mailbox fs sync :repo/src gpu2:repo/src [--dry-run]
 - 目标中缺少的目录以 `mkdir -p` 创建，包括空目录。目标中多出的文件**不删除**，只报告数量。源中的符号链接与其他类型的条目不复制，并报告。
 - 每个文件的写入以清单中目标文件的哈希作为 `expected_sha256`，新文件要求不存在，因此清单之后在目标侧发生的修改会以 `conflict` 失败，而不会被覆盖。源文件读取后核对其哈希与清单一致，不一致时跳过。
 - 超过 2 MiB 的文件、在目标中类型不同的路径，以及被目标拒绝的写入（例如禁止列表），逐个报告，命令以退出码 1 结束，其余文件照常同步。
-- 写入以 `batch` 请求发送。一批的内容不超过 1.5 MiB、操作不超过 1000 个，超出时拆成多批。M4d 中每一批对应一个审核项。
+- 写入以 `batch` 请求发送。一批的内容不超过 1.5 MiB、操作不超过 1000 个，超出时拆成多批。每一批对应一个审核项。
 - `--dry-run` 只输出计划，每行为 `mkdir`、`create` 或 `update` 加目标路径。
 
 ### 13.2 batch

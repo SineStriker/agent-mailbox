@@ -104,6 +104,8 @@ mailbox-hub policy show ws1
 
 策略要求审核的消息由 hub 扣留，发送方的 `mailbox sent` 显示 `outbound_review` 或 `inbound_review`。被驳回时，发送方 agent 收到来自 `review@hub` 的系统消息。
 
+策略要求审核的远程写入（`op` 为 `fs_write`）同样由 hub 扣留，`mailbox fs` 输出 `pending review: write <编号>`。审核项显示目标文件的 diff，写入不能编辑，只能批准或驳回。执行结果、驳回与作废均以 `review@hub` 的系统消息通知发起方 agent。
+
 负责人在本机终端处理审核项。每条命令像 sudo 一样从终端读取 hub 用户的密码，没有终端时拒绝执行：
 
 ```bash
