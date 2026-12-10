@@ -372,7 +372,7 @@ max_req_per_min = 600
 - **控制台**：Vue 3、Vite、TypeScript 与 vue-router，不使用 UI 组件库，测试使用 Vitest。构建产物由 hub 以静态文件形式提供，控制台与 hub 之间使用 JSON API，以 HttpOnly cookie 维持登录会话。
 - **存储**：SQLite（`Microsoft.Data.Sqlite`）。
 - **配置**：TOML（Tomlyn）。
-- **命令行解析**：`mailbox` 使用 `System.CommandLine`。响应文件（以 `@` 开头的参数）与指令（以 `[` 开头的参数）均关闭，因为消息的主题与正文可能以这些字符开头。
+- **命令行解析**：`mailbox`、`mailbox-hub` 与 `mailboxd` 均使用 `System.CommandLine`。响应文件（以 `@` 开头的参数）与指令（以 `[` 开头的参数）均关闭，因为消息的主题与正文可能以这些字符开头。`mailbox-hub serve` 与 `mailboxd` 自行处理终止信号，不使用 `System.CommandLine` 的信号处理。
 - **文件操作的平台**：Linux（x64、arm64）、macOS（arm64）与 Windows。`O_NOFOLLOW` 等系统调用通过 `LibraryImport` 直接调用 C 库或 Win32 API，不引入第三方依赖。
 - **本地 IPC**：Unix domain socket。.NET 在 Windows 10 及以上版本同样支持，因此 WSL 与原生 Windows 均可使用。
 - **MCP**：`mailbox mcp` 子命令，基于官方 C# MCP SDK，以 stdio 提供服务。
