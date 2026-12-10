@@ -57,7 +57,7 @@ public sealed class MessagingTests : IAsyncLifetime
         _cluster.StartDaemon("ws1");
         string id = (await _cluster.MailboxAsync("ws1", "claude", "send", "--to", "codex@gpu2", "--subject", "while you were away")).FirstLine;
         await TestCluster.WaitUntilAsync(
-            async () => (await _cluster.MailboxAsync("ws1", "claude", "sent")).Output.Contains("codex@gpu2 submitted", StringComparison.Ordinal),
+            async () => (await _cluster.MailboxAsync("ws1", "claude", "sent")).Output.Contains("codex@gpu2 routed", StringComparison.Ordinal),
             "the hub stores the message");
 
         _cluster.StartDaemon("gpu2");

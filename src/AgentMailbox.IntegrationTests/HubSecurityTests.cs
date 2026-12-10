@@ -82,6 +82,8 @@ public sealed class HubSecurityTests : IAsyncLifetime
         };
         await ws1.SendAsync(new MessageSendFrame(message), TestContext.Current.CancellationToken);
         Assert.IsType<MessageSubmittedFrame>(await ws1.ReceiveAsync(TestContext.Current.CancellationToken));
+        MessageReceiptFrame routed = Assert.IsType<MessageReceiptFrame>(await ws1.ReceiveAsync(TestContext.Current.CancellationToken));
+        Assert.Equal((id, DeliveryStatus.Routed), (routed.MessageId, routed.Status));
 
         await ws1.SendAsync(new MessageAckFrame(id, DeliveryStatus.Read, "codex"), TestContext.Current.CancellationToken);
         await ws1.SendAsync(new MessageAckFrame(id, DeliveryStatus.Delivered), TestContext.Current.CancellationToken);

@@ -3,6 +3,7 @@ using AgentMailbox.Daemon;
 using AgentMailbox.Daemon.Configuration;
 using AgentMailbox.Hub;
 using AgentMailbox.Hub.Authentication;
+using AgentMailbox.Hub.Review;
 using AgentMailbox.Hub.Storage;
 
 using Microsoft.AspNetCore.Builder;
@@ -135,6 +136,16 @@ internal sealed class TestCluster : IAsyncDisposable
     /// Returns the path of the token file of <paramref name="machineId"/>.
     /// </summary>
     public string TokenPath(string machineId) => Path.Combine(MachineDirectory(machineId), "token");
+
+    /// <summary>
+    /// The store of the running hub.
+    /// </summary>
+    public HubStore HubStore => Hub.Services.GetRequiredService<HubStore>();
+
+    /// <summary>
+    /// The review service of the running hub.
+    /// </summary>
+    public ReviewService Review => Hub.Services.GetRequiredService<ReviewService>();
 
     private WebApplication Hub => _hub ?? throw new InvalidOperationException("The hub is not started.");
 

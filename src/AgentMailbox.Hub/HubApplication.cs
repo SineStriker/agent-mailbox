@@ -1,6 +1,7 @@
 using System.Net.WebSockets;
 
 using AgentMailbox.Hub.Authentication;
+using AgentMailbox.Hub.Review;
 using AgentMailbox.Hub.Routing;
 using AgentMailbox.Hub.Storage;
 using AgentMailbox.Protocol;
@@ -28,6 +29,9 @@ internal static class HubApplication
         configureLogging?.Invoke(builder.Logging);
         builder.Services.AddSingleton(new HubStore(options.DatabasePath));
         builder.Services.AddSingleton<ConnectionRegistry>();
+        builder.Services.AddSingleton<Dispatcher>();
+        builder.Services.AddSingleton<PolicyEvaluator>();
+        builder.Services.AddSingleton<ReviewService>();
         builder.Services.AddSingleton<MessageRouter>();
 
         WebApplication app = builder.Build();

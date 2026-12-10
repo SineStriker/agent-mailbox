@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 
+using AgentMailbox.Hub.Review;
 using AgentMailbox.Protocol.Addressing;
 using AgentMailbox.Protocol.Messages;
 using AgentMailbox.Protocol.Serialization;
@@ -10,13 +11,20 @@ using Microsoft.Data.Sqlite;
 namespace AgentMailbox.Hub.Storage;
 
 /// <summary>
-/// Persists machines, messages and per-recipient delivery states of the hub in SQLite.
+/// Persists machines, messages, per-recipient delivery states, accounts, policies and review items of the hub in SQLite.
 /// </summary>
 /// <remarks>
+/// <para>
 /// All methods are thread-safe. Operations are serialized by one lock because the hub handles a
 /// small number of machines and SQLite permits one writer at a time.
+/// </para>
+/// <para>
+/// The <c>messages</c> table keeps each message as submitted, which identifies a resubmission. The
+/// <c>copies</c> table keeps the content that each recipient machine receives, which differs from the
+/// submitted message after an owner edits it in review.
+/// </para>
 /// </remarks>
-internal sealed class HubStore : IDisposable
+internal sealed partial class HubStore : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly Lock _lock = new();
@@ -53,6 +61,51 @@ internal sealed class HubStore : IDisposable
                 PRIMARY KEY (message_id, recipient)
             );
             CREATE INDEX IF NOT EXISTS recipients_by_machine ON recipients (machine, status);
+            CREATE TABLE IF NOT EXISTS copies (
+                message_id TEXT NOT NULL REFERENCES messages (id),
+                machine TEXT NOT NULL,
+                json TEXT NOT NULL,
+                PRIMARY KEY (message_id, machine)
+            );
+            CREATE TABLE IF NOT EXISTS users (
+                name TEXT PRIMARY KEY,
+                password_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS owners (
+                machine TEXT NOT NULL REFERENCES machines (id) ON DELETE CASCADE,
+                user_name TEXT NOT NULL REFERENCES users (name) ON DELETE CASCADE,
+                PRIMARY KEY (machine, user_name)
+            );
+            CREATE TABLE IF NOT EXISTS policies (
+                machine TEXT PRIMARY KEY REFERENCES machines (id) ON DELETE CASCADE,
+                json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS review_items (
+                id TEXT PRIMARY KEY,
+                message_id TEXT NOT NULL REFERENCES messages (id),
+                stage TEXT NOT NULL,
+                machine TEXT NOT NULL,
+                status TEXT NOT NULL,
+                content_json TEXT NOT NULL,
+                edited_json TEXT,
+                decided_by TEXT,
+                decided_at TEXT,
+                comment TEXT,
+                created_at TEXT NOT NULL,
+                UNIQUE (message_id, stage, machine)
+            );
+            CREATE INDEX IF NOT EXISTS review_items_by_machine ON review_items (machine, status);
+            """);
+
+        // Databases of milestone M1 keep undelivered recipients in the state submitted without a copy.
+        // They passed no review, therefore they are routed with the submitted content.
+        Execute("""
+            INSERT OR IGNORE INTO copies (message_id, machine, json)
+                SELECT DISTINCT r.message_id, r.machine, m.json FROM recipients r JOIN messages m ON m.id = r.message_id
+                WHERE r.status = 'submitted';
+            UPDATE recipients SET status = 'routed' WHERE status = 'submitted';
             """);
     }
 
@@ -130,12 +183,15 @@ internal sealed class HubStore : IDisposable
     }
 
     /// <summary>
-    /// Stores a submitted message with the state <see cref="DeliveryStatus.Submitted"/> for every recipient.
+    /// Stores a submitted message and applies the result of the policy evaluation in one transaction.
     /// </summary>
-    /// <returns>The outcome of the insertion.</returns>
-    public InsertOutcome InsertMessage(MailMessage message)
+    /// <param name="message">The submitted message.</param>
+    /// <param name="outboundReview">Whether the outbound policy holds the message for review.</param>
+    /// <param name="inboundReviewMachines">The recipient machines whose inbound policy holds the message. Ignored if <paramref name="outboundReview"/> is <see langword="true"/>.</param>
+    /// <returns>The outcome of the insertion. An existing message is left unchanged.</returns>
+    public InsertOutcome InsertMessage(MailMessage message, bool outboundReview, IReadOnlySet<string> inboundReviewMachines)
     {
-        string json = JsonSerializer.Serialize(message, ProtocolJsonContext.Default.MailMessage);
+        string json = SerializeMessage(message);
         lock (_lock)
         {
             using (SqliteCommand existing = Command("SELECT json FROM messages WHERE id = $id", ("$id", message.Id)))
@@ -147,20 +203,15 @@ internal sealed class HubStore : IDisposable
             }
 
             using SqliteTransaction transaction = _connection.BeginTransaction();
-            string now = Now();
-            using (SqliteCommand insert = Command(
-                "INSERT INTO messages (id, sender, sender_machine, json, submitted_at) VALUES ($id, $sender, $machine, $json, $now)",
-                ("$id", message.Id), ("$sender", message.From.ToString()), ("$machine", message.From.Machine), ("$json", json), ("$now", now)))
+            InsertMessageRows(message, json, "submitted");
+            if (outboundReview)
             {
-                insert.ExecuteNonQuery();
+                Run("UPDATE recipients SET status = 'outbound_review' WHERE message_id = $id", ("$id", message.Id));
+                InsertReviewItem(message.Id, ReviewStage.Outbound, message.From.Machine, json);
             }
-
-            foreach (AgentAddress recipient in message.AllRecipients())
+            else
             {
-                using SqliteCommand insert = Command(
-                    "INSERT INTO recipients (message_id, recipient, machine, status, notified_status, updated_at) VALUES ($id, $recipient, $machine, 'submitted', 'submitted', $now)",
-                    ("$id", message.Id), ("$recipient", recipient.ToString()), ("$machine", recipient.Machine), ("$now", now));
-                insert.ExecuteNonQuery();
+                RouteToMachines(message.Id, json, inboundReviewMachines);
             }
 
             transaction.Commit();
@@ -169,7 +220,7 @@ internal sealed class HubStore : IDisposable
     }
 
     /// <summary>
-    /// Returns the messages that have at least one recipient on <paramref name="machineId"/> in the state <see cref="DeliveryStatus.Submitted"/>, oldest first.
+    /// Returns the copies routed to <paramref name="machineId"/> that its daemon has not acknowledged, oldest first.
     /// </summary>
     public IReadOnlyList<MailMessage> PendingDeliveries(string machineId)
     {
@@ -177,9 +228,10 @@ internal sealed class HubStore : IDisposable
         {
             using SqliteCommand command = Command(
                 """
-                SELECT m.json FROM messages m
-                WHERE m.id IN (SELECT message_id FROM recipients WHERE machine = $machine AND status = 'submitted')
-                ORDER BY m.id
+                SELECT c.json FROM copies c
+                WHERE c.machine = $machine
+                    AND EXISTS (SELECT 1 FROM recipients r WHERE r.message_id = c.message_id AND r.machine = c.machine AND r.status = 'routed')
+                ORDER BY c.message_id
                 """,
                 ("$machine", machineId));
             return ReadStrings(command).Select(DeserializeMessage).ToList();
@@ -187,7 +239,33 @@ internal sealed class HubStore : IDisposable
     }
 
     /// <summary>
-    /// Changes the state of every recipient of a message on <paramref name="machineId"/> from submitted to delivered.
+    /// Returns the copies of a message whose recipients are routed and not yet acknowledged, with their machines.
+    /// </summary>
+    public IReadOnlyList<(string Machine, MailMessage Copy)> RoutedCopies(string messageId)
+    {
+        lock (_lock)
+        {
+            using SqliteCommand command = Command(
+                """
+                SELECT c.machine, c.json FROM copies c
+                WHERE c.message_id = $id
+                    AND EXISTS (SELECT 1 FROM recipients r WHERE r.message_id = c.message_id AND r.machine = c.machine AND r.status = 'routed')
+                ORDER BY c.machine
+                """,
+                ("$id", messageId));
+            using SqliteDataReader reader = command.ExecuteReader();
+            var copies = new List<(string, MailMessage)>();
+            while (reader.Read())
+            {
+                copies.Add((reader.GetString(0), DeserializeMessage(reader.GetString(1))));
+            }
+
+            return copies;
+        }
+    }
+
+    /// <summary>
+    /// Changes the state of every recipient of a message on <paramref name="machineId"/> from routed to delivered.
     /// </summary>
     /// <returns>The recipients whose state changed.</returns>
     public IReadOnlyList<AgentAddress> MarkDelivered(string messageId, string machineId)
@@ -195,7 +273,7 @@ internal sealed class HubStore : IDisposable
         lock (_lock)
         {
             using SqliteCommand command = Command(
-                "UPDATE recipients SET status = 'delivered', updated_at = $now WHERE message_id = $id AND machine = $machine AND status = 'submitted' RETURNING recipient",
+                "UPDATE recipients SET status = 'delivered', updated_at = $now WHERE message_id = $id AND machine = $machine AND status = 'routed' RETURNING recipient",
                 ("$id", messageId), ("$machine", machineId), ("$now", Now()));
             return ReadStrings(command).Select(AgentAddress.Parse).ToList();
         }
@@ -204,13 +282,17 @@ internal sealed class HubStore : IDisposable
     /// <summary>
     /// Changes the state of <paramref name="recipient"/> for a message to read.
     /// </summary>
-    /// <returns>Whether the state changed. Returns <see langword="false"/> if the recipient does not exist or already read the message.</returns>
+    /// <remarks>
+    /// Only a routed or delivered message can become read. A daemon therefore cannot move a message out of
+    /// review or out of the rejected state by reporting it as read.
+    /// </remarks>
+    /// <returns>Whether the state changed. Returns <see langword="false"/> if the recipient does not exist or the state does not permit the change.</returns>
     public bool MarkRead(string messageId, AgentAddress recipient)
     {
         lock (_lock)
         {
             using SqliteCommand command = Command(
-                "UPDATE recipients SET status = 'read', updated_at = $now WHERE message_id = $id AND recipient = $recipient AND status <> 'read'",
+                "UPDATE recipients SET status = 'read', updated_at = $now WHERE message_id = $id AND recipient = $recipient AND status IN ('routed', 'delivered')",
                 ("$id", messageId), ("$recipient", recipient.ToString()), ("$now", Now()));
             return command.ExecuteNonQuery() == 1;
         }
@@ -274,6 +356,21 @@ internal sealed class HubStore : IDisposable
     /// <inheritdoc />
     public void Dispose() => _connection.Dispose();
 
+    private void InsertMessageRows(MailMessage message, string json, string status)
+    {
+        string now = Now();
+        Run("INSERT INTO messages (id, sender, sender_machine, json, submitted_at) VALUES ($id, $sender, $machine, $json, $now)",
+            ("$id", message.Id), ("$sender", message.From.ToString()), ("$machine", message.From.Machine), ("$json", json), ("$now", now));
+        foreach (AgentAddress recipient in message.AllRecipients())
+        {
+            Run("INSERT INTO recipients (message_id, recipient, machine, status, notified_status, updated_at) VALUES ($id, $recipient, $machine, $status, 'submitted', $now)",
+                ("$id", message.Id), ("$recipient", recipient.ToString()), ("$machine", recipient.Machine), ("$status", status), ("$now", now));
+        }
+    }
+
+    private static string SerializeMessage(MailMessage message) =>
+        JsonSerializer.Serialize(message, ProtocolJsonContext.Default.MailMessage);
+
     private static MailMessage DeserializeMessage(string json) =>
         JsonSerializer.Deserialize(json, ProtocolJsonContext.Default.MailMessage)
             ?? throw new InvalidDataException("A stored message is null.");
@@ -298,13 +395,19 @@ internal sealed class HubStore : IDisposable
         command.ExecuteNonQuery();
     }
 
-    private SqliteCommand Command(string sql, params (string Name, string Value)[] parameters)
+    private int Run(string sql, params (string Name, string? Value)[] parameters)
+    {
+        using SqliteCommand command = Command(sql, parameters);
+        return command.ExecuteNonQuery();
+    }
+
+    private SqliteCommand Command(string sql, params (string Name, string? Value)[] parameters)
     {
         SqliteCommand command = _connection.CreateCommand();
         command.CommandText = sql;
-        foreach ((string name, string value) in parameters)
+        foreach ((string name, string? value) in parameters)
         {
-            command.Parameters.AddWithValue(name, value);
+            command.Parameters.AddWithValue(name, (object?)value ?? DBNull.Value);
         }
 
         return command;

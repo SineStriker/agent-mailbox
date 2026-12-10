@@ -1,5 +1,4 @@
-using System.Net.WebSockets;
-
+using AgentMailbox.Hub.Review;
 using AgentMailbox.Hub.Storage;
 using AgentMailbox.Protocol;
 using AgentMailbox.Protocol.Addressing;
@@ -9,7 +8,7 @@ using AgentMailbox.Protocol.Messages;
 namespace AgentMailbox.Hub.Routing;
 
 /// <summary>
-/// Handles the frames of a session and forwards messages and receipts between machines.
+/// Handles the frames of a session, applies the review policies to submitted messages and forwards messages and receipts between machines.
 /// </summary>
 /// <remarks>
 /// Every state change is stored before it is forwarded. A forwarded frame that is lost because the
@@ -18,16 +17,18 @@ namespace AgentMailbox.Hub.Routing;
 internal sealed class MessageRouter
 {
     private readonly HubStore _store;
-    private readonly ConnectionRegistry _registry;
+    private readonly PolicyEvaluator _policies;
+    private readonly Dispatcher _dispatcher;
     private readonly ILogger<MessageRouter> _logger;
 
     /// <summary>
     /// Initializes a router.
     /// </summary>
-    public MessageRouter(HubStore store, ConnectionRegistry registry, ILogger<MessageRouter> logger)
+    public MessageRouter(HubStore store, PolicyEvaluator policies, Dispatcher dispatcher, ILogger<MessageRouter> logger)
     {
         _store = store;
-        _registry = registry;
+        _policies = policies;
+        _dispatcher = dispatcher;
         _logger = logger;
     }
 
@@ -43,11 +44,7 @@ internal sealed class MessageRouter
             await session.Channel.SendAsync(new MessageDeliverFrame(message), cancellationToken);
         }
 
-        foreach (PendingReceipt receipt in _store.PendingReceipts(session.MachineId))
-        {
-            await session.Channel.SendAsync(new MessageReceiptFrame(receipt.MessageId, receipt.Recipient, receipt.Status), cancellationToken);
-            _store.MarkNotified(receipt.MessageId, receipt.Recipient, receipt.Status);
-        }
+        await _dispatcher.FlushReceiptsAsync(session.MachineId, cancellationToken);
 
         while (true)
         {
@@ -106,7 +103,11 @@ internal sealed class MessageRouter
             return;
         }
 
-        InsertOutcome outcome = _store.InsertMessage(message);
+        // Review policies are evaluated here and nowhere else, because a policy stored on the sending
+        // machine could be changed by its agents, see docs/Design.md section 7.2.
+        bool outboundReview = _policies.RequiresOutboundReview(message);
+        IReadOnlySet<string> inboundReview = outboundReview ? new HashSet<string>() : _policies.InboundReviewMachines(message);
+        InsertOutcome outcome = _store.InsertMessage(message, outboundReview, inboundReview);
         if (outcome == InsertOutcome.Conflict)
         {
             await RejectAsync(session, message.Id, ErrorCodes.DuplicateMessage,
@@ -120,11 +121,10 @@ internal sealed class MessageRouter
             return;
         }
 
-        _logger.LogInformation("Message {Id} from {From} submitted", message.Id, message.From);
-        foreach (string machine in message.AllRecipients().Select(r => r.Machine).Distinct())
-        {
-            await TrySendAsync(machine, new MessageDeliverFrame(message), cancellationToken);
-        }
+        _logger.LogInformation("Message {Id} from {From} submitted{Review}", message.Id, message.From,
+            outboundReview ? ", held for outbound review" : inboundReview.Count > 0 ? ", held for inbound review" : "");
+        await _dispatcher.DispatchAsync(message.Id, cancellationToken);
+        await _dispatcher.FlushReceiptsAsync(session.MachineId, cancellationToken);
     }
 
     private async Task HandleAckAsync(HubSession session, MessageAckFrame ack, CancellationToken cancellationToken)
@@ -153,18 +153,9 @@ internal sealed class MessageRouter
             return;
         }
 
-        string? senderMachine = _store.FindSenderMachine(ack.MessageId);
-        if (senderMachine is null)
+        if (_store.FindSenderMachine(ack.MessageId) is { } senderMachine)
         {
-            return;
-        }
-
-        foreach (AgentAddress recipient in changed)
-        {
-            if (await TrySendAsync(senderMachine, new MessageReceiptFrame(ack.MessageId, recipient, ack.Status), cancellationToken))
-            {
-                _store.MarkNotified(ack.MessageId, recipient, ack.Status);
-            }
+            await _dispatcher.FlushReceiptsAsync(senderMachine, cancellationToken);
         }
     }
 
@@ -172,30 +163,5 @@ internal sealed class MessageRouter
     {
         _logger.LogWarning("Rejected message {Id} from {Machine}: {Detail}", messageId, session.MachineId, detail);
         await session.Channel.SendAsync(new ErrorFrame(code, detail, messageId), cancellationToken);
-    }
-
-    /// <summary>
-    /// Sends <paramref name="frame"/> to <paramref name="machineId"/> if the machine is connected.
-    /// </summary>
-    /// <returns>Whether the frame was sent.</returns>
-    private async Task<bool> TrySendAsync(string machineId, Frame frame, CancellationToken cancellationToken)
-    {
-        HubSession? target = _registry.Find(machineId);
-        if (target is null)
-        {
-            return false;
-        }
-
-        try
-        {
-            await target.Channel.SendAsync(frame, cancellationToken);
-            return true;
-        }
-        catch (Exception ex) when (ex is WebSocketException or ObjectDisposedException or OperationCanceledException)
-        {
-            // The frame is resent from the store when the target reconnects.
-            _logger.LogInformation("Could not forward to {Machine}: {Reason}", machineId, ex.Message);
-            return false;
-        }
     }
 }
