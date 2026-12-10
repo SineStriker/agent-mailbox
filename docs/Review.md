@@ -120,9 +120,9 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 
 | 方法与路径 | 内容 | 成功时 |
 |---|---|---|
-| `POST /api/login` | `{"user", "password"}` | 200，返回 `{"user", "machines"}` 并设置会话 cookie |
+| `POST /api/login` | `{"user", "password"}` | 200，返回 `{"user", "machines", "admin"}` 并设置会话 cookie |
 | `POST /api/logout` | 无 | 204 |
-| `GET /api/session` | 当前用户与其负责的机器 | 200 |
+| `GET /api/session` | 当前用户、其负责的机器与是否为管理员 | 200 |
 | `GET /api/review/items` | 当前用户负责的所有机器的待审项，格式与 `review.response` 的 `entries` 相同 | 200 |
 | `POST /api/review/items/{id}/approve` | 可选 `{"subject", "body"}`，二者均省略时按原内容批准 | 204 |
 | `POST /api/review/items/{id}/reject` | 可选 `{"comment"}` | 204 |
@@ -143,7 +143,8 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 - **管理员的权限范围**：管理员管理用户、机器、负责关系，并查看全部消息与文件审计记录。管理员身份不授予审核权限：审核项与策略仍然只对负责人可见。管理员需要审核某台机器时，须先将自己设为该机器的负责人，该操作写入 hub 日志。
 - **二次验证**：管理员的每个修改操作都在请求体的 `password` 字段中携带当前用户的密码，hub 校验后才执行，与终端审核命令相同，不依赖会话。密码错误返回 401 与 `unauthorized`，并计入登录失败锁定。
 - **管理员账号的保护**：控制台中，管理员不能删除自己，不能删除其他管理员，也不能重设其他管理员的密码。这些操作只能经由 `mailbox-hub` 命令完成。
-- 非管理员访问 `/api/admin` 下的接口时返回 403 与 `access_denied`。
+- 非管理员访问 `/api/admin` 下的接口时返回 403 与 `access_denied`。hub 在每个请求时从数据库读取角色，因此 `mailbox-hub user role` 的修改对已登录的会话立即生效。
+- 新建的用户或机器已存在时返回 409 与 `already_exists`；名称、密码长度或公钥格式不符时返回 400 与 `invalid_request`。
 
 | 方法与路径 | 内容 | 成功时 |
 |---|---|---|
