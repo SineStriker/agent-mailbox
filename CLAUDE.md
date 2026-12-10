@@ -15,21 +15,24 @@ agent-mailbox 是一个供多台机器上的 coding agent 互发消息、协作�
 以下约束不可违反，也不得以调试、测试或临时方案为由绕过。
 
 1. **跨机器协议中不得出现任何命令执行能力。** hub 与 daemon 之间只允许消息和文件操作两类请求。不要添加 exec、shell、钩子回调或任何等价机制。
-2. **文件操作的权限由目标机器的 `mailboxd` 判定。** hub 只负责鉴权、路由和审计，不做权限决策。
+2. **文件操作的权限由目标机器的 `mailboxd` 判定。** hub 不做文件权限决策，审核也不能放宽目标机器的白名单与禁止列表。
 3. **路径安全检查不可放松：**
    - 只能访问配置中的具名根目录（root）；
    - 拒绝 `..`，取 realpath 后结果必须仍位于 root 内；
    - 最终打开文件时使用 `O_NOFOLLOW`，并且禁止创建符号链接；
    - 默认禁止列表必须保留，清单见 `docs/Design.md` 6.2 节。
    - 修改这部分代码时，必须同时补充或更新对应的路径逃逸测试。
-4. **agent 不得接触机器 token，也不得直连 hub。** agent 只能经过本地 `mailboxd`，否则审核会被绕过。
-5. **唤醒 agent 时，提示中不得包含消息正文。** 提示只说明新消息的数量，以防止提示注入。
+4. **审核策略由 hub 执行，不得移到 daemon 或 CLI 中判定。** 本机 agent 与负责人通常是同一个系统用户，保存在本机的策略可以被 agent 修改。hub 与 agent 同机部署时，hub 必须以独立的系统用户运行，原因相同。
+5. **每个审核操作都必须验证负责人身份。** 唯一的例外是负责人以密码开启的本地审核免密。本机确需保存凭证时，只能保存加盐哈希，并且只能保存在 root 拥有、权限为 `0600` 的文件中，处理方式与 `/etc/shadow` 相同。不得保存明文密码，不得将密码、哈希或审核会话写入 agent 所在用户可读的文件。
+6. **唤醒 agent 时，提示中不得包含消息正文。** 提示只说明新消息的数量，以防止提示注入。
 
 ## 技术栈
 
 - C#，.NET 10。`mailboxd` 与 `mailbox` 以 Native AOT 发布为单一可执行文件。
 - JSON 一律使用 `System.Text.Json` 的 source generator，不使用反射序列化，因为反射序列化与 Native AOT 不兼容。
 - 存储使用 SQLite（`Microsoft.Data.Sqlite`），配置使用 TOML（Tomlyn）。
+- `mailbox-hub` 使用 ASP.NET Core，常规部署，不要求 Native AOT。
+- 控制台使用 Vue 3、Vite 与 TypeScript，位于 `src/AgentMailbox.WebConsole/`，构建产物由 hub 以静态文件形式提供。
 - 引入新的第三方依赖之前，先确认该依赖兼容 Native AOT 与 trimming，并与作者确认。
 
 ## 代码编写
@@ -50,6 +53,7 @@ src/
   AgentMailbox.Daemon/            # executable mailboxd
   AgentMailbox.Hub/               # executable mailbox-hub (ASP.NET Core)
   AgentMailbox.Cli/               # executable mailbox, includes the mcp subcommand
+  AgentMailbox.WebConsole/        # Vue single-page application, not a .NET project
 tests/
   AgentMailbox.<项目>.Tests/
   AgentMailbox.IntegrationTests/  # hub and multiple daemons in one process
@@ -78,7 +82,7 @@ tests/
 
 - **采用正式的技术写作文体。** 注释与文档是规范性文本而非叙述。每句陈述一项事实、约束或理由，不写铺垫、感想和修辞。
 - **不拟人。** 代码、文件、格式、程序和测试不作为有意志的主语：不写 says、tells、knows、asks、wants、means、cares、decides、promises，也不写「它说」「它知道」「它想要」。改用 returns、indicates、records、specifies、reports、detects、requires、rejects，或「返回」「表示」「记录」「规定」「报告」「拒绝」。用户、作者、调用方、agent 等真实行为主体可以作主语。
-- **用术语，不用描述性转述。** 没有通用术语时，首次出现给出定义，之后始终沿用同一名称。本项目的术语（hub、daemon、root、禁止列表、待发箱、审核策略、唤醒）以 `docs/Design.md` 为准。
+- **用术语，不用描述性转述。** 没有通用术语时，首次出现给出定义，之后始终沿用同一名称。本项目的术语（hub、daemon、root、禁止列表、负责人、出站审核、入站审核、唤醒）以 `docs/Design.md` 为准。
 - **标题、分组名和列表标签用名词或名词短语。** 写 Motivation、Rationale，不写 Why、How it works。主语从句不可用，宾语从句少用。
 - **条件用 if。** 不把 where 用作条件状语。
 - **不用口语短语。** 不写 whatever else、for good、as it stands、on its own、at a glance 这类说法，改为准确的书面表达。

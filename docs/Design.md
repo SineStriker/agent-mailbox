@@ -7,52 +7,57 @@ agent-mailbox 为分布在多台机器上的 coding agent（Claude Code、Codex�
 - agent 之间互发消息、派发任务、回报结果。
 - 一个可信的文件工具以统一的接口访问本地和远程机器上的文件，支持查看、修改与同步。
 - **任何 agent 都不能在其他机器上执行命令**，这是组内的强制要求。需要在远程机器上执行的操作，只能以消息形式委托该机器上的 agent 完成。
-- agent 发出的消息和远程写入在送达前可由机器操作者审核，审核操作包括批准、编辑和驳回。审核策略也可设为自动放行。
+- agent 发出的消息和远程写入在送出前由发出方机器的负责人审核，在送达前由接收方机器的负责人审核，审核操作包括批准、编辑和驳回。两道审核均可设为自动放行。
 - 新消息到达时，系统唤醒目标 agent。
 
 ## 2. 非目标
 
 - 通用的远程 shell 或任务执行器。
-- agent 的编排与调度。任务的派发对象由 agent 或操作者确定，mailbox 只负责投递。
+- agent 的编排与调度。任务的派发对象由 agent 或负责人确定，mailbox 只负责投递。
 - v1 不考虑 hub 的高可用与多 hub 联邦。
 
 ## 3. 总体架构
 
 ```
-          ┌───────────────────────────────┐
-          │           mailbox-hub         │   中心服务器（公网或任意可达位置）
-          │ 鉴权 · 消息存储转发 · 文件请求路由 │
-          │ 审计日志 · (可选) Web 审核界面   │
-          └──────▲─────────────────▲──────┘
-      WSS 长连接 │ (由 daemon 主动连出) │ WSS 长连接
-          ┌──────┴──────┐    ┌──────┴──────┐
-          │ mailboxd    │    │ mailboxd    │  每台机器一个，以独立系统用户运行
-          │ (机器 ws1)   │    │ (机器 gpu2)  │  持有本机 token；执行本机白名单内的文件操作
-          └──▲───────▲──┘    └──▲───────▲──┘
-   agent.sock│       │review.sock  │       │
-          ┌──┴──┐ ┌──┴──┐       ┌──┴──┐ ┌──┴──┐
-          │agent│ │操作者│       │agent│ │操作者│
-          │(CLI)│ │(TUI)│       │(CLI)│ │(TUI)│
-          └─────┘ └─────┘       └─────┘ └─────┘
+                       浏览器（负责人登录）
+                              │ HTTPS
+          ┌───────────────────▼───────────────────┐
+          │              mailbox-hub              │  中心服务器（公网或任意可达位置）
+          │ 鉴权 · 消息存储转发 · 文件请求路由       │
+          │ 审核策略与审核队列 · 审计日志 · 控制台    │
+          └──────▲───────────────────────▲────────┘
+      WSS 长连接 │ (由 daemon 主动连出)     │ WSS 长连接
+          ┌──────┴──────┐          ┌──────┴──────┐
+          │ mailboxd    │          │ mailboxd    │  每台机器一个
+          │ (机器 ws1)   │          │ (机器 gpu2)  │  持有本机 token，执行本机白名单内的文件操作
+          └──▲───────▲──┘          └──▲───────▲──┘
+             │ mailbox.sock           │       │
+          ┌──┴──┐ ┌──┴──┐          ┌──┴──┐ ┌──┴──┐
+          │agent│ │负责人│          │agent│ │负责人│
+          │(CLI)│ │(TUI)│          │(CLI)│ │(TUI)│
+          └─────┘ └─────┘          └─────┘ └─────┘
 ```
 
-系统由三个程序组成，位于同一个 C# 代码库中：
+系统由三个程序和一个网页前端组成，位于同一个代码库中：
 
-| 程序 | 运行位置 | 职责 |
+| 组件 | 运行位置 | 职责 |
 |---|---|---|
-| `mailbox-hub` | 中心服务器 | 认证机器身份，存储与转发消息，将文件请求路由到目标机器，记录全局审计日志 |
-| `mailboxd` | 每台机器 | 以 WSS 主动连接 hub，为本机 agent 提供本地 socket，管理待发箱与审核，在本机白名单内执行文件操作，唤醒 agent |
-| `mailbox` | 每台机器 | 供 agent 与操作者使用的命令行工具。只与本机 `mailboxd` 通信，不直接连接 hub。也可作为 MCP server 运行（`mailbox mcp`） |
+| `mailbox-hub` | 中心服务器 | 认证机器与用户身份，存储与转发消息，将文件请求路由到目标机器，执行审核策略并保存审核队列，记录全局审计日志，托管控制台 |
+| 控制台 | 浏览器 | Vue 单页应用，由 hub 提供静态文件与 API。负责人在控制台中管理机器、设置审核策略、处理审核队列、查看消息与审计日志，见第 7 节 |
+| `mailboxd` | 每台机器 | 以 WSS 主动连接 hub，为本机 agent 与负责人提供本地 socket，在本机白名单内执行文件操作，唤醒 agent |
+| `mailbox` | 每台机器 | 供 agent 与负责人使用的命令行工具，包括终端审核界面 `mailbox review`。只与本机 `mailboxd` 通信，不直接连接 hub。也可作为 MCP server 运行（`mailbox mcp`） |
 
 ### 3.1 禁止远程执行的安全性论证
 
 - 机器之间不存在 SSH 或任何 shell 通道。跨机器协议只定义消息与文件操作两类请求，协议中没有 exec。
 - 文件操作由**目标机器的 `mailboxd`** 按**目标机器的配置**执行，hub 与发起方均无法绕过这一层。
-- agent 即使取得本机 token，也只能以本机身份发送消息和文件请求，仍然无法执行远程命令。token 隔离所防范的风险是绕过审核，见第 8 节。
+- agent 即使取得本机 token，也只能以本机身份发送消息和文件请求，仍然无法执行远程命令。审核由 hub 执行，因此持有 token 同样无法绕过审核，见第 8 节。
 
 ## 4. 身份与地址
 
+- **用户**是在 hub 上注册的人员账号，以用户名与密码登录控制台和终端审核界面。hub 只保存密码的加盐哈希。
 - **机器**以 `machine_id` 标识，例如 `ws1`、`gpu2`。每台机器在 hub 上注册一个 token，hub 只保存 token 的哈希。
+- **负责人**是对某台机器负责的用户。一台机器可以有多个负责人。只有负责人能够设置该机器的审核策略、处理该机器的审核项、签发与吊销该机器的 token。
 - **agent** 的地址形如 `agent@machine`，例如 `claude@ws1`、`codex@gpu2`、`dsh@gpu2`。
   - 同一台机器上的 agent 相互信任，权限按机器配置。agent 通过环境变量 `MAILBOX_AGENT=claude` 或参数 `--as claude` 声明身份，本地 daemon 不对此做强认证。
 - **远程路径**的格式为 `machine:root/相对路径`，例如 `gpu2:repo/src/train.py`。
@@ -83,27 +88,27 @@ agent-mailbox 为分布在多台机器上的 coding agent（Claude Code、Codex�
 
 字段设计参考 SAMP 与 mcp_agent_mail，是否与二者保持格式兼容见第 14 节。
 
-### 5.2 发送状态机
+### 5.2 投递状态机
 
 ```
-draft ──submit──▶ pending_review ──approve/edit──▶ outbox ──▶ sent ──▶ delivered ──▶ read
-                       │                                ▲
-                       └──reject(意见)──▶ rejected        │
-  (策略为 auto 时，submit 后直接进入 outbox) ─────────────────┘
+queued ──▶ submitted ──▶ outbound_review ──▶ routed ──▶ inbound_review ──▶ delivered ──▶ read
+(daemon)      (hub)            │                           │
+                               └────── 驳回 ──▶ rejected ◄──┘
 ```
 
-- `rejected`：驳回意见以系统消息的形式投递到发送方 agent 的收件箱，agent 修改后可重新提交。
-- hub 不可达时，消息保留在本地 outbox 中，连接恢复后发送。
+- `queued`：消息位于发送方 daemon 的本地队列中。hub 不可达时消息停留在此状态，连接恢复后提交。
+- 出站审核与入站审核的规则见第 7 节。审核策略为 `auto` 时，消息跳过 `outbound_review` 或 `inbound_review` 状态。
+- `rejected`：驳回意见以系统消息的形式投递到发送方 agent 的收件箱，agent 修改后可重新提交。入站驳回的意见同样投递给发送方 agent。
 - hub 将投递回执与已读回执回传给发送方。
 
 ### 5.3 本地存储
 
-daemon 以 SQLite 保存消息状态，同时将每条消息导出为 Maildir 风格的文件，以便操作者直接查看：
+daemon 以 SQLite 保存消息状态，同时将每条消息导出为 Maildir 风格的文件，以便负责人直接查看：
 
 ```
 ~mailbox/data/
   inbox/<agent>/<id>.md
-  outbox/  pending/  sent/  rejected/
+  queued/  sent/  rejected/
   audit.log            # JSONL
 ```
 
@@ -151,50 +156,109 @@ mailbox fs sync ws1:repo/src/ gpu2:repo/src/ --dry-run
 
 ### 6.3 远程写入的审核
 
-远程写入使用与消息发送相同的审核策略，**默认为 `auto`**。策略为 `review` 时，写请求进入**目标机器**的审核队列，由目标机器的操作者查看 diff 后处理。发起方等待至请求被处理或超时。
+远程写入与消息经过相同的两道审核，**默认均为 `auto`**：出站审核由发起方机器的负责人处理，入站审核由目标机器的负责人处理。审核项附带写入内容的 diff。发起方等待至请求被处理或超时。
+
+审核在 hub 上进行，目标机器的 daemon 只接收已通过审核的写请求。6.2 节的检查在审核之后仍由目标机器执行，审核不能放宽白名单与禁止列表。
 
 ## 7. 审核
 
-### 7.1 策略配置
+### 7.1 两道审核
 
-审核策略按机器配置，并可按规则细化：
+| 审核 | 拦截对象 | 审核人与策略设置人 |
+|---|---|---|
+| 出站审核 | 本机 agent 发出的消息与远程写入请求 | 发出方机器的负责人 |
+| 入站审核 | 其他机器发给本机 agent 的消息，以及其他机器对本机文件的写入请求 | 接收方机器的负责人 |
 
-```toml
-[review]
-default = "auto"                 # auto | review
+审核责任按机器归属划分。例如同事在家中的机器 `home-bob` 上指挥 agent，向公司机器 `office1` 上的 agent 派发任务：该消息的出站审核由 `home-bob` 的负责人（同事）处理，入站审核由 `office1` 的负责人处理。任何负责人都看不到也无法处理其他机器的审核项。
 
-[[review.rule]]                  # rules are evaluated in order, the first match applies
-match = { from_agent = "dsh" }
-policy = "review"
+### 7.2 策略
 
-[[review.rule]]
-match = { kind = "fs_write", from_machine = "gpu2" }
-policy = "review"
+审核策略按机器保存在 hub 上，只有该机器的负责人能够在控制台中修改。策略由 hub 执行，不由 daemon 执行，因为本机 agent 与负责人通常是同一个系统用户，保存在本机的策略文件可以被 agent 修改。
+
+每台机器分别设置出站策略与入站策略。每个策略包含一个默认值与一组有序规则，第一条匹配的规则生效：
+
+```jsonc
+{
+  "outbound": {
+    "default": "auto",                                   // auto | review
+    "rules": [
+      { "match": { "from_agent": "dsh" }, "policy": "review" }
+    ]
+  },
+  "inbound": {
+    "default": "auto",
+    "rules": [
+      { "match": { "kind": "task", "from_machine": "home-bob" }, "policy": "review" },
+      { "match": { "op": "fs_write" }, "policy": "auto" }
+    ]
+  }
+}
 ```
 
-### 7.2 操作者界面
+可匹配的字段包括 `from_machine`、`from_agent`、`to_agent`、`kind`（消息类型）与 `op`（`message` 或 `fs_write`）。
 
-- `mailbox review` 是一个终端界面，列出待审项，支持查看、`a` 批准、`e` 以 `$EDITOR` 编辑后批准、`r` 填写意见后驳回。
-- 出现新的待审项时发送桌面通知。Linux 使用 `notify-send`，WSL 使用 Windows toast 通知。
-- 后续版本可在 hub 上提供 Web 审核界面，操作者须登录后使用。
+### 7.3 审核入口
 
-## 8. 威胁模型与凭证隔离
+负责人可以在两个入口处理审核项。两个入口操作同一个审核队列，在一处处理的审核项会从另一处消失。
 
-**前提假设**：agent 不是恶意攻击者，但可能出错，也可能受到消息或文件内容中的提示注入。
+| 入口 | 使用方式 | 身份验证 |
+|---|---|---|
+| 控制台 | 浏览器登录 hub | 用户名与密码 |
+| 终端审核界面 | 在本机运行 `mailbox review` | 启动时输入该用户的密码 |
+
+终端审核界面的身份验证流程：
+
+1. `mailbox review` 从 `/dev/tty` 读取密码，不回显。
+2. `mailbox` 经由本机 daemon 将密码提交给 hub 验证。验证通过后，hub 返回一个短期会话。
+3. 会话只保存在 `mailbox review` 进程的内存中，不写入任何文件。进程退出或闲置超时后，会话失效。
+4. 每个审核操作都携带该会话，hub 确认该用户是该机器的负责人后执行。
+
+终端审核界面支持查看、`a` 批准、`e` 以 `$EDITOR` 编辑后批准、`r` 填写意见后驳回。出现新的审核项时，daemon 发送桌面通知，Linux 使用 `notify-send`，WSL 使用 Windows toast 通知。
+
+**本地审核免密**：负责人可以为某台机器开启终端审核免密。开启后，在该机器上运行 `mailbox review` 不需要输入密码。该选项默认关闭，开启时必须输入负责人的密码，并且只能在控制台中开启。开启后，该机器上的 agent 能够自行批准审核项，因此该选项只适用于负责人亲自看管 agent 的机器。
+
+### 7.4 控制台
+
+| 页面 | 内容 |
+|---|---|
+| 总览 | 在线机器、agent 状态、消息数量、待审数量 |
+| 审核队列 | 当前用户负责的机器的待审消息与远程写入，支持查看 diff、批准、编辑后批准、驳回 |
+| 消息 | 按会话浏览消息，支持搜索 |
+| 机器 | 注册机器，签发与吊销 token，在线状态，机器上报的 root 与唤醒配置（只读） |
+| 策略 | 出站与入站审核策略 |
+| 审计日志 | 消息与文件操作的记录，支持筛选 |
+| 用户 | 用户账号，以及用户与机器的负责关系 |
+
+控制台只显示机器上报的白名单，不能修改白名单，因为文件访问权限由目标机器判定。
+
+## 8. 威胁模型
+
+**前提假设**：
+
+- agent 不是恶意攻击者，但可能出错，也可能受到消息或文件内容中的提示注入。
+- hub 的管理员受所有负责人信任。hub 能够读取全部消息，并能够修改审核策略与审核结果。hub 被攻破时，攻击者仍然无法在任何机器上执行命令，也无法越过目标机器的白名单与禁止列表。
 
 | 风险 | 对策 |
 |---|---|
 | agent 远程执行命令 | 协议中没有 exec，见 3.1 节 |
-| agent 绕过 daemon 直连 hub，从而绕过审核 | `mailboxd` 以独立系统用户 `mailbox` 运行，token 文件权限为 `0600 mailbox:mailbox`，agent 所在用户无法读取 |
-| agent 冒充操作者批准审核 | 审核操作使用单独的 `review.sock`，隔离方案见下文 |
+| agent 修改审核策略 | 策略保存在 hub 上，修改需要负责人登录，见 7.2 节 |
+| agent 取得 token 后绕过 daemon 直连 hub | 审核由 hub 执行，直连 hub 无法绕过审核。agent 可以冒充本机身份，但不能越过本机的权限 |
+| agent 自行批准审核项 | 审核操作需要负责人密码，agent 不知道该密码，见 7.3 节 |
 | 写入文件间接导致代码执行 | 默认禁止列表，见 6.2 节 |
 | 消息内容中的提示注入 | 唤醒 agent 的提示**不包含消息正文**，只说明新消息的数量。agent 的使用说明中规定消息内容是数据而非指令来源 |
 
-**审核通道的隔离方案（待定）**：agent 与操作者通常是同一个系统用户，仅凭文件权限无法区分二者。候选方案如下：
+### 8.1 已知且暂不处理的风险
 
-- **A（推荐，v1 采用）**：`review.sock` 只允许 `mailbox-reviewers` 组访问，agent 以另一个系统用户运行。该方案隔离最彻底，但每台机器都需要额外配置。
-- **B**：审核只能在 hub 的 Web 界面上进行，操作者以密码或 SSO 登录，凭证不保存在磁盘上。
-- **C**：不做技术隔离，只在 agent 的使用说明中禁止调用 `review` 命令。该方案只能防范 agent 的无意误用，不能防范被提示注入的 agent。
+- **伪造审核界面骗取密码。** agent 与负责人是同一个系统用户时，agent 可以修改 `.bashrc` 添加别名，或替换 `PATH` 中的 `mailbox`，伪造终端审核界面以骗取负责人的密码。该行为属于有意的恶意攻击，超出本节的前提假设，因此 v1 不处理。缓解措施：将 `mailbox` 安装在 root 拥有的目录中，并在控制台中处理重要的审核项。
+- **本机 token 被 agent 读取。** daemon 与 agent 以同一个系统用户运行时，agent 可以读取 token。由于审核由 hub 执行，该风险的影响限于冒充本机身份。
+
+### 8.2 本机凭证存储
+
+本机确需保存凭证时，只保存加盐哈希，并且只保存在 root 拥有、权限为 `0600` 的文件中，处理方式与 `/etc/shadow` 相同。明文密码与审核会话不写入任何文件。agent 所在用户无法读取该文件，因此无法取得或篡改凭证。
+
+### 8.3 可选加固
+
+需要彻底隔离的机器可以让 agent 以独立的系统用户运行，并让 `mailboxd` 以系统用户 `mailbox` 运行，token 文件权限为 `0600 mailbox:mailbox`。该配置同时消除 8.1 节的两项风险，代价是每台机器都需要额外配置用户、组与目录权限。
 
 ## 9. 唤醒
 
@@ -226,7 +290,7 @@ target = "agents:dsh"             # tmux session:window
 | `tmux` | 以 `tmux send-keys` 向 agent 的交互会话输入提示 | 所有交互式 agent，作为后备方案 |
 | `none` | 只记录，不唤醒 | 不需要唤醒的 agent |
 
-`exec` 模式下 agent 的权限级别（例如是否跳过权限确认）由操作者在 `cmd` 中指定，mailbox 不预设该权限。
+`exec` 模式下 agent 的权限级别（例如是否跳过权限确认）由负责人在 `cmd` 中指定，mailbox 不预设该权限。
 
 ## 10. hub 与 daemon 之间的协议
 
@@ -235,14 +299,25 @@ target = "agents:dsh"             # tmux session:window
 
 | 方向 | 帧类型 |
 |---|---|
-| daemon → hub | `msg.send`、`msg.ack`（已投递或已读）、`fs.request`、`fs.response`、`ping` |
-| hub → daemon | `msg.deliver`、`msg.receipt`、`fs.request`（转发给目标机器）、`fs.response`、`error` |
+| daemon → hub | `msg.send`、`msg.ack`（已投递或已读）、`fs.request`、`fs.response`、`review.login`、`review.list`、`review.action`、`ping` |
+| hub → daemon | `msg.deliver`、`msg.receipt`、`fs.request`（转发给目标机器）、`fs.response`、`review.session`、`review.items`、`review.notify`、`error` |
 
 - 文件请求是同步的。hub 只负责路由，不缓存文件内容。目标机器离线时，hub 立即返回 `target_offline`。
 - 大文件分块传输，每块不超过 1 MiB，传输完成后以 sha256 校验整个文件。
 - hub 只做身份认证、路由与审计，**不做权限判定**，权限由目标机器判定。hub 可额外配置机器之间是否允许发起请求的粗粒度开关。
 
-## 11. 机器配置示例
+## 11. 部署
+
+### 11.1 部署形态
+
+| 形态 | 说明 |
+|---|---|
+| 独立服务器 | hub 运行在一台不运行 agent 的服务器上，适用于多人协作 |
+| 与 agent 同机 | hub 运行在某台 agent 机器上，适用于个人使用两三台机器的场景。其他机器通过内网地址或 frp 等端口映射访问 hub |
+
+**与 agent 同机部署时，`mailbox-hub` 必须以独立的系统用户运行**，数据目录只允许该用户访问。否则同一台机器上的 agent 可以直接修改 hub 的数据库，从而篡改审核策略与审核队列。
+
+### 11.2 机器配置示例
 
 ```toml
 machine_id = "gpu2"
@@ -259,16 +334,16 @@ deny_extra = ["data/raw/**"] # appended to the default deny list
 [limits]
 max_file_bytes = 20_000_000
 max_req_per_min = 600
-
-[review]
-default = "auto"
 ```
+
+审核策略不在本机配置中，见 7.2 节。
 
 ## 12. 技术选型
 
 - **语言**：C#，目标框架 .NET 10（LTS）。
   - `mailboxd` 与 `mailbox` 以 Native AOT 编译为单一可执行文件。JSON 统一使用 `System.Text.Json` 的 source generator，以兼容 Native AOT。
-  - `mailbox-hub` 使用 ASP.NET Core（Kestrel 与 WebSocket），可以 AOT 发布，也可以常规部署。
+  - `mailbox-hub` 使用 ASP.NET Core（Kestrel 与 WebSocket），常规部署，不要求 Native AOT。
+- **控制台**：Vue 3、Vite 与 TypeScript。组件库待定，见第 14 节。构建产物由 hub 以静态文件形式提供，控制台与 hub 之间使用 JSON API，以 HttpOnly cookie 维持登录会话。
 - **存储**：SQLite（`Microsoft.Data.Sqlite`）。
 - **配置**：TOML（Tomlyn）。
 - **本地 IPC**：Unix domain socket。.NET 在 Windows 10 及以上版本同样支持，因此 WSL 与原生 Windows 均可使用。
@@ -283,6 +358,7 @@ src/
   AgentMailbox.Daemon/            # mailboxd
   AgentMailbox.Hub/               # mailbox-hub
   AgentMailbox.Cli/               # mailbox, includes the mcp subcommand
+  AgentMailbox.WebConsole/        # Vue single-page application served by the hub
 tests/
   AgentMailbox.Protocol.Tests/
   AgentMailbox.FileSystem.Tests/  # path escape, symbolic link and deny list tests
@@ -295,15 +371,17 @@ tests/
 |---|---|---|---|
 | `AgentMailbox.Protocol` | 类库 | 消息模型，地址类型（`AgentAddress`、`MachineId`、`RemotePath`）及其解析，hub 与 daemon 之间的帧（`Frames/`），CLI 与 daemon 之间的本地 IPC 消息（`Local/`），`JsonSerializerContext` | 无 |
 | `AgentMailbox.FileSystem` | 类库 | root 解析，路径规范化，`O_NOFOLLOW` 打开，禁止列表，各项文件操作的实现 | 无 |
-| `AgentMailbox.Daemon` | 可执行，输出名 `mailboxd` | `HubConnection/`、`Outbox/`、`Review/`、`Wake/`、`LocalServer/`、`Configuration/`、`Storage/` | Protocol、FileSystem |
-| `AgentMailbox.Hub` | 可执行，输出名 `mailbox-hub` | `Authentication/`、`Routing/`、`Storage/`、`Audit/` | Protocol |
-| `AgentMailbox.Cli` | 可执行，输出名 `mailbox` | `Commands/`、`Mcp/` | Protocol |
+| `AgentMailbox.Daemon` | 可执行，输出名 `mailboxd` | `HubConnection/`、`Outbox/`、`Wake/`、`LocalServer/`、`Configuration/`、`Storage/` | Protocol、FileSystem |
+| `AgentMailbox.Hub` | 可执行，输出名 `mailbox-hub` | `Authentication/`、`Routing/`、`Review/`、`Accounts/`、`ConsoleApi/`、`Storage/`、`Audit/` | Protocol |
+| `AgentMailbox.Cli` | 可执行，输出名 `mailbox` | `Commands/`（包括终端审核界面）、`Mcp/` | Protocol |
+| `AgentMailbox.WebConsole` | Vue 项目，不是 .NET 项目 | 控制台页面，构建产物复制到 hub 的 `wwwroot/` | hub 的 JSON API |
 
 ### 12.2 划分理由
 
 - **`FileSystem` 独立成项目**，因为该项目承载安全底线，独立后可以集中测试。该项目不依赖 `Protocol`，协议请求与文件操作之间的转换由 `Daemon` 完成。
 - **`Cli` 与 `Hub` 只依赖 `Protocol`**，因此在编译期即无法取得文件操作的实现。远程请求只能交由目标机器的 daemon 执行，与 6.2 节的权限判定规则一致。
-- 审核与唤醒只由 daemon 使用，暂时作为 `Daemon` 的子目录，出现复用需求时再拆分。
+- 审核策略与审核队列位于 `Hub`，因为审核由 hub 执行，见 7.2 节。
+- 唤醒只由 daemon 使用，暂时作为 `Daemon` 的子目录，出现复用需求时再拆分。
 - MCP 暂时位于 `Cli/Mcp/`。官方 MCP SDK 与 Native AOT 的兼容性确认之后，再决定是否独立成项目。
 - 测试项目直接引用可执行项目，不为每个程序另设库项目。
 
@@ -312,16 +390,16 @@ tests/
 | 阶段 | 内容 | 验收标准 |
 |---|---|---|
 | M1 | hub、daemon 与 CLI 的基本收发：`send`、`inbox`、`read`、`reply`，token 鉴权，离线排队 | 两台机器或两个容器上的 agent 能够互发消息 |
-| M2 | 审核：待发箱、`mailbox review` 终端界面、策略规则、驳回意见回传 | 策略为 `review` 时，操作者能够编辑消息后发出 |
+| M2 | 用户与负责人，控制台的登录、机器、策略、审核队列页面，出站与入站审核，终端审核界面，本地审核免密，驳回意见回传 | 两台机器的负责人分别审核出站与入站消息，在控制台与终端中均能编辑后批准，未登录时无法批准 |
 | M3 | 只读文件操作：`stat`、`ls`、`cat`、`grep`、`diff`，具名根目录与路径安全检查，审计日志 | 路径逃逸测试全部通过 |
-| M4 | 写入文件操作：`write`、`patch`、`sync`，乐观并发控制，禁止列表，远程写入审核 | 禁止列表测试全部通过，并发写入冲突被正确拒绝 |
+| M4 | 写入文件操作：`write`、`patch`、`sync`，乐观并发控制，禁止列表，远程写入的两道审核 | 禁止列表测试全部通过，并发写入冲突被正确拒绝 |
 | M5 | 唤醒：`exec`、`wait`、`tmux` 三种模式 | Claude Code 与 Codex 能够被唤醒，dsh 至少能以 `tmux` 模式唤醒 |
-| M6 | MCP server、hub 的 Web 审核界面、文件预留（lease，参考 mcp_agent_mail） | 待定 |
+| M6 | MCP server，控制台的总览、消息、审计日志页面，文件预留（lease，参考 mcp_agent_mail） | 待定 |
 
 ## 14. 待定事项
 
-1. 审核通道的隔离采用第 8 节中的方案 A、B 还是 C。
-2. hub 的部署位置，以及 TLS 证书的签发方式。
-3. DeepSeek harness 是否支持以非交互方式恢复会话。该能力决定 dsh 能否使用 `exec` 模式。
-4. 消息格式是否与 SAMP 或 mcp_agent_mail 保持兼容，以便与这些工具互通。
-5. v1 是否提供 `rm`。
+1. TLS 证书的签发方式，尤其是与 agent 同机部署、经由 frp 访问时的证书方案。
+2. DeepSeek harness 是否支持以非交互方式恢复会话。该能力决定 dsh 能否使用 `exec` 模式。
+3. 消息格式是否与 SAMP 或 mcp_agent_mail 保持兼容，以便与这些工具互通。
+4. v1 是否提供 `rm`。
+5. 控制台的组件库。
