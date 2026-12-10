@@ -8,7 +8,7 @@
 |---|---|
 | M2a | hub 侧审核核心：用户与负责人、策略、审核队列、投递状态机、驳回通知，以及 `mailbox-hub` 的管理命令 |
 | M2b | `review.*` 帧、daemon 转发、终端审核命令 `mailbox review`、登录失败锁定 |
-| M2c | 控制台的 JSON API 与 Vue 页面 |
+| M2c | 控制台：M2c-1 为 JSON API，M2c-2 为 Vue 页面 |
 | M2d | 本地审核免密 |
 
 ## 2. 用户与负责人
@@ -113,7 +113,32 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 
 包含密码的帧与本地请求在 `ToString()` 中省略密码，防止密码经日志泄漏。
 
-## 8. 待定事项
+## 8. 控制台 API
+
+控制台 API 位于 `/api` 下，请求与响应为 JSON，属性名采用 `snake_case`。错误响应的格式为 `{"code": "...", "detail": "..."}`。
+
+| 方法与路径 | 内容 | 成功时 |
+|---|---|---|
+| `POST /api/login` | `{"user", "password"}` | 200，返回 `{"user", "machines"}` 并设置会话 cookie |
+| `POST /api/logout` | 无 | 204 |
+| `GET /api/session` | 当前用户与其负责的机器 | 200 |
+| `GET /api/review/items` | 当前用户负责的所有机器的待审项，格式与 `review.response` 的 `entries` 相同 | 200 |
+| `POST /api/review/items/{id}/approve` | 可选 `{"subject", "body"}`，二者均省略时按原内容批准 | 204 |
+| `POST /api/review/items/{id}/reject` | 可选 `{"comment"}` | 204 |
+| `GET /api/machines` | 当前用户负责的机器，含 `online` 与 `pending_reviews` | 200 |
+| `GET /api/machines/{id}/policy` | 该机器的策略；未设置时返回全部为 `auto` 的策略 | 200 |
+| `PUT /api/machines/{id}/policy` | 完整的策略 JSON，规则与 `mailbox-hub policy set` 相同 | 200，返回规范化后的策略 |
+
+- **会话**：登录成功后，hub 生成 32 字节随机令牌，经名为 `mailbox_session` 的 cookie 下发，属性为 `HttpOnly`、`SameSite=Strict`、`Path=/`，请求经 HTTPS 到达时另加 `Secure`。hub 只在内存中保存令牌的 SHA-256 哈希。会话在以下情况结束：闲置 15 分钟、登录满 12 小时、登出、hub 重启、该用户的密码被修改或用户被删除。后两项在每个请求时检查，因为管理命令在另一个进程中执行。
+- **跨站请求伪造**：`GET` 以外的请求必须带有请求头 `X-Mailbox-Console`，否则返回 403 与 `csrf`，登录请求同样如此。跨站页面添加自定义请求头需要经过 CORS 预检，而 hub 不批准任何预检，因此该检查不依赖 cookie 的 `SameSite` 属性。
+- **登录失败锁定**与终端审核命令共用一套计数，见第 2 节。错误码为 `unauthorized`（401）与 `rate_limited`（429）。
+- **负责人校验**：审核项与策略只对负责人可见。不存在、不属于该用户的机器与审核项一律返回 404 与 `not_found`。已被处理的审核项返回 409 与 `already_decided`；编辑违反限制、请求体格式错误或含有未知字段时返回 400 与 `invalid_request`。编辑请求只接受 `subject` 与 `body`，含有其他字段的请求被拒绝。
+- 与终端审核命令不同，控制台可以处理当前用户负责的所有机器的审核项。
+- 所有 API 响应带有 `Cache-Control: no-store`。请求体不超过 4 MiB。
+
+## 9. 待定事项
 
 1. 出现新审核项时的桌面通知（`notify-send` 与 WSL toast）推迟到 M2b 之后实施。
-2. 密码随审核请求经 hub 连接传输，因此 hub 连接必须使用 WSS。TLS 证书方案仍属 `docs/Design.md` 第 14 节的待定事项。
+2. 密码随审核请求经 hub 连接传输，控制台也以密码登录，因此跨网络部署时 hub 连接与控制台都必须使用 TLS。TLS 证书方案仍属 `docs/Design.md` 第 14 节的待定事项。
+3. hub 位于终止 TLS 的反向代理之后时，hub 收到的是 HTTP 请求，会话 cookie 不带 `Secure`。是否信任代理的 `X-Forwarded-Proto` 随证书方案一并确定。
+4. 控制台的用户管理、机器注册与审计日志页面需要区分管理员与普通负责人，管理员角色尚未定义。
