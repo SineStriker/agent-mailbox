@@ -134,7 +134,20 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 - **登录失败锁定**与终端审核命令共用一套计数，见第 2 节。错误码为 `unauthorized`（401）与 `rate_limited`（429）。
 - **负责人校验**：审核项与策略只对负责人可见。不存在、不属于该用户的机器与审核项一律返回 404 与 `not_found`。已被处理的审核项返回 409 与 `already_decided`；编辑违反限制、请求体格式错误或含有未知字段时返回 400 与 `invalid_request`。编辑请求只接受 `subject` 与 `body`，含有其他字段的请求被拒绝。
 - 与终端审核命令不同，控制台可以处理当前用户负责的所有机器的审核项。
-- 所有 API 响应带有 `Cache-Control: no-store`。请求体不超过 4 MiB。
+- 所有 API 响应带有 `Cache-Control: no-store`。请求体不超过 4 MiB。`/api` 下未定义的路径返回 404 与 `not_found`。
+
+### 8.1 页面
+
+控制台页面由 hub 从可执行文件旁的 `wwwroot/` 提供。没有扩展名且不匹配任何端点的路径返回 `index.html`，由前端路由处理。
+
+| 路径 | 内容 |
+|---|---|
+| `/login` | 登录。登录后返回 `next` 参数指定的页面，该参数只接受本站路径 |
+| `/` | 当前用户负责的机器、在线状态与待审数量 |
+| `/review` | 审核队列：查看、批准、编辑后批准、驳回。未在编辑或驳回时每 10 秒刷新 |
+| `/policy/<机器>` | 以 JSON 查看与修改该机器的策略 |
+
+hub 的所有响应带有以下安全响应头：内容安全策略 `default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`，以及 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`。消息正文与主题只作为文本显示。
 
 ## 9. 待定事项
 

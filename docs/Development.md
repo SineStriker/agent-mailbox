@@ -66,4 +66,13 @@ src/
 - **确认测试通过之前，先确认构建的退出码为 0。**
 - 新增测试后确认断言确实被执行，空的测试集同样会「通过」。
 - 区分断言的是当前行为还是设计意图，测试可能只是将缺陷固化了下来。
-- **完成一项行为的测试后，将缺陷放回，确认测试会失败。** 修改一行、重新构建、运行、还原。安全底线相关的测试必须执行这一步。
+- **完成一项行为的测试后，将缺陷放回，确认测试会失败。** 修改一行、重新构建、运行、还原。安全底线相关的测试必须执行这一步。缺陷还原后重新构建，再运行真实程序，否则运行的仍是带缺陷的二进制。
+
+## 控制台前端
+
+- `src/AgentMailbox.WebConsole/` 是 Vue 3 与 TypeScript 项目，依赖由 `package.json` 与 `package-lock.json` 固定。需要 Node.js LTS。
+- 在该目录下执行 `npm ci` 安装依赖，`npm run build` 进行类型检查并构建到 `src/AgentMailbox.Hub/wwwroot/`，`npm test` 运行 Vitest 测试，`npm run dev` 启动开发服务器并将 `/api` 转发到环境变量 `MAILBOX_HUB_URL` 指定的 hub（默认 `http://127.0.0.1:8080`）。
+- `wwwroot/` 是构建产物，不纳入版本控制。hub 构建时将其复制到输出目录，hub 从可执行文件旁的 `wwwroot/` 提供页面。`dotnet build` 不依赖 Node.js，未构建前端时 hub 只提供 API。
+- TypeScript 启用 `strict`、`noUncheckedIndexedAccess` 与 `exactOptionalPropertyTypes`。
+- **消息内容是不可信文本，只通过文本插值渲染，不使用 `v-html`。** hub 的内容安全策略禁止内联脚本与外部资源，构建产物不得依赖内联脚本或样式。
+- 所有 API 调用经过 `src/api.ts`，由其统一添加防跨站请求伪造的请求头并处理会话失效。

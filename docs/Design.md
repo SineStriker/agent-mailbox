@@ -355,7 +355,7 @@ max_req_per_min = 600
   - 三个程序均以依赖框架（framework-dependent）的方式发布，不使用 Native AOT。
   - JSON 统一使用 `System.Text.Json` 的 source generator，命名策略与可空规则因此只在一处定义。
   - `mailbox-hub` 使用 ASP.NET Core（Kestrel 与 WebSocket）。
-- **控制台**：Vue 3、Vite 与 TypeScript。组件库待定，见第 14 节。构建产物由 hub 以静态文件形式提供，控制台与 hub 之间使用 JSON API，以 HttpOnly cookie 维持登录会话。
+- **控制台**：Vue 3、Vite、TypeScript 与 vue-router，不使用 UI 组件库，测试使用 Vitest。构建产物由 hub 以静态文件形式提供，控制台与 hub 之间使用 JSON API，以 HttpOnly cookie 维持登录会话。
 - **存储**：SQLite（`Microsoft.Data.Sqlite`）。
 - **配置**：TOML（Tomlyn）。
 - **本地 IPC**：Unix domain socket。.NET 在 Windows 10 及以上版本同样支持，因此 WSL 与原生 Windows 均可使用。
@@ -413,4 +413,3 @@ src/
 2. DeepSeek harness 是否支持以非交互方式恢复会话。该能力决定 dsh 能否使用 `exec` 模式。
 3. 消息格式是否与 SAMP 或 mcp_agent_mail 保持兼容，以便与这些工具互通。
 4. v1 是否提供 `rm`。
-5. 控制台的组件库。

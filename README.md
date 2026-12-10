@@ -6,12 +6,18 @@ agent-mailbox 是一个供多台机器上的 coding agent（Claude Code、Codex 
 
 ## 构建
 
-需要 .NET 10 SDK。
+需要 .NET 10 SDK。构建控制台另需 Node.js LTS。
 
 ```bash
 cd src
 dotnet build
 dotnet test
+
+# 控制台：构建到 AgentMailbox.Hub/wwwroot/，之后重新 dotnet build 使 hub 带上页面
+cd AgentMailbox.WebConsole
+npm ci
+npm test
+npm run build
 ```
 
 ## 快速开始
@@ -74,6 +80,6 @@ mailbox review edit <item-id>                 # 以 $EDITOR 编辑主题与正�
 mailbox review reject <item-id> -m "原因"
 ```
 
-控制台尚在开发中，进度见 `docs/Status.md`。
+负责人也可以在浏览器中打开 hub 的地址，以 hub 用户登录控制台，查看各机器的状态、处理审核队列与修改审核策略。跨网络使用控制台之前必须为 hub 配置 TLS，见 `docs/Review.md` 第 9 节。
 
 hub 目前只监听 HTTP。跨越不可信网络部署时，在 hub 前放置提供 TLS 的反向代理，并将 `hub_url` 设为 `https://` 地址。
