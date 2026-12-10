@@ -10,8 +10,9 @@
 | M3b | `fs.*` 帧，daemon 的 root 配置与请求执行，hub 的路由、`target_offline` 与审计日志，见第 8 节与第 9 节 |
 | M3c | CLI 命令 `mailbox fs`，包括在 CLI 侧比较两次读取结果的 `diff`，见第 10 节 |
 | M4a | 文件系统类库的写入操作与禁止列表，见第 11 节 |
-| M4b | 写入帧、daemon 执行、hub 的两道审核与结果通知，见第 12 节 |
+| M4b | 写入操作的帧、daemon 执行、hub 判定策略。策略为 `auto` 时同步执行，需要审核时暂时返回 `review_required`，见第 12.4 节 |
 | M4c | CLI 命令 `write`、`patch`、`mkdir`、`mv`、`rm` 与 `sync`，见第 13 节 |
+| M4d | 写入的审核：hub 保存请求、预览 diff、审核入口与结果通知，见第 12.1 至 12.3 节 |
 
 ## 2. 路径
 
@@ -109,7 +110,15 @@ hub 不保存文件内容，只保存审计记录。
 {"type":"fs.response","request_id":"…","error":"symbolic_link","detail":"'out' is a symbolic link, …"}
 ```
 
-`operation` 取 `stat`、`list`、`read`、`read_lines`、`search` 之一，其他取值在反序列化时被拒绝。`list` 的 `depth` 为 1 时对应 `ls`，大于 1 时对应 `tree`。`read` 的 `data` 在 JSON 中以 Base64 编码。
+写入操作的请求与应答：
+
+```json
+{"type":"fs.request","request_id":"…","agent":"claude","target":"gpu2","source":"ws1",
+ "query":{"root":"repo","path":"src/a.py","operation":"write","content":"aW1wb3J0IG9zCg==","expected_sha256":"…"}}
+{"type":"fs.response","request_id":"…","result":{"status":{"path":"src/a.py","kind":"file"},"sha256":"…","previous_sha256":"…"}}
+```
+
+`operation` 取 `stat`、`list`、`read`、`read_lines`、`search`、`write`、`patch`、`mkdir`、`move`、`delete` 之一，其他取值在反序列化时被拒绝。写入操作的参数为 `content`（Base64）、`patch`、`expected_sha256`、`destination`（`move` 的目标路径，位于同一 root）与 `parents`（`mkdir -p`）。`list` 的 `depth` 为 1 时对应 `ls`，大于 1 时对应 `tree`。`read` 的 `data` 在 JSON 中以 Base64 编码。
 
 ### 8.4 错误码
 
@@ -124,6 +133,7 @@ hub 不保存文件内容，只保存审计记录。
 | `not_a_file`、`not_a_directory` | 路径类型与操作不符 |
 | `too_large` | 文件超过 `max_file_bytes`，或结果的 JSON 超过帧大小上限 |
 | `access_denied` | 目标机器的操作系统拒绝访问 |
+| `review_required` | 由 hub 返回：策略要求审核该写入请求，而 hub 尚不支持写入的审核（M4b 至 M4c 期间） |
 | `already_exists` | 写入操作要求路径不存在，但路径已存在（M4） |
 | `conflict` | 文件当前内容的 SHA-256 与 `expected_sha256` 不符（M4） |
 | `denied` | 路径匹配禁止列表，或该 root 未启用该操作（M4） |
@@ -136,14 +146,15 @@ hub 不保存文件内容，只保存审计记录。
 
 ### 8.5 限制
 
+- 写入内容与补丁各不超过 2 MiB，Base64 编码后仍在帧大小上限之内。
 - `max_req_per_min` 按请求方机器分别计数，默认 600，采用一分钟的滑动窗口，被拒绝的请求不计数。本机请求同样计数。
 - daemon 同时执行的文件操作不超过 4 个，其余请求排队。
 - 结果序列化后超过帧大小上限（4 MiB）减去 64 KiB 时返回 `too_large`。文件系统的限制约束的是原始内容，而 JSON 转义可能使文本膨胀至六倍，例如控制字符。
 
 ## 9. 审计
 
-- 目标 daemon 在数据目录的 `audit.log` 中逐行追加 JSON 记录，字段为 `at`、`source`、`agent`、`root`、`operation`、`path`、`result`（`ok` 或错误码）与 `sha256`（读取的文件的哈希）。Unix 上该文件以 `0600` 创建。被拒绝的请求，包括超出速率限制的请求，同样记录。
-- hub 在数据库的 `file_audit` 表中记录经其路由的请求，另含 `target` 字段。`timeout`、`target_offline` 等由 hub 返回的结果同样记录。
+- 目标 daemon 在数据目录的 `audit.log` 中逐行追加 JSON 记录，字段为 `at`、`source`、`agent`、`root`、`operation`、`path`、`result`（`ok` 或错误码）、`sha256`（读取的文件的哈希，或写入后的哈希）、`previous_sha256`（写入前的哈希）与 `destination`（`move` 的目标路径）。Unix 上该文件以 `0600` 创建。被拒绝的请求，包括超出速率限制的请求，同样记录。
+- hub 在数据库的 `file_audit` 表中记录经其路由的请求，另含 `target` 字段。M3 的数据库在启动时补充 `previous_sha256` 与 `destination` 两列。`timeout`、`target_offline` 等由 hub 返回的结果同样记录。
 - 记录中的 root 与路径取自请求，超过 4096 个字符的部分被截断。
 - 写入操作所需的操作前后哈希随 M4 加入。
 
@@ -236,7 +247,13 @@ hub 不保存文件内容，只保存审计记录。
 - 一次 `sync` 对同一台目标机器的所有写入合并为一个审核项，内含每个文件的 diff，一次批准或驳回全部。
 - 目标 daemon 逐个文件执行，每个文件单独原子替换，整体不是事务。结果通知列出每个文件的结果。
 
-### 12.4 审计
+### 12.4 M4b 的范围
+
+- 写入操作需要 root 的 `write` 授权，由目标 daemon 判定，与读取相同。授权不足时同样返回 `unknown_root`。
+- hub 对每个写入请求判定两道策略，判定顺序在目标机器是否在线之前。任一策略要求审核时，hub 返回 `review_required`，不转发请求，并在 `file_audit` 中记录该结果。M4d 实现审核之后，该情形改为保存请求并返回审核项编号。
+- 写入请求没有收件 agent 与消息类型，因此含 `to_agent` 或 `kind` 的规则不匹配写入请求。
+
+### 12.5 审计
 
 - 写入记录增加 `sha256_before` 与 `sha256_after`，与 `docs/Design.md` 第 6.2 节一致。
 - 审核项编号写入两端的审计记录。

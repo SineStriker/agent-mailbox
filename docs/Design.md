@@ -298,7 +298,7 @@ target = "agents:dsh"             # tmux session:window
 - 传输：WSS（TLS），由 daemon 主动连出，路径为 `/ws`。机器 token 置于 `Authorization: Bearer` 头中，协议版本置于 `X-Mailbox-Protocol` 头中。token 无效时 hub 返回 401，版本不符时返回 426。连接断开后 daemon 按指数退避重连，间隔为 1 至 30 秒。保活使用 WebSocket 的 ping，不另设帧。
 - 帧格式：每个 WebSocket 文本消息承载一个 JSON 帧，`type` 字段指定帧类型，属性名采用 `snake_case`，单帧不超过 4 MiB。与某条消息相关的帧以 `message_id` 关联；审核请求、文件请求与各自的应答以 `request_id` 关联。
 - 认证通过后，hub 先发送 `hello`，随后补发该机器尚未确认投递的消息，以及该机器发出的消息中尚未通知的状态变化。
-- 协议版本为 3。版本 2 在 `msg.receipt` 中加入审核相关的状态，见 5.2 节与 `docs/Review.md` 第 4 节。版本 3 加入 `fs.request` 与 `fs.response`，见 `docs/FileTool.md` 第 8 节。
+- 协议版本为 4。版本 2 在 `msg.receipt` 中加入审核相关的状态，见 5.2 节与 `docs/Review.md` 第 4 节。版本 3 加入 `fs.request` 与 `fs.response`，见 `docs/FileTool.md` 第 8 节。版本 4 加入写入操作，见 `docs/FileTool.md` 第 12 节。
 
 | 方向 | 帧类型 | 阶段 |
 |---|---|---|
@@ -342,6 +342,7 @@ path  = "/home/u/projects/foo"
 read  = ["*"]                # machines allowed to read
 write = ["ws1"]              # machines allowed to write
 deny_extra = ["data/raw/**"] # appended to the default deny list
+allow_rm = false              # whether writers may delete regular files
 
 [limits]
 max_file_bytes = 20_000_000
