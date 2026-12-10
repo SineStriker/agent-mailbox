@@ -155,8 +155,8 @@ hub 不保存文件内容，只保存审计记录。
 
 ## 9. 审计
 
-- 目标 daemon 在数据目录的 `audit.log` 中逐行追加 JSON 记录，字段为 `at`、`source`、`agent`、`root`、`operation`、`path`、`result`（`ok` 或错误码）、`sha256`（读取的文件的哈希，或写入后的哈希）、`previous_sha256`（写入前的哈希）与 `destination`（`move` 的目标路径）。Unix 上该文件以 `0600` 创建。被拒绝的请求，包括超出速率限制的请求，同样记录。
-- hub 在数据库的 `file_audit` 表中记录经其路由的请求，另含 `target` 字段。M3 的数据库在启动时补充 `previous_sha256` 与 `destination` 两列。`timeout`、`target_offline` 等由 hub 返回的结果同样记录。
+- 目标 daemon 在数据目录的 `audit.log` 中逐行追加 JSON 记录，字段为 `at`、`source`、`agent`、`root`、`operation`、`path`、`result`（`ok` 或错误码）、`sha256`（读取的文件的哈希，或写入后的哈希）、`previous_sha256`（写入前的哈希）、`destination`（`move` 的目标路径）与 `write_id`（经审核的写入的编号，见第 12.6 节）。Unix 上该文件以 `0600` 创建。被拒绝的请求，包括超出速率限制的请求，同样记录。
+- hub 在数据库的 `file_audit` 表中记录经其路由的请求，另含 `target` 字段。M3 的数据库在启动时补充 `previous_sha256` 与 `destination` 两列，M4c 的数据库补充 `write_id` 列。`timeout`、`target_offline` 等由 hub 返回的结果同样记录。
 - 记录中的 root 与路径取自请求，超过 4096 个字符的部分被截断。
 - 写入操作所需的操作前后哈希随 M4 加入。
 
@@ -258,7 +258,8 @@ hub 不保存文件内容，只保存审计记录。
 ### 12.5 审计
 
 - 写入记录中的 `previous_sha256` 与 `sha256` 分别对应 `docs/Design.md` 第 6.2 节的 `sha256_before` 与 `sha256_after`。
-- 预览请求在两端的审计记录中以 `preview` 为结果，hub 保存写入时记录 `pending_review`，审核通过后的执行按普通写入记录。审核项编号尚未写入审计记录。
+- 预览请求在两端的审计记录中以 `preview` 为结果，hub 保存写入时记录 `pending_review`，审核通过后的执行按普通写入记录。
+- 预览、保存与执行的记录均带有写入的编号 `write_id`，因此可以从任一端的审计记录追溯到审核项。hub 在预览之前分配编号，预览失败时该编号不对应任何保存的写入。`fs.request` 帧的 `write_id` 只由 hub 设置，daemon 发送的值被忽略。
 
 ### 12.6 M4d 的实现
 
