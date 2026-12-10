@@ -272,4 +272,57 @@ public sealed class HubStoreTests : IDisposable
         Assert.True(_store.SetPolicy("ws1", "{ }"));
         Assert.Equal("{ }", _store.GetPolicy("ws1"));
     }
+
+    private string HoldFileWrite(string status = StoredFileWrite.InboundReview)
+    {
+        string id = MessageId.New();
+        var write = new StoredFileWrite(id, "ws1", "claude", "gpu2",
+            new Protocol.Files.FileQuery("repo", "a.txt", Protocol.Files.FileOperation.Write, Content: [1]), status);
+        MailMessage display = Message() with { Id = id, Thread = id };
+        _store.AddFileWrite(write, display, status == StoredFileWrite.OutboundReview ? ReviewStage.Outbound : ReviewStage.Inbound,
+            status == StoredFileWrite.OutboundReview ? "ws1" : "gpu2");
+        return id;
+    }
+
+    [Fact]
+    public void ApproveFileItem_NonOwner_ReturnsNotFoundAndChangesNothing()
+    {
+        string writeId = HoldFileWrite();
+        ReviewItem item = Assert.Single(_store.PendingReviewItems("bob"));
+        Assert.Equal(writeId, item.WriteId);
+        Assert.Empty(_store.PendingReviewItems("alice"));
+
+        Assert.Equal((ReviewOutcome.NotFound, (string?)null), _store.ApproveFileItem(item.Id, "alice", inboundReview: false));
+        Assert.Equal(ReviewOutcome.NotFound, _store.RejectFileItem(item.Id, "alice", "no", Notice(Message())));
+        Assert.Equal(StoredFileWrite.InboundReview, _store.GetFileWrite(writeId)!.Status);
+
+        Assert.Equal((ReviewOutcome.Done, writeId), _store.ApproveFileItem(item.Id, "bob", inboundReview: false));
+        Assert.Equal((ReviewOutcome.AlreadyDecided, (string?)null), _store.ApproveFileItem(item.Id, "bob", inboundReview: false));
+        Assert.True(_store.ClaimFileWrite(writeId));
+        Assert.False(_store.ClaimFileWrite(writeId));
+    }
+
+    [Fact]
+    public void ApproveOutboundFileItem_WithInboundReview_CreatesInboundItem()
+    {
+        string writeId = HoldFileWrite(StoredFileWrite.OutboundReview);
+        ReviewItem outbound = Assert.Single(_store.PendingReviewItems("alice"));
+        Assert.Equal((ReviewOutcome.Done, (string?)null), _store.ApproveFileItem(outbound.Id, "alice", inboundReview: true));
+        ReviewItem inbound = Assert.Single(_store.PendingReviewItems("bob"));
+        Assert.Equal((ReviewStage.Inbound, writeId), (inbound.Stage, inbound.WriteId));
+        Assert.False(_store.ClaimFileWrite(writeId));
+    }
+
+    [Fact]
+    public void Open_FileWriteLeftExecuting_ReturnsToApproved()
+    {
+        string writeId = HoldFileWrite();
+        _store.ApproveFileItem(Assert.Single(_store.PendingReviewItems("bob")).Id, "bob", inboundReview: false);
+        Assert.True(_store.ClaimFileWrite(writeId));
+        _store.Dispose();
+
+        using var reopened = new HubStore(DatabasePath);
+        Assert.Equal(StoredFileWrite.Approved, reopened.GetFileWrite(writeId)!.Status);
+    }
 }
+

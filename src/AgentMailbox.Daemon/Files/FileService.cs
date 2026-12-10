@@ -91,18 +91,18 @@ internal sealed class FileService
             // A batch is audited as its operations, because each changes a file on its own.
             for (int i = 0; i < entries.Count; i++)
             {
-                Audit(source, agent, operations[i], entries[i].Error, entries[i].Result);
+                Audit(source, agent, operations[i], entries[i].Error, entries[i].Result, query.Preview);
             }
         }
         else
         {
-            Audit(source, agent, query, outcome.Error, outcome.Result);
+            Audit(source, agent, query, outcome.Error, outcome.Result, query.Preview);
         }
 
         return outcome;
     }
 
-    private void Audit(string source, string agent, FileQuery query, string? error, FileResult? result)
+    private void Audit(string source, string agent, FileQuery query, string? error, FileResult? result, bool preview = false)
     {
         _audit.Append(new AuditEntry(
             _time.GetUtcNow(),
@@ -111,7 +111,7 @@ internal sealed class FileService
             Truncate(query.Root),
             OperationName(query.Operation),
             Truncate(query.Path),
-            error ?? "ok",
+            error ?? (preview ? "preview" : "ok"),
             result?.Sha256 ?? result?.Status?.Sha256,
             result?.PreviousSha256,
             query.Operation == FileOperation.Move ? Truncate(query.Destination) : null));
@@ -121,6 +121,11 @@ internal sealed class FileService
     {
         try
         {
+            if (query.Preview)
+            {
+                return new FilePreviewer(_roots, _limits).Preview(source, query);
+            }
+
             if (query.Operation == FileOperation.Batch)
             {
                 return Batch(source, query);
@@ -161,18 +166,8 @@ internal sealed class FileService
     private FileOutcome Batch(string source, FileQuery query)
     {
         IReadOnlyList<FileQuery> operations = query.Operations ?? [];
-        if (operations.Count is 0 or > ProtocolConstants.MaxBatchOperations)
-        {
-            throw new ArgumentException($"A batch must contain 1 to {ProtocolConstants.MaxBatchOperations} operations.");
-        }
 
-        foreach (FileQuery operation in operations)
-        {
-            if (!operation.Operation.IsWrite() || operation.Operation == FileOperation.Batch || operation.Root != query.Root)
-            {
-                throw new ArgumentException("A batch contains only write operations other than batch, on the root of the batch.");
-            }
-        }
+        CheckBatch(query);
 
         // The root is checked once for the whole batch, so that a batch without write access fails as one request.
         _roots.Get(query.Root, source, RootAccess.Write);
@@ -197,6 +192,26 @@ internal sealed class FileService
         }
 
         return new FileOutcome(new FileResult(Results: entries));
+    }
+
+    /// <summary>
+    /// Throws if <paramref name="query"/> is not a valid batch.
+    /// </summary>
+    internal static void CheckBatch(FileQuery query)
+    {
+        IReadOnlyList<FileQuery> operations = query.Operations ?? [];
+        if (operations.Count is 0 or > ProtocolConstants.MaxBatchOperations)
+        {
+            throw new ArgumentException($"A batch must contain 1 to {ProtocolConstants.MaxBatchOperations} operations.");
+        }
+
+        foreach (FileQuery operation in operations)
+        {
+            if (!operation.Operation.IsWrite() || operation.Operation == FileOperation.Batch || operation.Root != query.Root)
+            {
+                throw new ArgumentException("A batch contains only write operations other than batch, on the root of the batch.");
+            }
+        }
     }
 
     /// <summary>

@@ -38,7 +38,8 @@ internal sealed class TestCluster : IAsyncDisposable
     /// </summary>
     /// <param name="webRoot">The directory of the console files. Default: an empty directory.</param>
     /// <param name="fileRequestTimeout">The time the hub waits for the target of a file request. Default: the hub default.</param>
-    public async Task StartHubAsync(string? webRoot = null, TimeSpan? fileRequestTimeout = null)
+    /// <param name="time">The clock of the hub. Default: the system clock.</param>
+    public async Task StartHubAsync(string? webRoot = null, TimeSpan? fileRequestTimeout = null, TimeProvider? time = null)
     {
         _hub = HubApplication.Create(
             new HubOptions(
@@ -46,7 +47,8 @@ internal sealed class TestCluster : IAsyncDisposable
                 "http://127.0.0.1:0",
                 webRoot ?? Directory.CreateDirectory(Path.Combine(_root, "wwwroot")).FullName,
                 fileRequestTimeout),
-            logging => logging.ClearProviders());
+            logging => logging.ClearProviders(),
+            time);
         await _hub.StartAsync();
         HubUrl = _hub.Services.GetRequiredService<IServer>().Features.GetRequiredFeature<IServerAddressesFeature>().Addresses.Single();
     }
@@ -202,6 +204,11 @@ internal sealed class TestCluster : IAsyncDisposable
     /// The review service of the running hub.
     /// </summary>
     public ReviewService Review => Hub.Services.GetRequiredService<ReviewService>();
+
+    /// <summary>
+    /// The services of the running hub.
+    /// </summary>
+    public IServiceProvider HubServices => Hub.Services;
 
     private WebApplication Hub => _hub ?? throw new InvalidOperationException("The hub is not started.");
 

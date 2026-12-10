@@ -22,7 +22,8 @@ internal static class HubApplication
     /// </summary>
     /// <param name="options">The hub settings.</param>
     /// <param name="configureLogging">Adjusts logging, for example to silence tests. Optional.</param>
-    public static WebApplication Create(HubOptions options, Action<ILoggingBuilder>? configureLogging = null)
+    /// <param name="time">The clock. Default: <see cref="TimeProvider.System"/>. Tests pass a clock that they can advance.</param>
+    public static WebApplication Create(HubOptions options, Action<ILoggingBuilder>? configureLogging = null, TimeProvider? time = null)
     {
         DataDirectory.Create(options.DataDirectory);
 
@@ -37,11 +38,14 @@ internal static class HubApplication
         builder.Services.AddSingleton<ConnectionRegistry>();
         builder.Services.AddSingleton<Dispatcher>();
         builder.Services.AddSingleton<PolicyEvaluator>();
-        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton(time ?? TimeProvider.System);
         builder.Services.AddSingleton<PasswordAuthenticator>();
         builder.Services.AddSingleton<ReviewService>();
         builder.Services.AddSingleton<ReviewFrameHandler>();
         builder.Services.AddSingleton<ConsoleSessionStore>();
+        builder.Services.AddSingleton<FileRequestSender>();
+        builder.Services.AddSingleton<FileReviewService>();
+        builder.Services.AddHostedService<FileWriteExpiryService>();
         builder.Services.AddSingleton<FileRouter>();
         builder.Services.AddSingleton<MessageRouter>();
 

@@ -21,13 +21,15 @@ internal sealed class MessageRouter
     private readonly Dispatcher _dispatcher;
     private readonly ReviewFrameHandler _review;
     private readonly FileRouter _files;
+    private readonly FileReviewService _fileReviews;
     private readonly ILogger<MessageRouter> _logger;
 
     /// <summary>
     /// Initializes a router.
     /// </summary>
-    public MessageRouter(HubStore store, PolicyEvaluator policies, Dispatcher dispatcher, ReviewFrameHandler review, FileRouter files, ILogger<MessageRouter> logger)
+    public MessageRouter(HubStore store, PolicyEvaluator policies, Dispatcher dispatcher, ReviewFrameHandler review, FileRouter files, FileReviewService fileReviews, ILogger<MessageRouter> logger)
     {
+        _fileReviews = fileReviews;
         _files = files;
         _store = store;
         _policies = policies;
@@ -49,6 +51,9 @@ internal sealed class MessageRouter
         }
 
         await _dispatcher.FlushReceiptsAsync(session.MachineId, cancellationToken);
+
+        // Approved file writes wait for their target. They run outside the frame loop, which receives their responses.
+        _ = _fileReviews.OnConnectedAsync(session.MachineId);
 
         while (true)
         {

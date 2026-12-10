@@ -35,7 +35,17 @@ internal sealed partial class HubStore
                 ORDER BY i.id
                 """,
                 ("$user", userName));
-            return ReadItems(command);
+            List<ReviewItem> items = ReadItems(command);
+            using SqliteCommand files = Command(
+                $"""
+                SELECT {FileItemColumns} FROM file_review_items i JOIN file_writes w ON w.id = i.write_id
+                WHERE i.status = 'pending'
+                    AND EXISTS (SELECT 1 FROM owners o WHERE o.machine = i.machine AND o.user_name = $user)
+                ORDER BY i.id
+                """,
+                ("$user", userName));
+            items.AddRange(ReadFileItems(files));
+            return items.OrderBy(item => item.Id, StringComparer.Ordinal).ToList();
         }
     }
 
@@ -52,7 +62,18 @@ internal sealed partial class HubStore
                 WHERE i.id = $id AND EXISTS (SELECT 1 FROM owners o WHERE o.machine = i.machine AND o.user_name = $user)
                 """,
                 ("$id", itemId), ("$user", userName));
-            return ReadItems(command).SingleOrDefault();
+            if (ReadItems(command).SingleOrDefault() is { } item)
+            {
+                return item;
+            }
+
+            using SqliteCommand files = Command(
+                $"""
+                SELECT {FileItemColumns} FROM file_review_items i JOIN file_writes w ON w.id = i.write_id
+                WHERE i.id = $id AND EXISTS (SELECT 1 FROM owners o WHERE o.machine = i.machine AND o.user_name = $user)
+                """,
+                ("$id", itemId), ("$user", userName));
+            return ReadFileItems(files).SingleOrDefault();
         }
     }
 
@@ -140,13 +161,7 @@ internal sealed partial class HubStore
                     ("$id", decided.MessageId), ("$machine", decided.Machine), ("$now", Now()));
             }
 
-            // The notice passes no review: it originates from the hub and carries only the decision of an owner.
-            InsertMessageRows(notice, noticeJson, "routed");
-            foreach (string machine in notice.AllRecipients().Select(r => r.Machine).Distinct())
-            {
-                Run("INSERT INTO copies (message_id, machine, json) VALUES ($id, $machine, $json)",
-                    ("$id", notice.Id), ("$machine", machine), ("$json", noticeJson));
-            }
+            InsertNotice(notice, noticeJson);
 
             transaction.Commit();
             return ReviewOutcome.Done;
@@ -160,6 +175,19 @@ internal sealed partial class HubStore
     /// <remarks>
     /// The caller holds the lock and a transaction. Only recipients in the state submitted or outbound review are affected.
     /// </remarks>
+    /// <summary>
+    /// Stores a notice of the hub as routed. A notice passes no review: it originates from the hub and carries only the decision of an owner or an outcome.
+    /// </summary>
+    private void InsertNotice(MailMessage notice, string noticeJson)
+    {
+        InsertMessageRows(notice, noticeJson, "routed");
+        foreach (string machine in notice.AllRecipients().Select(r => r.Machine).Distinct())
+        {
+            Run("INSERT INTO copies (message_id, machine, json) VALUES ($id, $machine, $json)",
+                ("$id", notice.Id), ("$machine", machine), ("$json", noticeJson));
+        }
+    }
+
     private void RouteToMachines(string messageId, string json, IReadOnlySet<string> inboundReviewMachines)
     {
         List<string> machines;

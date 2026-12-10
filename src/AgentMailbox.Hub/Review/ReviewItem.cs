@@ -44,5 +44,10 @@ internal sealed record ReviewItem(
     /// <summary>
     /// Returns the form of the item presented to owners.
     /// </summary>
+    /// <summary>
+    /// The identifier of the held file write, or <see langword="null"/> if the item reviews a message.
+    /// </summary>
+    public string? WriteId { get; init; }
+
     public ReviewEntry ToEntry() => new(Id, Stage, Machine, Content, CreatedAt);
 }

@@ -58,6 +58,8 @@ internal sealed partial class MailboxCommands
         fs patch applies a unified diff exactly, without offsets or fuzz. fs mv moves a file
         within one root. fs rm requires allow_rm on the root. fs sync copies the files whose
         content differs, creates missing directories, and never deletes files.
+        If a review policy applies, a write prints "pending review" with the identifier of the held
+        write, and its outcome arrives later as a message from review@hub.
         grep patterns use .NET regular expression syntax without backreferences or lookarounds;
         -F matches literally, -i ignores case, and --glob '*.py' limits the files searched.
         Printed paths are relative to the root.

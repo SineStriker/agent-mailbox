@@ -121,11 +121,6 @@ public static class ErrorCodes
     public const string PatchFailed = "patch_failed";
 
     /// <summary>
-    /// The review policy requires a review of the write request, which the hub does not support yet.
-    /// </summary>
-    public const string ReviewRequired = "review_required";
-
-    /// <summary>
     /// The operating system of the target machine denied access.
     /// </summary>
     public const string AccessDenied = "access_denied";

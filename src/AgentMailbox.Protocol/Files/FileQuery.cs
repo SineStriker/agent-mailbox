@@ -25,6 +25,7 @@ namespace AgentMailbox.Protocol.Files;
 /// <param name="Destination">For <see cref="FileOperation.Move"/>: the new path in the same root.</param>
 /// <param name="Parents">For <see cref="FileOperation.CreateDirectory"/>: whether missing parents are created and an existing directory is accepted.</param>
 /// <param name="Hashes">For <see cref="FileOperation.List"/>: whether to report the SHA-256 of each regular file, which implies <paramref name="Details"/>.</param>
+/// <param name="Preview">For a write operation: whether the target machine only checks the operation and describes its effect, without changing any file. Only the hub sends previews.</param>
 /// <param name="Operations">For <see cref="FileOperation.Batch"/>: the write operations, executed in order on the same root. Each must name the root of the batch.</param>
 public sealed record FileQuery(
     string Root,
@@ -46,4 +47,5 @@ public sealed record FileQuery(
     string? Destination = null,
     bool Parents = false,
     bool Hashes = false,
-    IReadOnlyList<FileQuery>? Operations = null);
+    IReadOnlyList<FileQuery>? Operations = null,
+    bool Preview = false);

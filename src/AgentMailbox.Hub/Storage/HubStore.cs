@@ -112,6 +112,40 @@ internal sealed partial class HubStore : IDisposable
             );
             """);
 
+        Execute("""
+            CREATE TABLE IF NOT EXISTS file_writes (
+                id TEXT PRIMARY KEY,
+                source TEXT NOT NULL,
+                agent TEXT NOT NULL,
+                target TEXT NOT NULL,
+                query_json TEXT NOT NULL,
+                display_json TEXT NOT NULL,
+                status TEXT NOT NULL,
+                result_json TEXT,
+                created_at TEXT NOT NULL,
+                approved_at TEXT,
+                finished_at TEXT
+            );
+            CREATE INDEX IF NOT EXISTS file_writes_by_target ON file_writes (target, status);
+            CREATE TABLE IF NOT EXISTS file_review_items (
+                id TEXT PRIMARY KEY,
+                write_id TEXT NOT NULL REFERENCES file_writes (id),
+                stage TEXT NOT NULL,
+                machine TEXT NOT NULL,
+                status TEXT NOT NULL,
+                decided_by TEXT,
+                decided_at TEXT,
+                comment TEXT,
+                created_at TEXT NOT NULL,
+                UNIQUE (write_id, stage)
+            );
+            CREATE INDEX IF NOT EXISTS file_review_items_by_machine ON file_review_items (machine, status);
+            """);
+
+        // A write that was being executed when the hub stopped has an unknown outcome. It is executed
+        // again; its operations carry the expected hashes, therefore a repeated write reports a conflict.
+        Execute("UPDATE file_writes SET status = 'approved' WHERE status = 'executing'");
+
         // Databases of milestone M3 lack the columns of write operations.
         if (!Column("file_audit", "previous_sha256"))
         {

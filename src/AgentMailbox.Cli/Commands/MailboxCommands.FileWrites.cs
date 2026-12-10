@@ -132,6 +132,12 @@ internal sealed partial class MailboxCommands
             return Print(response, parsed);
         }
 
+        if (result.PendingReview is { } writeId)
+        {
+            _out.WriteLine($"pending review: write {writeId}. The outcome arrives as a message from review@hub.");
+            return 0;
+        }
+
         string shown = query.Operation == FileOperation.Move ? new RemotePath(path.Machine, path.Root, query.Destination!).ToString() : path.ToString();
         _out.WriteLine(result.Sha256 is null ? $"{verb} {shown}" : $"{verb} {shown} sha256 {result.Sha256}");
         return 0;
@@ -337,6 +343,10 @@ internal sealed partial class MailboxCommands
             {
                 _error.WriteLine($"mailbox: {ActionText(batch[i].Step.Action)} {shown} failed: {error}: {entries[i].Detail}");
                 failures++;
+            }
+            else if (entries[i].Result?.PendingReview is { } writeId)
+            {
+                _out.WriteLine($"{ActionText(batch[i].Step.Action)} {shown}: pending review (write {writeId})");
             }
             else
             {

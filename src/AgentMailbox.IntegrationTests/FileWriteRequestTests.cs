@@ -138,26 +138,14 @@ public sealed class FileWriteRequestTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task WriteRequiringReview_IsRejectedAndNotForwarded()
+    public async Task PolicyForMessagesOnly_DoesNotHoldWrites()
     {
         await StartAsync();
-        SetPolicy("gpu2", """{ "inbound": { "default": "auto", "rules": [ { "match": { "op": "fs_write" }, "policy": "review" } ] } }""");
-        Assert.Equal(ErrorCodes.ReviewRequired, ErrorOf(await GpuAsync(new FileQuery("repo", "a.txt", FileOperation.Write, Content: B("x")))));
-        Ok(await GpuAsync(new FileQuery("repo", "src/train.py", FileOperation.Read)));
-
-        SetPolicy("gpu2", """{ "inbound": { "default": "auto" } }""");
-        SetPolicy("ws1", """{ "outbound": { "default": "auto", "rules": [ { "match": { "from_agent": "claude" }, "policy": "review" } ] } }""");
-        Assert.Equal(ErrorCodes.ReviewRequired, ErrorOf(await GpuAsync(new FileQuery("repo", "out", FileOperation.CreateDirectory))));
-
-        // A rule for messages only does not apply to writes.
         SetPolicy("ws1", """{ "outbound": { "default": "auto", "rules": [ { "match": { "op": "message" }, "policy": "review" }, { "match": { "kind": "task" }, "policy": "review" } ] } }""");
-        Ok(await GpuAsync(new FileQuery("repo", "b.txt", FileOperation.Write, Content: B("y"))));
-
-        Assert.False(File.Exists(Gpu("a.txt")));
-        Assert.False(Directory.Exists(Gpu("out")));
-        Assert.Equal(2, _cluster.HubStore.FileAudit(20).Count(r => r.Result == ErrorCodes.ReviewRequired));
-        string[] lines = await File.ReadAllLinesAsync(Path.Combine(_cluster.DirectoryOf("gpu2"), "data", "audit.log"), TestContext.Current.CancellationToken);
-        Assert.DoesNotContain(lines, l => l.Contains("a.txt", StringComparison.Ordinal));
+        SetPolicy("gpu2", """{ "inbound": { "default": "auto", "rules": [ { "match": { "to_agent": "codex" }, "policy": "review" } ] } }""");
+        FileResult result = Ok(await GpuAsync(new FileQuery("repo", "b.txt", FileOperation.Write, Content: B("y"))));
+        Assert.Null(result.PendingReview);
+        Assert.Equal("y", File.ReadAllText(Gpu("b.txt")));
     }
 
     [Fact]
@@ -206,8 +194,8 @@ public sealed class FileWriteRequestTests : IAsyncLifetime
         Assert.Equal(ErrorCodes.UnknownRoot, ErrorOf(await GpuAsync(Batch(new FileQuery("repo", "a.txt", FileOperation.Write, Content: B("x"))), from: "ws3")));
         Assert.False(File.Exists(Gpu("a.txt")));
 
-        SetPolicy("gpu2", """{ "inbound": { "default": "review" } }""");
-        Assert.Equal(ErrorCodes.ReviewRequired, ErrorOf(await GpuAsync(Batch(new FileQuery("repo", "a.txt", FileOperation.Write, Content: B("x"))))));
+        FileQuery preview = new FileQuery("repo", "a.txt", FileOperation.Write, Content: B("x")) with { Preview = true };
+        Assert.Equal(ErrorCodes.InvalidRequest, ErrorOf(await GpuAsync(preview)));
     }
 }
 

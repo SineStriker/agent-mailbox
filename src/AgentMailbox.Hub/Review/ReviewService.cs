@@ -22,13 +22,15 @@ internal sealed class ReviewService
     private readonly HubStore _store;
     private readonly PolicyEvaluator _policies;
     private readonly Dispatcher _dispatcher;
+    private readonly FileReviewService _files;
     private readonly ILogger<ReviewService> _logger;
 
     /// <summary>
     /// Initializes a review service.
     /// </summary>
-    public ReviewService(HubStore store, PolicyEvaluator policies, Dispatcher dispatcher, ILogger<ReviewService> logger)
+    public ReviewService(HubStore store, PolicyEvaluator policies, Dispatcher dispatcher, FileReviewService files, ILogger<ReviewService> logger)
     {
+        _files = files;
         _store = store;
         _policies = policies;
         _dispatcher = dispatcher;
@@ -57,6 +59,13 @@ internal sealed class ReviewService
         if (item is null)
         {
             return new ReviewResult(ReviewOutcome.NotFound);
+        }
+
+        if (item.WriteId is not null)
+        {
+            return edit is null
+                ? _files.Approve(userName, item)
+                : new ReviewResult(ReviewOutcome.Invalid, "A file write cannot be edited. Reject it and ask the agent for a new one.");
         }
 
         MailMessage? edited = null;
@@ -108,6 +117,11 @@ internal sealed class ReviewService
         if (item is null)
         {
             return new ReviewResult(ReviewOutcome.NotFound);
+        }
+
+        if (item.WriteId is not null)
+        {
+            return await _files.RejectAsync(userName, item, comment, cancellationToken);
         }
 
         MailMessage notice = RejectionNotice.Create(item.Content, item.Stage, item.Machine, userName, comment, DateTimeOffset.UtcNow);

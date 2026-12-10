@@ -17,7 +17,7 @@ public sealed class FileSerializationTests
 
         string json = JsonSerializer.Serialize(frame, ProtocolJsonContext.Default.Frame);
 
-        Assert.Equal("""{"type":"fs.request","request_id":"r1","agent":"claude","target":"gpu2","query":{"root":"repo","path":"src/a.py","operation":"read_lines","details":false,"first_line":1,"last_line":80,"literal":false,"ignore_case":false,"parents":false,"hashes":false}}""", json);
+        Assert.Equal("""{"type":"fs.request","request_id":"r1","agent":"claude","target":"gpu2","query":{"root":"repo","path":"src/a.py","operation":"read_lines","details":false,"first_line":1,"last_line":80,"literal":false,"ignore_case":false,"parents":false,"hashes":false,"preview":false}}""", json);
     }
 
     [Theory]
