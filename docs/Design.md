@@ -100,6 +100,7 @@ queued ──▶ submitted ──▶ outbound_review ──▶ routed ──▶ 
 - 出站审核与入站审核的规则见第 7 节。审核策略为 `auto` 时，消息跳过 `outbound_review` 或 `inbound_review` 状态。
 - `rejected`：驳回意见以系统消息的形式投递到发送方 agent 的收件箱，agent 修改后可重新提交。入站驳回的意见同样投递给发送方 agent。
 - hub 将投递回执与已读回执回传给发送方。
+- `failed`：hub 拒绝消息时（例如收件机器未注册），发送方 daemon 将消息标记为 `failed` 并记录错误。
 
 ### 5.3 本地存储
 
@@ -294,13 +295,20 @@ target = "agents:dsh"             # tmux session:window
 
 ## 10. hub 与 daemon 之间的协议
 
-- 传输：WSS（TLS），由 daemon 主动连出，机器 token 置于 HTTP 头中。连接断开后按指数退避重连。
-- 帧格式：JSON，每帧包含 `type` 与 `req_id`。
+- 传输：WSS（TLS），由 daemon 主动连出，路径为 `/ws`。机器 token 置于 `Authorization: Bearer` 头中，协议版本置于 `X-Mailbox-Protocol` 头中。token 无效时 hub 返回 401，版本不符时返回 426。连接断开后 daemon 按指数退避重连，间隔为 1 至 30 秒。保活使用 WebSocket 的 ping，不另设帧。
+- 帧格式：每个 WebSocket 文本消息承载一个 JSON 帧，`type` 字段指定帧类型，属性名采用 `snake_case`，单帧不超过 4 MiB。与某条消息相关的帧以 `message_id` 关联，不另设 `req_id`。
+- 认证通过后，hub 先发送 `hello`，随后补发该机器尚未确认投递的消息，以及该机器发出的消息中尚未通知的状态变化。
 
-| 方向 | 帧类型 |
-|---|---|
-| daemon → hub | `msg.send`、`msg.ack`（已投递或已读）、`fs.request`、`fs.response`、`review.login`、`review.list`、`review.action`、`ping` |
-| hub → daemon | `msg.deliver`、`msg.receipt`、`fs.request`（转发给目标机器）、`fs.response`、`review.session`、`review.items`、`review.notify`、`error` |
+| 方向 | 帧类型 | 阶段 |
+|---|---|---|
+| hub → daemon | `hello`（认证结果与协议版本） | M1 |
+| daemon → hub | `msg.send`（提交消息，可重复提交）、`msg.ack`（已投递或某 agent 已读） | M1 |
+| hub → daemon | `msg.submitted`（hub 已保存）、`msg.deliver`（投递）、`msg.receipt`（收件人状态变化）、`error` | M1 |
+| daemon → hub | `fs.request`、`fs.response`、`review.login`、`review.list`、`review.action` | M2 至 M4 |
+| hub → daemon | `fs.request`（转发给目标机器）、`fs.response`、`review.session`、`review.items`、`review.notify` | M2 至 M4 |
+
+- 可靠性：每项状态变化先写入存储再转发。daemon 在本地保存未确认的消息与已读状态，重连后重新提交；hub 对重复提交按消息 ID 去重；daemon 对重复投递按消息 ID 去重并再次确认。
+- hub 拒绝以其他机器的 agent 身份发出的消息（`sender_mismatch`），也只接受 daemon 对本机收件人的投递与已读确认。
 
 - 文件请求是同步的。hub 只负责路由，不缓存文件内容。目标机器离线时，hub 立即返回 `target_offline`。
 - 大文件分块传输，每块不超过 1 MiB，传输完成后以 sha256 校验整个文件。
@@ -359,7 +367,6 @@ src/
   AgentMailbox.Hub/               # mailbox-hub
   AgentMailbox.Cli/               # mailbox, includes the mcp subcommand
   AgentMailbox.WebConsole/        # Vue single-page application served by the hub
-tests/
   AgentMailbox.Protocol.Tests/
   AgentMailbox.FileSystem.Tests/  # path escape, symbolic link and deny list tests
   AgentMailbox.Daemon.Tests/
