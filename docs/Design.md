@@ -310,6 +310,13 @@ mailbox wake set --as dsh -- tmux send-keys -t agents:dsh "New mailbox messages 
 - 传输：WSS（TLS），由 daemon 主动连出，路径为 `/ws`。机器 token 置于 `Authorization: Bearer` 头中，协议版本置于 `X-Mailbox-Protocol` 头中。token 无效时 hub 返回 401，版本不符时返回 426。连接断开后 daemon 按指数退避重连，间隔为 1 至 30 秒。保活使用 WebSocket 的 ping，不另设帧。
 - TLS：hub 以 `mailbox-hub serve --certificate <crt> --key <key>` 直接提供 `https` 与 `wss`。`mailbox-hub cert create --name <主机名或 IP>...` 生成自签证书（ECDSA P-256），可以写入多个名称，以覆盖经由 frp 等转发访问的地址；私钥文件的权限为 `0600`，已有文件不被覆盖。daemon 以配置项 `hub_certificate` 指定受信任的证书：设置后只按该文件中的证书校验 hub，不使用系统的信任库，主机名仍须匹配；未设置时使用系统的信任库。
 - 明文传输：hub 只在 loopback 地址上接受 `http` 监听，否则拒绝启动，除非以 `--allow-http` 声明 hub 前有终止 TLS 的反向代理；此时控制台的会话 cookie 始终带有 `Secure`，hub 不信任任何转发头。daemon 的 `hub_url` 指向 loopback 以外的主机时必须使用 `https` 或 `wss`。
+- 传输层：帧的内容与顺序与传输方式无关。daemon 与 hub 之间的传输方式由 `hub_url` 的 scheme 选择：`https`、`wss`（以及 loopback 上的 `http`、`ws`）使用 WebSocket，`ssh` 使用 SSH 传输。hub 的路由、审核与文件请求只依赖帧通道，不依赖具体传输。
+- SSH 传输：daemon 以本机的 `ssh` 连接 hub 主机上运行 hub 的专用系统用户（例如 `mailbox`），由 hub 主机的 sshd 完成认证与加密，机器以 SSH 公钥而非 token 认证。
+  - 该用户的 `authorized_keys` 中，每台机器的公钥前必须带有 `restrict,command="mailbox-hub relay --machine <机器 ID>"`。`command` 使该公钥只能启动 relay，客户端请求的命令被忽略；`restrict` 关闭端口转发、agent 转发、X11 转发、终端分配与 `~/.ssh/rc`。因此 agent 即使读取到 daemon 的私钥，也只能以该机器的身份收发帧，不能在 hub 主机上执行命令。`mailbox-hub machine add <机器 ID> --ssh-key <公钥文件>` 输出该行，不需要手工编写。
+  - `mailbox-hub relay` 是每条 SSH 连接一个的转发进程：从强制命令取得机器 ID，读取 daemon 发送的开场行 `{"protocol":<版本>}`，向 hub 的本机 socket（数据目录下的 `hub.sock`，权限 `0600`）发送 `{"machine":"<机器 ID>","protocol":<版本>}`，之后双向转发字节。relay 不解析帧，不保存状态。daemon 自报的机器 ID 不被接受。
+  - hub 从本机 socket 接受连接时，机器不存在或已删除则拒绝，协议版本不符则发送 `error` 帧后断开，否则与 WebSocket 连接相同，先发送 `hello`。
+  - 帧在 SSH 通道中以 UTF-8 的 JSON 行传输，一行一帧，单帧不超过 4 MiB。保活使用 SSH 的 `ServerAliveInterval`。
+  - daemon 以固定的选项调用 `ssh`：`-T`、`-F none`（不读取用户的 SSH 配置）、`BatchMode=yes`、`IdentitiesOnly=yes`、`StrictHostKeyChecking=yes`、`ClearAllForwardings=yes`，私钥与 known_hosts 文件分别由配置项 `ssh_identity` 与 `ssh_known_hosts` 指定。daemon 调用 `ssh` 属于本机的可信文件工具内部使用 SSH，agent 不经由 mailbox 执行 `ssh`。
 - 帧格式：每个 WebSocket 文本消息承载一个 JSON 帧，`type` 字段指定帧类型，属性名采用 `snake_case`，单帧不超过 4 MiB。与某条消息相关的帧以 `message_id` 关联；审核请求、文件请求与各自的应答以 `request_id` 关联。
 - 认证通过后，hub 先发送 `hello`，随后补发该机器尚未确认投递的消息，以及该机器发出的消息中尚未通知的状态变化。
 - 协议版本为 4。版本 2 在 `msg.receipt` 中加入审核相关的状态，见 5.2 节与 `docs/Review.md` 第 4 节。版本 3 加入 `fs.request` 与 `fs.response`，见 `docs/FileTool.md` 第 8 节。版本 4 加入写入操作，见 `docs/FileTool.md` 第 12 节。
