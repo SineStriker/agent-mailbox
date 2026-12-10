@@ -20,6 +20,7 @@ namespace AgentMailbox.Daemon.Configuration;
 /// <param name="Roots">The named roots that file operations may access. Default: none, which rejects every file operation.</param>
 /// <param name="FileLimits">The limits of file operations. Default: <see cref="FileLimits.Default"/>.</param>
 /// <param name="MaxRequestsPerMinute">The largest number of file requests that one machine may make per minute.</param>
+/// <param name="WakeDelay">The merge window of wake commands. Default: <see cref="DefaultWakeDelay"/>.</param>
 internal sealed record DaemonConfig(
     string MachineId,
     Uri HubUri,
@@ -28,8 +29,14 @@ internal sealed record DaemonConfig(
     string DataDirectory,
     IReadOnlyList<RootOptions>? Roots = null,
     FileLimits? FileLimits = null,
-    int MaxRequestsPerMinute = DaemonConfig.DefaultMaxRequestsPerMinute)
+    int MaxRequestsPerMinute = DaemonConfig.DefaultMaxRequestsPerMinute,
+    TimeSpan? WakeDelay = null)
 {
+    /// <summary>
+    /// The default of <see cref="WakeDelay"/>, see <c>docs/Design.md</c> section 9.2.
+    /// </summary>
+    public static readonly TimeSpan DefaultWakeDelay = TimeSpan.FromSeconds(2);
+
     /// <summary>
     /// The default of <see cref="MaxRequestsPerMinute"/>.
     /// </summary>
@@ -49,6 +56,16 @@ internal sealed record DaemonConfig(
     /// Returns the path of the audit log inside <see cref="DataDirectory"/>.
     /// </summary>
     public string AuditLogPath => Path.Combine(DataDirectory, "audit.log");
+
+    /// <summary>
+    /// Returns the merge window of wake commands.
+    /// </summary>
+    public TimeSpan WakeDelayOrDefault => WakeDelay ?? DefaultWakeDelay;
+
+    /// <summary>
+    /// Returns the directory of the wake logs inside <see cref="DataDirectory"/>.
+    /// </summary>
+    public string WakeLogDirectory => Path.Combine(DataDirectory, "wake");
 
     /// <summary>
     /// Returns the default configuration path, <c>$XDG_CONFIG_HOME/agent-mailbox/mailboxd.toml</c> or <c>~/.config/agent-mailbox/mailboxd.toml</c>.

@@ -18,7 +18,7 @@ namespace AgentMailbox.Daemon.Storage;
 /// <see cref="DeliveryStatus.Queued"/> until the hub confirms them, therefore a message survives a
 /// daemon restart while the hub is unreachable.
 /// </remarks>
-internal sealed class DaemonStore : IDisposable
+internal sealed partial class DaemonStore : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly MessageFileExport? _export;
@@ -61,6 +61,12 @@ internal sealed class DaemonStore : IDisposable
                 read_acked INTEGER NOT NULL DEFAULT 0,
                 received_at TEXT NOT NULL,
                 PRIMARY KEY (message_id, agent)
+            );
+            CREATE TABLE IF NOT EXISTS wake (
+                agent TEXT PRIMARY KEY,
+                arguments TEXT NOT NULL,
+                working_directory TEXT NOT NULL,
+                registered_at TEXT NOT NULL
             );
             """);
     }
@@ -159,8 +165,8 @@ internal sealed class DaemonStore : IDisposable
     /// <summary>
     /// Stores a received message in the inbox of each agent in <paramref name="agents"/>.
     /// </summary>
-    /// <returns>Whether at least one inbox entry was added. Returns <see langword="false"/> for a repeated delivery.</returns>
-    public bool StoreIncoming(MailMessage message, IEnumerable<string> agents)
+    /// <returns>The agents whose inbox received an entry. The list is empty for a repeated delivery.</returns>
+    public IReadOnlyList<string> StoreIncoming(MailMessage message, IEnumerable<string> agents)
     {
         lock (_lock)
         {
@@ -189,7 +195,7 @@ internal sealed class DaemonStore : IDisposable
                 _export?.WriteInbox(message, agent);
             }
 
-            return added.Count > 0;
+            return added;
         }
     }
 

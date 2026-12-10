@@ -1,0 +1,201 @@
+using System.Text.Json;
+
+namespace AgentMailbox.IntegrationTests;
+
+/// <summary>
+/// Tests the registration and execution of wake commands and <c>mailbox wait</c>, see <c>docs/Design.md</c> section 9.
+/// </summary>
+public sealed class WakeTests : IAsyncLifetime
+{
+    private readonly TestCluster _cluster = new();
+    private readonly string _output = Path.Combine(Path.GetTempPath(), "mailbox-wake-" + Guid.NewGuid().ToString("N"));
+
+    public async ValueTask InitializeAsync()
+    {
+        Directory.CreateDirectory(_output);
+        await _cluster.StartHubAsync();
+        _cluster.RegisterMachine("ws1");
+        _cluster.RegisterMachine("gpu2");
+        _cluster.StartDaemon("ws1");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _cluster.DisposeAsync();
+        Directory.Delete(_output, recursive: true);
+    }
+
+    [Fact]
+    public async Task WakeCommand_RunsOnceForMessagesInWindow_WithAgentAndCountOnly()
+    {
+        _cluster.StartDaemon("gpu2", wakeDelay: TimeSpan.FromSeconds(1));
+        string record = Out("runs");
+        await SetAsync("sh", "-c", "{ echo run; env; echo \"args:$*\"; } >> \"$0\"", record);
+
+        for (int i = 0; i < 3; i++)
+        {
+            await SendAsync($"secret subject {i}", "secret body");
+        }
+
+        await TestCluster.WaitUntilAsync(() => Task.FromResult(File.Exists(record)), "the wake command runs");
+        await Task.Delay(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+
+        string text = await File.ReadAllTextAsync(record, TestContext.Current.CancellationToken);
+        string[] lines = text.Split('\n');
+        Assert.Single(lines, line => line == "run");
+        Assert.Contains("MAILBOX_AGENT=codex", lines);
+        Assert.Contains("MAILBOX_UNREAD=3", lines);
+        Assert.Contains("args:", lines);
+        Assert.DoesNotContain("secret", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("claude@ws1", text, StringComparison.Ordinal);
+
+        string log = await File.ReadAllTextAsync(WakeLog("codex"), TestContext.Current.CancellationToken);
+        Assert.Contains("wake with 3 unread message(s)", log, StringComparison.Ordinal);
+        Assert.Contains("exit code 0", log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WakeCommand_NeverOverlaps_AndRunsAgainForMessagesDuringRun()
+    {
+        _cluster.StartDaemon("gpu2", wakeDelay: TimeSpan.FromMilliseconds(100));
+        string record = Out("runs");
+        await SetAsync("sh", "-c", "echo start >> \"$0\"; sleep 1; echo end >> \"$0\"", record);
+
+        await SendAsync("first");
+        await TestCluster.WaitUntilAsync(() => Task.FromResult(File.Exists(record)), "the first run starts");
+        await SendAsync("second");
+        await SendAsync("third");
+
+        await TestCluster.WaitUntilAsync(
+            async () => (await File.ReadAllLinesAsync(record)).Count(line => line == "end") == 2,
+            "the second run ends");
+        await Task.Delay(TimeSpan.FromSeconds(1.5), TestContext.Current.CancellationToken);
+        Assert.Equal(["start", "end", "start", "end"], await File.ReadAllLinesAsync(record, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task WakeCommand_ThatCannotStart_IsLogged_AndNextMessageRunsNewCommand()
+    {
+        _cluster.StartDaemon("gpu2", wakeDelay: TimeSpan.FromMilliseconds(100));
+        await SetAsync(Path.Combine(_output, "missing-program"));
+        await SendAsync("first");
+        await TestCluster.WaitUntilAsync(
+            async () => File.Exists(WakeLog("codex")) && (await File.ReadAllTextAsync(WakeLog("codex"))).Contains("could not start", StringComparison.Ordinal),
+            "the failure is logged");
+
+        string record = Out("runs");
+        await SetAsync("sh", "-c", "echo run >> \"$0\"", record);
+        await SendAsync("second");
+        await TestCluster.WaitUntilAsync(() => Task.FromResult(File.Exists(record)), "the new command runs");
+    }
+
+    [Fact]
+    public async Task UnregisteredAgent_ReceivesMessagesWithoutWake()
+    {
+        _cluster.StartDaemon("gpu2", wakeDelay: TimeSpan.FromMilliseconds(100));
+        await SendAsync("hello");
+        await TestCluster.WaitUntilAsync(
+            async () => (await _cluster.MailboxAsync("gpu2", "codex", "inbox")).Output.Contains("hello", StringComparison.Ordinal),
+            "the message arrives");
+        await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(WakeLog("codex"))));
+    }
+
+    [Fact]
+    public async Task WakeSet_KeepsArgumentsLiterally_AndSurvivesRestart()
+    {
+        _cluster.StartDaemon("gpu2");
+        CliResult set = await _cluster.MailboxAsync("gpu2", "codex", "wake", "set", "--", "claude", "-p", "--resume", "id", "--as", "x y", "it's");
+        Assert.Equal(0, set.ExitCode);
+        Assert.Contains("command:    claude -p --resume id --as 'x y' 'it'\\''s'", set.Output, StringComparison.Ordinal);
+        Assert.Contains($"directory:  {Directory.GetCurrentDirectory()}", set.Output, StringComparison.Ordinal);
+
+        await _cluster.StopDaemonAsync("gpu2");
+        _cluster.StartDaemon("gpu2");
+        CliResult show = await _cluster.MailboxAsync("gpu2", "codex", "--json", "wake", "show");
+        Assert.Equal(0, show.ExitCode);
+        using JsonDocument json = JsonDocument.Parse(show.Output);
+        Assert.Equal(["claude", "-p", "--resume", "id", "--as", "x y", "it's"],
+            json.RootElement.GetProperty("command").GetProperty("arguments").EnumerateArray().Select(e => e.GetString()));
+
+        // Another agent of the machine has its own registration.
+        Assert.Contains("No wake command is registered for claude.", (await _cluster.MailboxAsync("gpu2", "claude", "wake", "show")).Output, StringComparison.Ordinal);
+
+        CliResult clear = await _cluster.MailboxAsync("gpu2", "codex", "wake", "clear");
+        Assert.Contains("Wake command removed for codex:", clear.Output, StringComparison.Ordinal);
+        Assert.Contains("No wake command is registered for codex.", (await _cluster.MailboxAsync("gpu2", "codex", "wake", "show")).Output, StringComparison.Ordinal);
+        Assert.Contains("No wake command is registered for codex.", (await _cluster.MailboxAsync("gpu2", "codex", "wake", "clear")).Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WakeSet_RejectsInvalidCommands()
+    {
+        _cluster.StartDaemon("gpu2");
+        Assert.Equal(2, (await _cluster.MailboxAsync("gpu2", "codex", "wake", "set")).ExitCode);
+        Assert.Equal(2, (await _cluster.MailboxAsync("gpu2", "codex", "wake", "set", "claude", "-p")).ExitCode);
+
+        CliResult empty = await _cluster.MailboxAsync("gpu2", "codex", "wake", "set", "--", "");
+        Assert.Equal(1, empty.ExitCode);
+        Assert.Contains("requires a program", empty.Error, StringComparison.Ordinal);
+
+        CliResult many = await _cluster.MailboxAsync("gpu2", "codex", ["wake", "set", "--", .. Enumerable.Repeat("a", 65)]);
+        Assert.Equal(1, many.ExitCode);
+
+        CliResult longArgument = await _cluster.MailboxAsync("gpu2", "codex", "wake", "set", "--", "a", new string('x', 4_097));
+        Assert.Equal(1, longArgument.ExitCode);
+
+        Assert.Contains("No wake command is registered for codex.", (await _cluster.MailboxAsync("gpu2", "codex", "wake", "show")).Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Wait_ReturnsImmediatelyIfUnreadMessagesExist()
+    {
+        _cluster.StartDaemon("gpu2");
+        await SendAsync("one");
+        await SendAsync("two");
+        await TestCluster.WaitUntilAsync(
+            async () => (await _cluster.MailboxAsync("gpu2", "codex", "inbox")).Output.Contains("two", StringComparison.Ordinal),
+            "the messages arrive");
+
+        CliResult wait = await _cluster.MailboxAsync("gpu2", "codex", "wait");
+        Assert.Equal(0, wait.ExitCode);
+        Assert.Equal("2 unread messages", wait.FirstLine);
+    }
+
+    [Fact]
+    public async Task Wait_BlocksUntilMessageArrives()
+    {
+        _cluster.StartDaemon("gpu2");
+        Task<CliResult> wait = _cluster.MailboxAsync("gpu2", "codex", "wait");
+        await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
+        Assert.False(wait.IsCompleted);
+
+        // A message for another agent of the machine does not end the wait.
+        await SendAsync("for claude", to: "claude@gpu2");
+        await TestCluster.WaitUntilAsync(
+            async () => (await _cluster.MailboxAsync("gpu2", "claude", "inbox")).Output.Contains("for claude", StringComparison.Ordinal),
+            "the message for claude arrives");
+        Assert.False(wait.IsCompleted);
+
+        await SendAsync("for codex");
+        CliResult result = await wait.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal("1 unread message", result.FirstLine);
+    }
+
+    private string Out(string name) => Path.Combine(_output, name);
+
+    private string WakeLog(string agent) => Path.Combine(_cluster.DirectoryOf("gpu2"), "data", "wake", agent + ".log");
+
+    private async Task SetAsync(params string[] command)
+    {
+        CliResult set = await _cluster.MailboxAsync("gpu2", "codex", ["wake", "set", "--", .. command]);
+        Assert.Equal(0, set.ExitCode);
+    }
+
+    private async Task SendAsync(string subject, string body = "", string to = "codex@gpu2")
+    {
+        CliResult sent = await _cluster.MailboxAsync("ws1", "claude", "send", "--to", to, "--subject", subject, "--body", body);
+        Assert.Equal(0, sent.ExitCode);
+    }
+}

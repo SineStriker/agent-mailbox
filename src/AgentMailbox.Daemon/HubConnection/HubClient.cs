@@ -56,9 +56,12 @@ internal sealed class HubClient
     }
 
     /// <summary>
-    /// Raised after a received message is stored in at least one new inbox entry.
+    /// Raised after a received message is stored in at least one new inbox entry, with the agents whose inbox received it.
     /// </summary>
-    public event Action<MailMessage>? MessageReceived;
+    /// <remarks>
+    /// The handler receives no message content, because the wake service that handles it passes no content to wake commands.
+    /// </remarks>
+    public event Action<IReadOnlyList<string>>? MessageReceived;
 
     /// <summary>
     /// Returns whether the client is connected and authenticated.
@@ -273,10 +276,11 @@ internal sealed class HubClient
             return;
         }
 
-        if (_store.StoreIncoming(message, agents))
+        IReadOnlyList<string> added = _store.StoreIncoming(message, agents);
+        if (added.Count > 0)
         {
             _log.Info($"Received message {message.Id} from {message.From}");
-            MessageReceived?.Invoke(message);
+            MessageReceived?.Invoke(added);
         }
 
         // A repeated delivery is acknowledged again because the previous acknowledgement may have been lost.

@@ -5,6 +5,7 @@ using AgentMailbox.Daemon.Files;
 using AgentMailbox.Daemon.HubConnection;
 using AgentMailbox.Daemon.LocalServer;
 using AgentMailbox.Daemon.Storage;
+using AgentMailbox.Daemon.Wake;
 using AgentMailbox.FileSystem.Roots;
 
 namespace AgentMailbox.Daemon;
@@ -16,6 +17,7 @@ internal sealed class DaemonHost : IDisposable
 {
     private readonly DaemonStore _store;
     private readonly LocalSocketServer _server;
+    private readonly WakeService _wake;
 
     /// <summary>
     /// Opens the store, resolves the roots and prepares the components for <paramref name="config"/>.
@@ -39,7 +41,9 @@ internal sealed class DaemonHost : IDisposable
         _store = new DaemonStore(config.DatabasePath, new MessageFileExport(config.DataDirectory, log));
         _store.ExportMissing();
         Hub = new HubClient(config, _store, files, log);
-        _server = new LocalSocketServer(config.SocketPath, new RequestHandler(config, _store, Hub, files), log);
+        _wake = new WakeService(_store, config.WakeLogDirectory, config.WakeDelayOrDefault, log);
+        Hub.MessageReceived += _wake.OnMessageReceived;
+        _server = new LocalSocketServer(config.SocketPath, new RequestHandler(config, _store, Hub, files, _wake), log);
     }
 
     /// <summary>
@@ -61,5 +65,9 @@ internal sealed class DaemonHost : IDisposable
     }
 
     /// <inheritdoc />
-    public void Dispose() => _store.Dispose();
+    public void Dispose()
+    {
+        _wake.Dispose();
+        _store.Dispose();
+    }
 }

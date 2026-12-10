@@ -32,6 +32,35 @@ internal static class MailboxCommandLine
     public delegate Task<int> Handler(MailboxCommands commands, LocalClient client, ParseResult parsed, string agent, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The help text of <c>mailbox wake</c>, which includes the steps of the owner, see <c>docs/Design.md</c> section 9.1.
+    /// </summary>
+    private const string WakeDescription = """
+        Register the command that the daemon runs when new messages arrive for an agent.
+
+        The daemon runs the command without a shell, in the directory where 'wake set' was run,
+        2 seconds after the first new message, and never twice at the same time for one agent.
+        The command receives MAILBOX_AGENT and MAILBOX_UNREAD in its environment and no message
+        content. Its output is appended to wake/<agent>.log in the data directory of the daemon.
+        Options of mailbox, such as --as, precede '--'. Every word after '--' belongs to the command.
+
+        Registration steps for the owner, if a step requires information that the agent cannot obtain:
+          Claude Code  The session id is the file name, without .jsonl, of the session transcript in
+                       ~/.claude/projects/<dir>/, where <dir> is the working directory of the session
+                       with each '/' replaced by '-'. Permission options of claude, such as
+                       --permission-mode, belong in the registered command.
+                         mailbox wake set --as claude -- claude -p --resume <session-id> "New mailbox messages arrived. Run 'mailbox inbox --as claude' to read them."
+          Codex        The session id is obtained as described in the Codex documentation. codex exec
+                       requires a git repository.
+                         mailbox wake set --as codex -- codex exec resume <session-id> "New mailbox messages arrived. Run 'mailbox inbox --as codex' to read them."
+          tmux         Any interactive agent in a tmux window.
+                         mailbox wake set --as dsh -- tmux send-keys -t <session>:<window> "New mailbox messages arrived. Run 'mailbox inbox --as dsh' to read them." Enter
+
+        A session that a person uses interactively is not resumed with a wake command. An agent in
+        such a session runs 'mailbox wait' as a background command instead, if its harness resumes
+        the agent when a background command exits.
+        """;
+
+    /// <summary>
     /// Returns the command tree. Each invocation of a command calls <paramref name="run"/> with the handler of that command.
     /// </summary>
     /// <param name="run">Connects to the daemon and calls the handler. The flag specifies whether the command requires an agent name.</param>
@@ -70,6 +99,13 @@ internal static class MailboxCommandLine
             MessageId, All, Kind, Subject, Body, BodyFile));
         root.Add(Leaf("sent", "List sent messages and their delivery", static (c, client, p, agent, ct) => c.SentAsync(client, p, agent, ct), true, Limit));
         root.Add(Leaf("status", "Show the connection of the daemon", static (c, client, p, _, ct) => c.StatusAsync(client, p, ct), false));
+        root.Add(Leaf("wait", "Wait until unread messages exist, then print their number", static (c, client, p, agent, ct) => c.WaitAsync(client, p, agent, ct)));
+        root.Add(new Command("wake", WakeDescription)
+        {
+            Leaf("set", "Register the wake command, replacing a previous one", static (c, client, p, agent, ct) => c.WakeSetAsync(client, p, agent, ct), true, WakeArguments),
+            Leaf("show", "Show the wake command", static (c, client, p, agent, ct) => c.WakeShowAsync(client, p, agent, ct)),
+            Leaf("clear", "Remove the wake command", static (c, client, p, agent, ct) => c.WakeClearAsync(client, p, agent, ct)),
+        });
         root.Add(CreateReview(run));
         root.Add(CreateFiles(Leaf));
         return root;

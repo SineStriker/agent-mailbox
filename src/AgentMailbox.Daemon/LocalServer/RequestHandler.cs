@@ -2,6 +2,7 @@ using AgentMailbox.Daemon.Configuration;
 using AgentMailbox.Daemon.Files;
 using AgentMailbox.Daemon.HubConnection;
 using AgentMailbox.Daemon.Storage;
+using AgentMailbox.Daemon.Wake;
 using AgentMailbox.Protocol;
 using AgentMailbox.Protocol.Addressing;
 using AgentMailbox.Protocol.Frames;
@@ -20,12 +21,14 @@ internal sealed class RequestHandler
     private readonly DaemonStore _store;
     private readonly HubClient _hub;
     private readonly FileService _files;
+    private readonly WakeService _wake;
 
     /// <summary>
     /// Initializes a handler.
     /// </summary>
-    public RequestHandler(DaemonConfig config, DaemonStore store, HubClient hub, FileService files)
+    public RequestHandler(DaemonConfig config, DaemonStore store, HubClient hub, FileService files, WakeService wake)
     {
+        _wake = wake;
         _config = config;
         _store = store;
         _hub = hub;
@@ -44,6 +47,10 @@ internal sealed class RequestHandler
             ReadRequest r => r.Agent,
             SentRequest r => r.Agent,
             FileRequest r => r.Agent,
+            WakeSetRequest r => r.Agent,
+            WakeShowRequest r => r.Agent,
+            WakeClearRequest r => r.Agent,
+            WaitRequest r => r.Agent,
             _ => null,
         };
         if (agent is not null && !Identifier.IsValid(agent))
@@ -62,8 +69,49 @@ internal sealed class RequestHandler
             ReviewListRequest r => await ReviewListAsync(r, cancellationToken),
             ReviewActionRequest r => await ReviewActionAsync(r, cancellationToken),
             FileRequest r => await FileAsync(r, cancellationToken),
+            WakeSetRequest r => SetWake(r),
+            WakeShowRequest r => new WakeResponse(r.Agent, _store.GetWake(r.Agent)),
+            WakeClearRequest r => new WakeResponse(r.Agent, _store.ClearWake(r.Agent)),
+            WaitRequest r => new WaitResponse(await _wake.WaitAsync(r.Agent, cancellationToken)),
             _ => new ErrorResponse(ErrorCodes.InvalidRequest, $"Unsupported request {request.GetType().Name}."),
         };
+    }
+
+    /// <summary>
+    /// The largest number of arguments of a wake command, the program included.
+    /// </summary>
+    internal const int MaxWakeArguments = 64;
+
+    /// <summary>
+    /// The largest length of one argument of a wake command, in characters.
+    /// </summary>
+    internal const int MaxWakeArgumentLength = 4_096;
+
+    private LocalResponse SetWake(WakeSetRequest request)
+    {
+        if (request.Arguments.Count == 0 || string.IsNullOrEmpty(request.Arguments[0]))
+        {
+            return new ErrorResponse(ErrorCodes.InvalidRequest, "The wake command requires a program.");
+        }
+
+        if (request.Arguments.Count > MaxWakeArguments)
+        {
+            return new ErrorResponse(ErrorCodes.InvalidRequest, $"The wake command has more than {MaxWakeArguments} arguments.");
+        }
+
+        if (request.Arguments.Any(a => a.Length > MaxWakeArgumentLength || a.Contains('\0', StringComparison.Ordinal)))
+        {
+            return new ErrorResponse(ErrorCodes.InvalidRequest, $"An argument of the wake command is longer than {MaxWakeArgumentLength} characters or contains a NUL character.");
+        }
+
+        if (!Path.IsPathFullyQualified(request.WorkingDirectory) || !Directory.Exists(request.WorkingDirectory))
+        {
+            return new ErrorResponse(ErrorCodes.InvalidRequest, $"The working directory '{request.WorkingDirectory}' is not an existing absolute path.");
+        }
+
+        var command = new WakeCommand([.. request.Arguments], request.WorkingDirectory, DateTimeOffset.UtcNow);
+        _store.SetWake(request.Agent, command);
+        return new WakeResponse(request.Agent, command);
     }
 
     private async Task<LocalResponse> SendAsync(SendRequest request, CancellationToken cancellationToken)

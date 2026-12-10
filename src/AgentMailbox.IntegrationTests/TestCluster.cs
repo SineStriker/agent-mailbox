@@ -83,7 +83,8 @@ internal sealed class TestCluster : IAsyncDisposable
     /// <param name="machineId">The machine.</param>
     /// <param name="roots">The roots that file operations may access. Default: none.</param>
     /// <param name="maxRequestsPerMinute">The limit of file requests per machine and minute.</param>
-    public RunningDaemon StartDaemon(string machineId, IReadOnlyList<RootOptions>? roots = null, int maxRequestsPerMinute = DaemonConfig.DefaultMaxRequestsPerMinute)
+    /// <param name="wakeDelay">The merge window of wake commands. Default: <see cref="DaemonConfig.DefaultWakeDelay"/>.</param>
+    public RunningDaemon StartDaemon(string machineId, IReadOnlyList<RootOptions>? roots = null, int maxRequestsPerMinute = DaemonConfig.DefaultMaxRequestsPerMinute, TimeSpan? wakeDelay = null)
     {
         string dir = MachineDirectory(machineId);
         var config = new DaemonConfig(
@@ -93,7 +94,8 @@ internal sealed class TestCluster : IAsyncDisposable
             Path.Combine(dir, "mailbox.sock"),
             Path.Combine(dir, "data"),
             roots,
-            MaxRequestsPerMinute: maxRequestsPerMinute);
+            MaxRequestsPerMinute: maxRequestsPerMinute,
+            WakeDelay: wakeDelay);
         var host = new DaemonHost(config, DaemonLog.Null);
         var stop = new CancellationTokenSource();
         var daemon = new RunningDaemon(config, host, stop, host.RunAsync(stop.Token));
@@ -120,7 +122,8 @@ internal sealed class TestCluster : IAsyncDisposable
         var output = new StringWriter();
         var error = new StringWriter();
         string socket = Path.Combine(MachineDirectory(machineId), "mailbox.sock");
-        string[] fullArgs = [.. args, "--as", agent, "--socket", socket];
+        // The global options precede the command, because every word after '--' belongs to a wake command.
+        string[] fullArgs = ["--as", agent, "--socket", socket, .. args];
         int exitCode = await new MailboxCommands(output, error, TextReader.Null).RunAsync(fullArgs, TestContext.Current.CancellationToken);
         return new CliResult(exitCode, output.ToString(), error.ToString());
     }

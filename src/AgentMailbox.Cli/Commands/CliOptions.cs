@@ -158,6 +158,12 @@ internal static class CliOptions
 
     public static readonly Argument<string> ItemId = new("item-id") { Description = "Review item identifier" };
 
+    public static readonly Argument<string[]> WakeArguments = new("command")
+    {
+        Description = "The program and its arguments, after '--'",
+        Arity = ArgumentArity.OneOrMore,
+    };
+
     public static readonly Argument<string[]> ItemIds = CreateItemIds();
 
     public static readonly Argument<string> FirstPath = new("path") { Description = "machine:root/path, or :root/path for this machine" };

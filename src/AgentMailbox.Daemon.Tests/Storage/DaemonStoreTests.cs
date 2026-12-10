@@ -83,8 +83,8 @@ public sealed class DaemonStoreTests : IDisposable
     {
         MailMessage message = Message();
 
-        Assert.True(_store.StoreIncoming(message, ["codex"]));
-        Assert.False(_store.StoreIncoming(message, ["codex"]));
+        Assert.Equal(["codex"], _store.StoreIncoming(message, ["codex"]));
+        Assert.Empty(_store.StoreIncoming(message, ["codex"]));
 
         Assert.Single(_store.Inbox("codex", includeRead: true));
     }

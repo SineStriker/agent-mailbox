@@ -17,4 +17,8 @@ namespace AgentMailbox.Protocol.Local;
 [JsonDerivedType(typeof(ReviewListRequest), "review_list")]
 [JsonDerivedType(typeof(ReviewActionRequest), "review_action")]
 [JsonDerivedType(typeof(FileRequest), "file")]
+[JsonDerivedType(typeof(WakeSetRequest), "wake_set")]
+[JsonDerivedType(typeof(WakeShowRequest), "wake_show")]
+[JsonDerivedType(typeof(WakeClearRequest), "wake_clear")]
+[JsonDerivedType(typeof(WaitRequest), "wait")]
 public abstract record LocalRequest;
