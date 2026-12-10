@@ -83,8 +83,13 @@ M1（基本收发）与 M2（审核）已实现。M2 分为 M2a（hub 侧审核�
 ## M4d 已实现
 
 - 写入的审核：hub 先请求目标 daemon 预览，预览失败时直接返回错误；预览通过后保存请求，返回 `pending_review`。审核项以消息的形式显示 diff，终端审核命令与控制台照常处理。全部审核通过后执行，目标离线时在其重新连接后执行，7 天内未执行则作废。执行结果、驳回与作废以 `review@hub` 的消息通知发起方 agent。详见 `docs/FileTool.md` 第 12.6 节。
-- `UnifiedDiff` 移入 Protocol 类库，daemon 以此生成预览。文件系统类库增加只检查、不修改的写入计划。
+- daemon 以 `UnifiedDiff` 生成预览。文件系统类库增加只检查、不修改的写入计划。
 - 测试：端到端 10 个（入站审核与 diff、两道审核、驳回与编辑、预览失败、审核期间文件被修改、目标离线后重连执行、7 天作废、只写机器的预览、批次部分失败、CLI 输出），存储层 3 个（非负责人、两道审核、重启后恢复）。缺陷重放：不锁定哈希、跳过入站审核、无读权限时显示 diff、不检查负责人、不作废、不审核直接执行、批次保留预览失败的操作，均被测试发现。
+
+## 通用类库
+
+- 与业务无关的组件移入三个通用类库：`Foundation.Text`（unified diff 的生成与严格应用、glob、ULID）、`Foundation.IO`（逐级打开、不跟随符号链接的原生文件访问）与 `Foundation.Security`（密码哈希）。各类库以自身的异常类型报告错误，`FileSystem` 经由 `NativeFileAccess` 将其转换为文件系统的错误码。项目依赖见 `docs/Development.md` 的结构一节。
+- 测试：原有测试随组件迁移。新增 `ProjectReferenceTests`，检查 `Cli` 与 `Hub` 不直接或间接引用 `FileSystem` 与 `Foundation.IO`。缺陷重放：适配层错误码映射错误、调用绕过适配层、`Cli` 引用 `FileSystem`，均被测试发现。
 
 ## 与设计的差异
 

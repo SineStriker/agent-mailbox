@@ -368,12 +368,16 @@ max_req_per_min = 600
 
 ```
 src/
+  AgentMailbox.Foundation.Text/     # unified diff and strict patch, glob, ULID
+  AgentMailbox.Foundation.IO/       # directory-relative file access without following links
+  AgentMailbox.Foundation.Security/ # password hashing
   AgentMailbox.Protocol/          # message model, addresses, frames, local IPC, JSON source generation
   AgentMailbox.FileSystem/        # root resolution, path validation, deny list, file operations
   AgentMailbox.Daemon/            # mailboxd
   AgentMailbox.Hub/               # mailbox-hub
   AgentMailbox.Cli/               # mailbox, includes the mcp subcommand
   AgentMailbox.WebConsole/        # Vue single-page application served by the hub
+  AgentMailbox.Foundation.*.Tests/
   AgentMailbox.Protocol.Tests/
   AgentMailbox.FileSystem.Tests/  # path escape, symbolic link and deny list tests
   AgentMailbox.Daemon.Tests/
@@ -383,17 +387,21 @@ src/
 
 | 项目 | 类型 | 内容 | 依赖 |
 |---|---|---|---|
-| `AgentMailbox.Protocol` | 类库 | 消息模型，地址类型（`AgentAddress`、`MachineId`、`RemotePath`）及其解析，hub 与 daemon 之间的帧（`Frames/`），CLI 与 daemon 之间的本地 IPC 消息（`Local/`），`JsonSerializerContext` | 无 |
-| `AgentMailbox.FileSystem` | 类库 | root 解析，路径规范化，`O_NOFOLLOW` 打开，禁止列表，各项文件操作的实现 | 无 |
-| `AgentMailbox.Daemon` | 可执行，输出名 `mailboxd` | `HubConnection/`、`Outbox/`、`Wake/`、`LocalServer/`、`Configuration/`、`Storage/`、`Files/` | Protocol、FileSystem |
-| `AgentMailbox.Hub` | 可执行，输出名 `mailbox-hub` | `Authentication/`、`Routing/`、`Review/`、`Accounts/`、`ConsoleApi/`、`Storage/`、`Audit/` | Protocol |
-| `AgentMailbox.Cli` | 可执行，输出名 `mailbox` | `Commands/`（包括终端审核命令）、`Mcp/` | Protocol |
+| `AgentMailbox.Foundation.Text` | 类库 | unified diff 的生成与严格应用，glob，ULID | 无 |
+| `AgentMailbox.Foundation.IO` | 类库 | 从卷根开始逐级打开、不跟随符号链接的文件访问，各平台的原生调用 | 无 |
+| `AgentMailbox.Foundation.Security` | 类库 | 密码哈希 | 无 |
+| `AgentMailbox.Protocol` | 类库 | 消息模型，地址类型（`AgentAddress`、`MachineId`、`RemotePath`）及其解析，hub 与 daemon 之间的帧（`Frames/`），CLI 与 daemon 之间的本地 IPC 消息（`Local/`），`JsonSerializerContext` | Foundation.Text |
+| `AgentMailbox.FileSystem` | 类库 | root 解析，路径规范化，禁止列表，各项文件操作的实现 | Foundation.IO、Foundation.Text |
+| `AgentMailbox.Daemon` | 可执行，输出名 `mailboxd` | `HubConnection/`、`Outbox/`、`Wake/`、`LocalServer/`、`Configuration/`、`Storage/`、`Files/` | Protocol、FileSystem、Foundation.Text |
+| `AgentMailbox.Hub` | 可执行，输出名 `mailbox-hub` | `Authentication/`、`Routing/`、`Review/`、`Accounts/`、`ConsoleApi/`、`Storage/`、`Audit/` | Protocol、Foundation.Security |
+| `AgentMailbox.Cli` | 可执行，输出名 `mailbox` | `Commands/`（包括终端审核命令）、`Mcp/` | Protocol、Foundation.Text |
 | `AgentMailbox.WebConsole` | Vue 项目，不是 .NET 项目 | 控制台页面，构建产物复制到 hub 的 `wwwroot/` | hub 的 JSON API |
 
 ### 12.2 划分理由
 
 - **`FileSystem` 独立成项目**，因为该项目承载安全底线，独立后可以集中测试。该项目不依赖 `Protocol`，协议请求与文件操作之间的转换由 `Daemon` 完成。
-- **`Cli` 与 `Hub` 只依赖 `Protocol`**，因此在编译期即无法取得文件操作的实现。远程请求只能交由目标机器的 daemon 执行，与 6.2 节的权限判定规则一致。
+- **`Foundation.*` 收纳与本项目业务无关的通用组件**，可以单独测试与复用。业务规则（root、禁止列表、审核、协议帧）不进入这些类库。
+- **`Cli` 与 `Hub` 不引用 `FileSystem` 与 `Foundation.IO`**，因此在编译期即无法取得文件操作的实现。远程请求只能交由目标机器的 daemon 执行，与 6.2 节的权限判定规则一致。
 - 审核策略与审核队列位于 `Hub`，因为审核由 hub 执行，见 7.2 节。
 - 唤醒只由 daemon 使用，暂时作为 `Daemon` 的子目录，出现复用需求时再拆分。
 - MCP 暂时位于 `Cli/Mcp/`，出现独立部署需求时再决定是否独立成项目。

@@ -36,7 +36,7 @@ agent-mailbox 是一个供多台机器上的 coding agent 互发消息、协作�
 
 - **所有代码与构建文件位于 `src/`**，仓库根目录只保留 `README.md`、`CLAUDE.md`、`AGENTS.md`、`LICENSE`、`.gitignore` 与 `docs/`。不要在根目录添加工具链文件。
 - `dotnet` 命令在 `src/` 下执行，或以 `dotnet build src/AgentMailbox.slnx` 的形式指定解决方案。
-- **项目依赖关系固定**：`Cli`、`Hub`、`Daemon` 引用 `Protocol`，只有 `Daemon` 引用 `FileSystem`。新增项目引用之前先与作者确认。
+- **项目依赖关系固定**：`Cli`、`Hub`、`Daemon` 引用 `Protocol`，只有 `Daemon` 引用 `FileSystem`，只有 `FileSystem` 引用 `Foundation.IO`。`Foundation.*` 不引用任何项目。新增项目引用之前先与作者确认，完整规则见 `docs/Development.md`。
 
 ## 文体
 

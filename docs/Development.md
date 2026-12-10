@@ -4,7 +4,7 @@
 
 ## 结构
 
-- 项目名称采用 `AgentMailbox.<组件>` 的形式，每个项目一个同名目录。
+- 项目名称采用 `AgentMailbox.<组件>` 的形式，每个项目一个同名目录。与本项目业务无关的通用组件位于 `AgentMailbox.Foundation.<领域>` 类库中。
 - **所有代码与构建文件位于 `src/`，仓库根目录只保留 `README.md`、`CLAUDE.md`、`AGENTS.md`、`LICENSE`、`.gitignore` 与 `docs/`。** 不要在根目录添加 `global.json`、`Directory.Build.props`、解决方案文件或其他工具链文件。该布局与 `microsoft/semantic-kernel`、`microsoft/autogen` 的 `dotnet/` 目录相同。
 - `dotnet` 命令在 `src/` 下执行，或以 `dotnet build src/AgentMailbox.slnx` 的形式指定解决方案，因为 `global.json` 与 `Directory.Build.props` 位于 `src/`。
 
@@ -15,6 +15,9 @@ src/
   Directory.Packages.props          # central package version management
   global.json
   .editorconfig
+  AgentMailbox.Foundation.Text/     # class library: unified diff and strict patch, glob, ULID
+  AgentMailbox.Foundation.IO/       # class library: directory-relative file access without following links
+  AgentMailbox.Foundation.Security/ # class library: password hashing
   AgentMailbox.Protocol/            # class library: message model, addresses, frames, local IPC, JSON source gen
   AgentMailbox.FileSystem/          # class library: root resolution, path validation, deny list, file operations
   AgentMailbox.Daemon/              # executable mailboxd
@@ -25,8 +28,20 @@ src/
   AgentMailbox.IntegrationTests/    # hub and multiple daemons in one process
 ```
 
-- **项目依赖关系固定如下**，新增引用前先与作者确认：`Cli`、`Hub`、`Daemon` 引用 `Protocol`，只有 `Daemon` 引用 `FileSystem`。`Cli` 与 `Hub` 不引用 `FileSystem`，以便在编译期保证文件操作只能由目标机器的 daemon 执行。
-- `Protocol` 与 `FileSystem` 不引用任何其他项目，也不依赖 ASP.NET Core。`FileSystem` 不依赖 `Protocol`，协议请求与文件操作之间的转换由 `Daemon` 完成。
+- **项目依赖关系固定如下**，新增引用前先与作者确认：
+
+  | 项目 | 引用 |
+  |---|---|
+  | `Foundation.Text`、`Foundation.IO`、`Foundation.Security` | 无 |
+  | `Protocol` | `Foundation.Text` |
+  | `FileSystem` | `Foundation.IO`、`Foundation.Text` |
+  | `Daemon` | `Protocol`、`FileSystem`、`Foundation.Text` |
+  | `Hub` | `Protocol`、`Foundation.Security` |
+  | `Cli` | `Protocol`、`Foundation.Text` |
+
+- `Cli` 与 `Hub` 不得直接或间接引用 `FileSystem` 与 `Foundation.IO`，以便在编译期保证文件操作只能由目标机器的 daemon 执行。`IntegrationTests` 中的 `ProjectReferenceTests` 检查该规则。
+- `Foundation.*` 不包含本项目的业务规则，例如 root、禁止列表、审核与协议帧，也不依赖 ASP.NET Core。它们以自身的异常类型报告错误，例如 `FileAccessException` 与 `PatchException`，由使用方转换为本项目的错误码。`FileSystem` 中的 `NativeFileAccess` 是对 `Foundation.IO` 的唯一调用入口，负责该转换。
+- `Protocol` 与 `FileSystem` 不依赖 ASP.NET Core。`FileSystem` 不依赖 `Protocol`，协议请求与文件操作之间的转换由 `Daemon` 完成。
 - **`Program.cs` 只包含入口与参数分派。** 测试项目直接引用可执行项目，不为每个程序另设一个库项目。
 - 命名空间与项目名、目录一致，例如 `src/AgentMailbox.FileSystem/Paths/RootResolver.cs` 的命名空间为 `AgentMailbox.FileSystem.Paths`。使用 file-scoped namespace。
 - 一个文件只定义一个顶层类型，文件名与该类型同名。
