@@ -175,6 +175,8 @@ internal sealed class DesktopNotifier
     private static string EncodeToastScript(string text)
     {
         string script = string.Join('\n',
+            "$ErrorActionPreference = 'Stop'",
+            "$ProgressPreference = 'SilentlyContinue'",
             "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null",
             "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null",
             "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument",

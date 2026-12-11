@@ -56,6 +56,25 @@ public sealed class DesktopNotifierTests
         string script = Encoding.Unicode.GetString(Convert.FromBase64String(arguments[3]));
         Assert.Contains($"<text>{Text}</text>", script, StringComparison.Ordinal);
         Assert.Contains("ToastNotificationManager", script, StringComparison.Ordinal);
+        Assert.StartsWith("$ErrorActionPreference = 'Stop'", script, StringComparison.Ordinal);
+        Assert.Contains("$ProgressPreference = 'SilentlyContinue'", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Command_Windows_ShowsToastThroughPowerShell()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The command depends on the platform.");
+
+        const string PowerShell = @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
+        (string program, IReadOnlyList<string> arguments) = DesktopNotifier.Command(Text, wsl: false, p => p == "powershell.exe" ? PowerShell : null)!.Value;
+
+        Assert.Equal(PowerShell, program);
+        Assert.Equal(["-NoProfile", "-NonInteractive", "-EncodedCommand"], arguments.Take(3));
+        string script = Encoding.Unicode.GetString(Convert.FromBase64String(arguments[3]));
+        Assert.StartsWith("$ErrorActionPreference = 'Stop'", script, StringComparison.Ordinal);
+        Assert.Contains("$ProgressPreference = 'SilentlyContinue'", script, StringComparison.Ordinal);
+        Assert.Contains($"<text>{Text}</text>", script, StringComparison.Ordinal);
+        Assert.Contains("ToastNotificationManager", script, StringComparison.Ordinal);
     }
 
     [Theory]
