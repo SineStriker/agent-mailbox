@@ -95,6 +95,7 @@ internal sealed class DesktopNotifier
     {
         if (unread > 0)
         {
+            _log.Info($"Requested a desktop notification for the failed wake of {agent} with {unread} unread message(s).");
             ShowText(WakeFailureText(_machineId, agent, unread));
         }
     }
@@ -103,6 +104,7 @@ internal sealed class DesktopNotifier
     {
         if (Interlocked.Exchange(ref _running, 1) == 1)
         {
+            _log.Info("Skipped a desktop notification because another notification is running.");
             return;
         }
 
@@ -111,6 +113,10 @@ internal sealed class DesktopNotifier
             try
             {
                 await RunAsync(text);
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"Could not show a desktop notification: {ex.Message}");
             }
             finally
             {
@@ -142,10 +148,11 @@ internal sealed class DesktopNotifier
 
         try
         {
+            _log.Info($"Starting the desktop notification program: {command.Value.Program}");
             using Process process = Process.Start(start) ?? throw new IOException($"Could not start {command.Value.Program}.");
             process.StandardInput.Close();
             Task<string> error = process.StandardError.ReadToEndAsync();
-            _ = process.StandardOutput.ReadToEndAsync();
+            Task<string> output = process.StandardOutput.ReadToEndAsync();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             try
             {
@@ -158,9 +165,19 @@ internal sealed class DesktopNotifier
                 return;
             }
 
+            string standardError = (await error).Trim();
+            await output;
             if (process.ExitCode != 0)
             {
-                _log.Warn($"The desktop notification failed with exit code {process.ExitCode}: {(await error).Trim()}");
+                _log.Warn($"The desktop notification failed with exit code {process.ExitCode}: {standardError}");
+            }
+            else if (standardError.Length > 0)
+            {
+                _log.Info($"The desktop notification program exited with code 0 and reported: {standardError}");
+            }
+            else
+            {
+                _log.Info("The desktop notification program exited with code 0.");
             }
         }
         catch (Exception ex) when (ex is Win32Exception or IOException or InvalidOperationException)
