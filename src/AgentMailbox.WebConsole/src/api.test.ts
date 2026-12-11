@@ -198,13 +198,16 @@ describe('ConsoleApi', () => {
   })
 
   it('sends message queries without empty parameters', async () => {
-    const { api, calls } = client(json([]), json([]))
+    const empty = () => json({ items: [], total: 0 })
+    const { api, calls } = client(empty(), empty(), empty())
 
     await api.messages()
-    await api.messages({ machine: 'gpu2', q: '基准 test', before: undefined, limit: 50 })
+    await api.messages({ machine: 'gpu2', q: '基准 test', offset: 40, limit: 20 })
+    await api.audit({ machine: '', agent: 'claude', offset: 0, limit: 50 })
 
     expect(calls[0]?.path).toBe('/api/messages')
-    expect(calls[1]?.path).toBe('/api/messages?machine=gpu2&q=%E5%9F%BA%E5%87%86+test&limit=50')
+    expect(calls[1]?.path).toBe('/api/messages?machine=gpu2&q=%E5%9F%BA%E5%87%86+test&offset=40&limit=20')
+    expect(calls[2]?.path).toBe('/api/admin/audit?agent=claude&offset=0&limit=50')
   })
 
   it('sends the password of the administrator with every change', async () => {

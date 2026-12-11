@@ -144,7 +144,6 @@ export const zhHans: MessageSchema = {
     text: '主题、正文或地址中的文字',
     search: '搜索',
     empty: '没有消息。',
-    older: '更早的消息',
   },
   message: {
     back: '消息',
@@ -247,7 +246,6 @@ export const zhHans: MessageSchema = {
     operation: '操作',
     path: '路径',
     result: '结果',
-    older: '更早的记录',
   },
   values: {
     state: { online: '在线', offline: '离线' },

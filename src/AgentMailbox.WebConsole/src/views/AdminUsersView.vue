@@ -1,17 +1,22 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 
 import { api, type HubSettings, type UserEntry } from '../api'
+import ListPager from '../components/ListPager.vue'
 import { errorText, formatTime } from '../format'
 import { valueLabel } from '../i18n'
+import { readPaging, slicePage } from '../paging'
 import { session } from '../session'
 import AdminPassword from './AdminPassword.vue'
 import { confirmAction } from './confirm'
 
 const { t } = useI18n()
+const route = useRoute()
 const users = ref<UserEntry[]>([])
+const shownUsers = computed(() => slicePage(users.value, readPaging(route.query)))
 const password = ref('')
 const error = ref('')
 const busy = ref(false)
@@ -85,7 +90,7 @@ onMounted(load)
   <p class="hint">{{ t('users.rolesHint', { cmd: 'mailbox-hub user role' }) }}</p>
   <AdminPassword v-model="password" />
   <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="stack" />
-  <el-table :data="users">
+  <el-table :data="shownUsers">
     <el-table-column prop="name" :label="t('common.user')" />
     <el-table-column :label="t('users.role')">
       <template #default="{ row }">
@@ -107,6 +112,7 @@ onMounted(load)
       </template>
     </el-table-column>
   </el-table>
+  <ListPager :total="users.length" />
 
   <el-dialog :model-value="resetting !== ''" :title="t('users.resetTitle', { name: resetting })" width="26rem" @close="resetting = ''">
     <el-form label-position="top" @submit.prevent="reset">

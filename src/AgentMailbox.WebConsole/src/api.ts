@@ -49,8 +49,14 @@ export interface MessageEntry extends MailMessage {
 export interface MessageQuery {
   machine?: string
   q?: string
-  before?: string | undefined
+  offset?: number
   limit?: number
+}
+
+/** A page of a list that the hub pages: the records of the page and the number of records that match the filters. */
+export interface Page<T> {
+  items: T[]
+  total: number
 }
 
 export interface ReportedAgent {
@@ -144,7 +150,7 @@ export interface AuditQuery {
   machine?: string
   agent?: string
   operation?: string
-  before?: number | undefined
+  offset?: number
   limit?: number
 }
 
@@ -286,8 +292,8 @@ export class ConsoleApi {
     return this.request<string[]>('PUT', `/api/machines/${encodeURIComponent(id)}/viewers`, { viewers })
   }
 
-  messages(query: MessageQuery = {}): Promise<MessageEntry[]> {
-    return this.request<MessageEntry[]>('GET', '/api/messages' + queryString(query))
+  messages(query: MessageQuery = {}): Promise<Page<MessageEntry>> {
+    return this.request<Page<MessageEntry>>('GET', '/api/messages' + queryString(query))
   }
 
   message(id: string): Promise<MessageEntry> {
@@ -349,8 +355,8 @@ export class ConsoleApi {
     return this.request<void>('POST', `/api/admin/machines/${encodeURIComponent(machine)}/owners/${encodeURIComponent(user)}/remove`, { password })
   }
 
-  audit(query: AuditQuery = {}): Promise<AuditEntry[]> {
-    return this.request<AuditEntry[]>('GET', '/api/admin/audit' + queryString(query))
+  audit(query: AuditQuery = {}): Promise<Page<AuditEntry>> {
+    return this.request<Page<AuditEntry>>('GET', '/api/admin/audit' + queryString(query))
   }
 
   /**

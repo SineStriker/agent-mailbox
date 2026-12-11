@@ -142,7 +142,6 @@ export const en = {
     text: 'Text in subject, body or address',
     search: 'Search',
     empty: 'No messages.',
-    older: 'Older messages',
   },
   message: {
     back: 'Messages',
@@ -245,7 +244,6 @@ export const en = {
     operation: 'Operation',
     path: 'Path',
     result: 'Result',
-    older: 'Older records',
   },
   values: {
     state: { online: 'online', offline: 'offline' },

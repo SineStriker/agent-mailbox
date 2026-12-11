@@ -1,28 +1,40 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 
 import { api, type MessageEntry } from '../api'
+import ListPager from '../components/ListPager.vue'
 import { errorText, formatTime } from '../format'
 import { valueLabel } from '../i18n'
+import { lastPage, listQuery, pageOffset, queryText, readPaging } from '../paging'
+
+const filterNames = ['machine', 'q']
 
 const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
 const messages = ref<MessageEntry[]>([])
+const total = ref(0)
 const machine = ref('')
 const text = ref('')
 const error = ref('')
 const busy = ref(false)
-const more = ref(false)
-const pageSize = 50
 
-async function load(append: boolean) {
+async function load() {
+  const paging = readPaging(route.query)
+  machine.value = queryText(route.query, 'machine')
+  text.value = queryText(route.query, 'q')
   busy.value = true
   error.value = ''
   try {
-    const before = append ? messages.value.at(-1)?.id : undefined
-    const page = await api.messages({ machine: machine.value.trim(), q: text.value.trim(), before, limit: pageSize })
-    messages.value = append ? [...messages.value, ...page] : page
-    more.value = page.length === pageSize
+    const page = await api.messages({ machine: machine.value, q: text.value, offset: pageOffset(paging), limit: paging.size })
+    messages.value = page.items
+    total.value = page.total
+    // An address past the last page, for example after records were removed, shows the last page.
+    if (paging.page > lastPage(page.total, paging.size)) {
+      await router.replace({ query: listQuery({ page: lastPage(page.total, paging.size), size: paging.size }, { machine: machine.value, q: text.value }) })
+    }
   } catch (e) {
     error.value = errorText(e)
   } finally {
@@ -30,15 +42,24 @@ async function load(append: boolean) {
   }
 }
 
+/** Applies the filters, which returns to the first page. Searching with unchanged filters reloads the page. */
+async function search() {
+  const query = listQuery({ page: 1, size: readPaging(route.query).size }, { machine: machine.value, q: text.value })
+  const failure = await router.push({ query })
+  if (failure) {
+    await load()
+  }
+}
+
 const statuses = (message: MessageEntry) => [...new Set(message.recipients.map((r) => r.status))]
 
-onMounted(() => load(false))
+watch(() => route.query, load, { immediate: true })
 </script>
 
 <template>
   <h1 class="page-title">{{ t('messages.title') }}</h1>
   <p class="hint">{{ t('messages.hint') }}</p>
-  <form class="toolbar" @submit.prevent="load(false)">
+  <form class="toolbar" @submit.prevent="search">
     <el-input v-model="machine" :placeholder="t('common.machine')" :aria-label="t('common.machine')" clearable />
     <el-input v-model="text" :placeholder="t('messages.text')" :aria-label="t('messages.text')" clearable />
     <el-button type="primary" native-type="submit" :loading="busy">{{ t('messages.search') }}</el-button>
@@ -64,7 +85,5 @@ onMounted(() => load(false))
       <template #default="{ row }">{{ statuses(row).map((s) => valueLabel('status', s)).join(', ') }}</template>
     </el-table-column>
   </el-table>
-  <div v-if="more" class="actions">
-    <el-button :loading="busy" @click="load(true)">{{ t('messages.older') }}</el-button>
-  </div>
+  <ListPager v-if="!error" :total="total" :filters="filterNames" />
 </template>

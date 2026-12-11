@@ -1,28 +1,41 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 
 import { api, type AuditEntry } from '../api'
+import ListPager from '../components/ListPager.vue'
 import { errorText, formatTime } from '../format'
+import { lastPage, listQuery, pageOffset, queryText, readPaging } from '../paging'
+
+const filterNames = ['machine', 'agent', 'operation']
 
 const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
 const entries = ref<AuditEntry[]>([])
+const total = ref(0)
 const machine = ref('')
 const agent = ref('')
 const operation = ref('')
 const error = ref('')
 const busy = ref(false)
-const more = ref(false)
-const pageSize = 100
 
-async function load(append: boolean) {
+async function load() {
+  const paging = readPaging(route.query)
+  machine.value = queryText(route.query, 'machine')
+  agent.value = queryText(route.query, 'agent')
+  operation.value = queryText(route.query, 'operation')
   busy.value = true
   error.value = ''
   try {
-    const before = append ? entries.value.at(-1)?.id : undefined
-    const page = await api.audit({ machine: machine.value.trim(), agent: agent.value.trim(), operation: operation.value.trim(), before, limit: pageSize })
-    entries.value = append ? [...entries.value, ...page] : page
-    more.value = page.length === pageSize
+    const page = await api.audit({ machine: machine.value, agent: agent.value, operation: operation.value, offset: pageOffset(paging), limit: paging.size })
+    entries.value = page.items
+    total.value = page.total
+    // An address past the last page, for example after records were removed, shows the last page.
+    if (paging.page > lastPage(page.total, paging.size)) {
+      await router.replace({ query: listQuery({ page: lastPage(page.total, paging.size), size: paging.size }, { machine: machine.value, agent: agent.value, operation: operation.value }) })
+    }
   } catch (e) {
     error.value = errorText(e)
   } finally {
@@ -30,13 +43,22 @@ async function load(append: boolean) {
   }
 }
 
-onMounted(() => load(false))
+/** Applies the filters, which returns to the first page. Filtering with unchanged filters reloads the page. */
+async function filter() {
+  const query = listQuery({ page: 1, size: readPaging(route.query).size }, { machine: machine.value, agent: agent.value, operation: operation.value })
+  const failure = await router.push({ query })
+  if (failure) {
+    await load()
+  }
+}
+
+watch(() => route.query, load, { immediate: true })
 </script>
 
 <template>
   <h1 class="page-title">{{ t('audit.title') }}</h1>
   <p class="hint">{{ t('audit.hint') }}</p>
-  <form class="toolbar" @submit.prevent="load(false)">
+  <form class="toolbar" @submit.prevent="filter">
     <el-input v-model="machine" :placeholder="t('common.machine')" :aria-label="t('common.machine')" clearable />
     <el-input v-model="agent" :placeholder="t('common.agent')" :aria-label="t('common.agent')" clearable />
     <el-input v-model="operation" :placeholder="t('audit.operationFilter')" :aria-label="t('audit.operation')" clearable />
@@ -63,7 +85,5 @@ onMounted(() => load(false))
       </template>
     </el-table-column>
   </el-table>
-  <div v-if="more" class="actions">
-    <el-button :loading="busy" @click="load(true)">{{ t('audit.older') }}</el-button>
-  </div>
+  <ListPager v-if="!error" :total="total" :filters="filterNames" />
 </template>

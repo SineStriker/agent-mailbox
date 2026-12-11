@@ -2,15 +2,20 @@
 import { ElMessage } from 'element-plus'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 
 import { api, type AdminMachineEntry, type MachineCredential, type UserEntry } from '../api'
+import ListPager from '../components/ListPager.vue'
 import { errorText, formatTime, sshTagType } from '../format'
 import { valueLabel } from '../i18n'
+import { readPaging, slicePage } from '../paging'
 import AdminPassword from './AdminPassword.vue'
 import { confirmAction } from './confirm'
 
 const { t } = useI18n()
+const route = useRoute()
 const machines = ref<AdminMachineEntry[]>([])
+const shownMachines = computed(() => slicePage(machines.value, readPaging(route.query)))
 const users = ref<UserEntry[]>([])
 const password = ref('')
 const error = ref('')
@@ -102,7 +107,7 @@ onMounted(load)
     </template>
   </el-dialog>
 
-  <el-table :data="machines">
+  <el-table :data="shownMachines">
     <el-table-column :label="t('common.machine')">
       <template #default="{ row }">
         <RouterLink :to="{ name: 'machine', params: { id: row.id } }">{{ row.id }}</RouterLink>
@@ -148,6 +153,7 @@ onMounted(load)
       </template>
     </el-table-column>
   </el-table>
+  <ListPager :total="machines.length" />
   <p class="hint">{{ t('machines.sshHint') }}</p>
 
   <el-card shadow="never" class="stack">
