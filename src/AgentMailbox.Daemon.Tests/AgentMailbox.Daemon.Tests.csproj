@@ -1,9 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <!-- The tests of the notification area icon read fixed buffers of NOTIFYICONDATAW. -->
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-  </PropertyGroup>
-
   <ItemGroup>
     <ProjectReference Include="../AgentMailbox.Daemon/AgentMailbox.Daemon.csproj" />
   </ItemGroup>

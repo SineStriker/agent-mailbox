@@ -32,7 +32,6 @@ namespace AgentMailbox.Daemon.Configuration;
 /// <param name="WakeDelay">The merge window of wake commands. Default: <see cref="DefaultWakeDelay"/>.</param>
 /// <param name="WakeRetryInterval">The interval between retries of a failed wake command, or <see langword="null"/> for no retry, see <c>docs/Design.md</c> section 9.2.</param>
 /// <param name="LogFile">The absolute path of the daemon log, or <see langword="null"/> to write the log to standard error only.</param>
-/// <param name="WindowsNotifier">The method of desktop notifications on Windows, see <c>docs/Design.md</c> section 7.3.</param>
 internal sealed record DaemonConfig(
     string MachineId,
     Uri HubUri,
@@ -50,8 +49,7 @@ internal sealed record DaemonConfig(
     bool DesktopNotifications = false,
     bool WakeFailureNotifications = false,
     string? LogFile = null,
-    TimeSpan? WakeRetryInterval = null,
-    WindowsNotifier WindowsNotifier = WindowsNotifier.PowerShell)
+    TimeSpan? WakeRetryInterval = null)
 {
     /// <summary>
     /// Returns whether the daemon connects over the SSH transport.
@@ -191,8 +189,7 @@ internal sealed record DaemonConfig(
             DesktopNotifications: file.DesktopNotifications ?? false,
             WakeFailureNotifications: file.WakeFailureNotifications ?? false,
             LogFile: file.LogFile is null ? DefaultLogFile() : ResolvePath(file.LogFile, baseDir),
-            WakeRetryInterval: ReadWakeRetry(file.WakeRetrySeconds),
-            WindowsNotifier: ReadWindowsNotifier(file.WindowsNotifier));
+            WakeRetryInterval: ReadWakeRetry(file.WakeRetrySeconds));
     }
 
     /// <summary>
@@ -231,8 +228,7 @@ internal sealed record DaemonConfig(
             DesktopNotifications: file.DesktopNotifications ?? false,
             WakeFailureNotifications: file.WakeFailureNotifications ?? false,
             LogFile: file.LogFile is null ? DefaultLogFile() : ResolvePath(file.LogFile, baseDir),
-            WakeRetryInterval: ReadWakeRetry(file.WakeRetrySeconds),
-            WindowsNotifier: ReadWindowsNotifier(file.WindowsNotifier));
+            WakeRetryInterval: ReadWakeRetry(file.WakeRetrySeconds));
     }
 
     private static X509Certificate2Collection ReadCertificates(string path)
@@ -376,14 +372,6 @@ internal sealed record DaemonConfig(
         string baseDir = string.IsNullOrEmpty(dataHome) ? Path.Combine(Home(), ".local", "share") : dataHome;
         return Path.Combine(baseDir, "agent-mailbox", "daemon");
     }
-
-    private static WindowsNotifier ReadWindowsNotifier(string? value) => value switch
-    {
-        null or "powershell" => WindowsNotifier.PowerShell,
-        "notify_icon" when OperatingSystem.IsWindows() => WindowsNotifier.NotifyIcon,
-        "notify_icon" => throw new InvalidDataException("windows_notifier = \"notify_icon\" requires Windows. WSL uses Windows PowerShell."),
-        _ => throw new InvalidDataException($"windows_notifier must be \"powershell\" or \"notify_icon\", not \"{value}\"."),
-    };
 
     private static TimeSpan? ReadWakeRetry(long? seconds) => seconds switch
     {

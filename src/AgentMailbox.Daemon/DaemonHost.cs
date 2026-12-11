@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Net.Sockets;
 
 using AgentMailbox.Daemon.Configuration;
@@ -20,7 +19,6 @@ internal sealed class DaemonHost : IDisposable
     private readonly DaemonStore _store;
     private readonly LocalSocketServer _server;
     private readonly WakeService _wake;
-    private readonly IDisposable? _icon;
 
     /// <summary>
     /// Opens the store, resolves the roots and prepares the components for <paramref name="config"/>.
@@ -44,12 +42,8 @@ internal sealed class DaemonHost : IDisposable
         _store = new DaemonStore(config.DatabasePath, new MessageFileExport(config.DataDirectory, log));
         _store.ExportMissing();
         Hub = new HubClient(config, _store, files, log);
-        DesktopNotifier? notifier = config.DesktopNotifications || config.WakeFailureNotifications
-            ? new DesktopNotifier(config.MachineId, log, CreateIcon(config, log))
-            : null;
-        _icon = notifier?.Icon;
         _wake = new WakeService(_store, config.WakeLogDirectory, config.WakeDelayOrDefault, log,
-            config.WakeFailureNotifications ? notifier!.ShowWakeFailure : null, config.WakeRetryInterval);
+            config.WakeFailureNotifications ? new DesktopNotifier(config.MachineId, log).ShowWakeFailure : null, config.WakeRetryInterval);
         if (config.WakeFailureNotifications)
         {
             log.Info("Wake failure notifications are enabled.");
@@ -57,7 +51,7 @@ internal sealed class DaemonHost : IDisposable
         Hub.MessageReceived += _wake.OnMessageReceived;
         if (config.DesktopNotifications)
         {
-            Hub.ReviewPending += notifier!.Show;
+            Hub.ReviewPending += new DesktopNotifier(config.MachineId, log).Show;
         }
 
         _server = new LocalSocketServer(config.SocketPath, new RequestHandler(config, _store, Hub, files, _wake), log);
@@ -86,33 +80,5 @@ internal sealed class DaemonHost : IDisposable
     {
         _wake.Dispose();
         _store.Dispose();
-        _icon?.Dispose();
-    }
-
-    /// <summary>
-    /// Returns the notification area icon if the configuration selects it, or <see langword="null"/> to use Windows PowerShell.
-    /// </summary>
-    /// <remarks>
-    /// The icon requires a shell in the session of the daemon. Without one, for example in a scheduled task that runs whether the
-    /// user is logged on or not, the daemon falls back to Windows PowerShell.
-    /// </remarks>
-    private static NotifyIcon? CreateIcon(DaemonConfig config, DaemonLog log)
-    {
-        if (config.WindowsNotifier != WindowsNotifier.NotifyIcon || !OperatingSystem.IsWindows())
-        {
-            return null;
-        }
-
-        try
-        {
-            var icon = new NotifyIcon($"{DesktopNotifier.Title} ({config.MachineId})");
-            log.Info("Desktop notifications use the notification area icon.");
-            return icon;
-        }
-        catch (Win32Exception ex)
-        {
-            log.Warn($"Could not create the notification area icon, so desktop notifications use Windows PowerShell: {ex.Message}");
-            return null;
-        }
     }
 }
