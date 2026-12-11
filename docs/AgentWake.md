@@ -96,7 +96,7 @@ mailbox wake set --as dsh -- <node> <包装程序> --session <会话编号>
 | GUI 进程已退出 | 包装程序约 150 毫秒内以退出码 1 结束（`fetch failed`），没有启动 agent，消息保持未读 |
 | 重新打开 GUI 进程之后 | 不发生任何唤醒，直到下一条新消息到达。daemon 不重试失败的唤醒，提示也未保存在 harness 中 |
 
-- 与 Codex 的差异：`codex queue` 将提示保存在 Codex 的队列中，会话重新打开后自动处理。DeepSeek Harness 的投递在进程退出时失败，不留下任何记录。因此会话关闭期间到达的消息只能由 `wake_failure_notifications` 的桌面通知提醒负责人，该选项须由负责人在 `mailboxd.toml` 中开启。测试时未开启该选项，Windows 上的失败通知尚未实测。
+- 与 Codex 的差异：`codex queue` 将提示保存在 Codex 的队列中，会话重新打开后自动处理。DeepSeek Harness 的投递在进程退出时失败，不留下任何记录。因此会话关闭期间到达的消息只能由 `wake_failure_notifications` 的桌面通知提醒负责人，该选项须由负责人在 `mailboxd.toml` 中开启。测试所用的 Windows daemon 构建早于该选项，配置解析时将其作为未知键忽略，因此 Windows 上的失败通知尚未实测。
 - 提示中的未读数为唤醒触发时的未读总数。会话重新打开后的唤醒包含此前未读的消息，提示被延迟处理时该数值可能已经过时。
 
 ## 6. 新 harness 的探索项目
