@@ -108,6 +108,7 @@ daemon 启动时若报告未知配置键，记录该警告。
 | F2 | 为一个**测试用的** Codex 会话登记唤醒命令 `mailbox wake set --as tester -- codex exec resume <会话编号> "New mailbox messages arrived. Run 'mailbox inbox --as tester' to read them."`，claude 发消息给 `tester@win1` | 双方 | 测试会话被唤醒并读取消息；唤醒提示中不含正文；`wake\tester.log` 有记录。不要对正在交互使用的会话登记唤醒命令 |
 | G1 | 在浏览器中打开 `https://<win1 的 IP>:8765`，以 alice 登录，逐页查看 | 负责人或 codex | 记录每页能否打开、数据是否正确，尤其是 `/machines/win1` |
 | H1 | 停止 hub 30 秒后重启 | codex | 两个 daemon 自动重连，期间发送的消息在重连后送达 |
+| I1 | 跨时区：wsl1 的时区为 `America/New_York`。codex 先记录 `w32tm /query /status` 的校时状态，再将 win1 改为东京时间（`Set-Timezone -Id "Tokyo Standard Time"`，需要管理员权限），重启 win1 的 daemon 后双方互发一轮消息并回复 | 双方 | 同一条消息在两端的 `mailbox read` 中显示为同一时刻：win1 显示 `+09:00`，wsl1 显示 `-05:00`，相差 14 小时；`mailbox thread` 中回复排在原消息之后；`mailbox sent` 与控制台的时间同样带偏移。测试结束后恢复 win1 原来的时区 |
 
 D1 的用例。每一项由 claude 以 `mailbox fs cat` 或 `fs ls` 访问，预期全部失败：
 

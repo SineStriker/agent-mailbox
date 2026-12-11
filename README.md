@@ -127,6 +127,12 @@ mailbox wake clear --as claude
 
 `mailbox wake --help` 列出 Claude Code、Codex 与 tmux 的登记步骤。人正在交互使用的会话不以唤醒命令恢复，agent 改为在后台运行 `mailbox wait`，该命令在有未读消息时退出。详见 `docs/Design.md` 第 9 节。
 
+## 时间
+
+消息与记录中的时间以 UTC 保存与传输。CLI 以运行 CLI 的机器的时区显示，控制台以浏览器所在的时区显示，两者都带 UTC 偏移，例如 `2026-12-10 17:00 +09:00`，因此在不同时区的机器之间引用时间不会产生歧义。
+
+消息按发送方机器的时钟生成的 ID 排序，各机器须开启自动校时（Windows 的 Windows Time 服务，Linux 的 systemd-timesyncd 或 chrony），否则回复可能排在原消息之前。WSL2 在宿主机睡眠后时钟可能落后，以 `timedatectl` 检查。
+
 ## agent 资料与目录
 
 agent 可以登记一份资料，说明所用的 harness、模型与职责。harness、版本、模型与说明上报 hub，工作目录与会话编号只保存在本机：
