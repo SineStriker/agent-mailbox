@@ -43,7 +43,7 @@ public sealed class WakeTests : IAsyncLifetime
         await TestCluster.WaitUntilAsync(() => Task.FromResult(File.Exists(record)), "the wake command runs");
         await Task.Delay(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
 
-        string text = await File.ReadAllTextAsync(record, TestContext.Current.CancellationToken);
+        string text = await ReadSharedAsync(record);
         string[] lines = text.ReplaceLineEndings("\n").Split('\n');
         Assert.Single(lines, line => line == "run");
         Assert.Contains("MAILBOX_AGENT=codex", lines);
@@ -52,7 +52,7 @@ public sealed class WakeTests : IAsyncLifetime
         Assert.DoesNotContain("secret", text, StringComparison.Ordinal);
         Assert.DoesNotContain("claude@ws1", text, StringComparison.Ordinal);
 
-        string log = await File.ReadAllTextAsync(WakeLog("codex"), TestContext.Current.CancellationToken);
+        string log = await ReadSharedAsync(WakeLog("codex"));
         Assert.Contains("wake with 3 unread message(s)", log, StringComparison.Ordinal);
         Assert.Contains("exit code 0", log, StringComparison.Ordinal);
     }
@@ -73,10 +73,10 @@ public sealed class WakeTests : IAsyncLifetime
         await SendAsync("third");
 
         await TestCluster.WaitUntilAsync(
-            async () => (await File.ReadAllLinesAsync(record)).Count(line => line == "end") == 2,
+            async () => (await ReadLinesSharedAsync(record)).Count(line => line == "end") == 2,
             "the second run ends");
         await Task.Delay(TimeSpan.FromSeconds(1.5), TestContext.Current.CancellationToken);
-        Assert.Equal(["start", "end", "start", "end"], await File.ReadAllLinesAsync(record, TestContext.Current.CancellationToken));
+        Assert.Equal(["start", "end", "start", "end"], await ReadLinesSharedAsync(record));
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class WakeTests : IAsyncLifetime
         await SetAsync(Path.Combine(_output, "missing-program"));
         await SendAsync("first");
         await TestCluster.WaitUntilAsync(
-            async () => File.Exists(WakeLog("codex")) && (await File.ReadAllTextAsync(WakeLog("codex"))).Contains("could not start", StringComparison.Ordinal),
+            async () => File.Exists(WakeLog("codex")) && (await ReadSharedAsync(WakeLog("codex"))).Contains("could not start", StringComparison.Ordinal),
             "the failure is logged");
 
         string record = Out("runs");
@@ -105,7 +105,7 @@ public sealed class WakeTests : IAsyncLifetime
         await SendAsync("first");
         await TestCluster.WaitUntilAsync(() => Task.FromResult(File.Exists(record)), "the command runs");
         await Task.Delay(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken);
-        Assert.Equal(["run"], await File.ReadAllLinesAsync(record, TestContext.Current.CancellationToken));
+        Assert.Equal(["run"], await ReadLinesSharedAsync(record));
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public sealed class WakeTests : IAsyncLifetime
         await SetScriptAsync(record, "echo run >> \"$0\"; exit 1", "Add-Content -LiteralPath $record -Value 'run'; exit 1");
 
         await SendAsync("first");
-        await TestCluster.WaitUntilAsync(async () => File.Exists(record) && (await File.ReadAllLinesAsync(record)).Length >= 3, "the command runs again");
+        await TestCluster.WaitUntilAsync(async () => File.Exists(record) && (await ReadLinesSharedAsync(record)).Length >= 3, "the command runs again");
 
         // Once the agent has read its messages, no unread message remains to wake it for.
         foreach (string id in await UnreadAsync())
@@ -125,10 +125,10 @@ public sealed class WakeTests : IAsyncLifetime
         }
 
         await Task.Delay(TimeSpan.FromSeconds(1.5), TestContext.Current.CancellationToken);
-        int count = (await File.ReadAllLinesAsync(record, TestContext.Current.CancellationToken)).Length;
+        int count = (await ReadLinesSharedAsync(record)).Length;
         await Task.Delay(TimeSpan.FromSeconds(2.5), TestContext.Current.CancellationToken);
-        Assert.Equal(count, (await File.ReadAllLinesAsync(record, TestContext.Current.CancellationToken)).Length);
-        Assert.Contains("exit code 1", await File.ReadAllTextAsync(WakeLog("codex"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Equal(count, (await ReadLinesSharedAsync(record)).Length);
+        Assert.Contains("exit code 1", await ReadSharedAsync(WakeLog("codex")), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -145,12 +145,12 @@ public sealed class WakeTests : IAsyncLifetime
         await TestCluster.WaitUntilAsync(() => Task.FromResult(File.Exists(record)), "the command runs");
         await File.WriteAllTextAsync(record + ".ok", "", TestContext.Current.CancellationToken);
         await TestCluster.WaitUntilAsync(
-            async () => File.Exists(WakeLog("codex")) && (await File.ReadAllTextAsync(WakeLog("codex"))).Contains("exit code 0", StringComparison.Ordinal),
+            async () => File.Exists(WakeLog("codex")) && (await ReadSharedAsync(WakeLog("codex"))).Contains("exit code 0", StringComparison.Ordinal),
             "a retry succeeds");
 
-        int count = (await File.ReadAllLinesAsync(record, TestContext.Current.CancellationToken)).Length;
+        int count = (await ReadLinesSharedAsync(record)).Length;
         await Task.Delay(TimeSpan.FromSeconds(2.5), TestContext.Current.CancellationToken);
-        Assert.Equal(count, (await File.ReadAllLinesAsync(record, TestContext.Current.CancellationToken)).Length);
+        Assert.Equal(count, (await ReadLinesSharedAsync(record)).Length);
     }
 
     [Fact]
@@ -162,12 +162,12 @@ public sealed class WakeTests : IAsyncLifetime
 
         await SendAsync("first");
         await TestCluster.WaitUntilAsync(
-            async () => File.Exists(WakeLog("codex")) && (await File.ReadAllTextAsync(WakeLog("codex"))).Contains("exit code 1", StringComparison.Ordinal),
+            async () => File.Exists(WakeLog("codex")) && (await ReadSharedAsync(WakeLog("codex"))).Contains("exit code 1", StringComparison.Ordinal),
             "the first run fails");
         await SendAsync("second");
-        await TestCluster.WaitUntilAsync(async () => (await File.ReadAllLinesAsync(record)).Length == 2, "the second message runs the command");
+        await TestCluster.WaitUntilAsync(async () => (await ReadLinesSharedAsync(record)).Length == 2, "the second message runs the command");
         await Task.Delay(TimeSpan.FromSeconds(1.5), TestContext.Current.CancellationToken);
-        Assert.Equal(2, (await File.ReadAllLinesAsync(record, TestContext.Current.CancellationToken)).Length);
+        Assert.Equal(2, (await ReadLinesSharedAsync(record)).Length);
     }
 
     [Fact]
@@ -322,6 +322,29 @@ public sealed class WakeTests : IAsyncLifetime
     }
 
     private string Out(string name) => Path.Combine(_output, name);
+
+    /// <summary>
+    /// Returns the text of <paramref name="path"/> while the daemon or a wake command may still hold it open for writing.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="File.ReadAllTextAsync(string, CancellationToken)"/> denies other writers, so that on Windows it fails with a sharing violation if a
+    /// writer holds the file open.
+    /// </remarks>
+    private static async Task<string> ReadSharedAsync(string path)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Returns the lines of <paramref name="path"/> as <see cref="File.ReadAllLines(string)"/> does, while a writer may hold it open.
+    /// </summary>
+    private static async Task<string[]> ReadLinesSharedAsync(string path)
+    {
+        string[] lines = (await ReadSharedAsync(path)).ReplaceLineEndings("\n").Split('\n');
+        return lines[^1] == "" ? lines[..^1] : lines;
+    }
 
     private string WakeLog(string agent) => Path.Combine(_cluster.DirectoryOf("gpu2"), "data", "wake", agent + ".log");
 
