@@ -91,7 +91,17 @@ internal sealed partial class MailboxCommands
 
         await using (client)
         {
-            return await handler(this, client, parsed, agent ?? "", cancellationToken);
+            try
+            {
+                return await handler(this, client, parsed, agent ?? "", cancellationToken);
+            }
+            catch (DaemonConnectionLostException ex)
+            {
+                // The daemon stops or restarts, for example during an upgrade. The outcome of the request is unknown.
+                _error.WriteLine($"mailbox: {ex.Message}");
+                _error.WriteLine("The daemon may have stopped or restarted. Check that mailboxd is running, then run the command again.");
+                return ExitUnreachable;
+            }
         }
     }
 

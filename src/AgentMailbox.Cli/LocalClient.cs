@@ -47,12 +47,21 @@ internal sealed class LocalClient : IAsyncDisposable
     /// <summary>
     /// Sends <paramref name="request"/> and returns the response.
     /// </summary>
-    /// <exception cref="IOException">Thrown if the daemon closes the connection without a response.</exception>
+    /// <exception cref="DaemonConnectionLostException">Thrown if the connection ends before the daemon returns a response.</exception>
     public async Task<LocalResponse> SendAsync(LocalRequest request, CancellationToken cancellationToken)
     {
-        await _channel.WriteAsync(request, ProtocolJsonContext.Default.LocalRequest, cancellationToken);
-        return await _channel.ReadAsync(ProtocolJsonContext.Default.LocalResponse, cancellationToken)
-            ?? throw new IOException("The daemon closed the connection without a response.");
+        LocalResponse? response;
+        try
+        {
+            await _channel.WriteAsync(request, ProtocolJsonContext.Default.LocalRequest, cancellationToken);
+            response = await _channel.ReadAsync(ProtocolJsonContext.Default.LocalResponse, cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or SocketException && ex is not DaemonConnectionLostException)
+        {
+            throw new DaemonConnectionLostException($"The connection to the daemon was lost: {ex.Message}", ex);
+        }
+
+        return response ?? throw new DaemonConnectionLostException("The daemon closed the connection without a response.");
     }
 
     /// <inheritdoc />

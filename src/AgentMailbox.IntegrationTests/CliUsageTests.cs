@@ -1,3 +1,5 @@
+using System.Net.Sockets;
+
 using AgentMailbox.Cli.Commands;
 
 namespace AgentMailbox.IntegrationTests;
@@ -114,6 +116,31 @@ public sealed class CliUsageTests : IAsyncLifetime
             .RunAsync(["status", "--socket", Path.Combine(_cluster.DirectoryOf("ws1"), "missing.sock")], TestContext.Current.CancellationToken);
         Assert.Equal(3, exitCode);
         Assert.Contains("cannot connect to the daemon", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("wait")]
+    [InlineData("inbox")]
+    public async Task DaemonClosingTheConnection_ExitsWithThree(string command)
+    {
+        // A daemon that stops or restarts closes the connection of a waiting command without a response.
+        string path = Path.Combine(_cluster.DirectoryOf("ws1"), "closing.sock");
+        using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        listener.Bind(new UnixDomainSocketEndPoint(path));
+        listener.Listen();
+        Task closing = Task.Run(async () =>
+        {
+            using Socket connection = await listener.AcceptAsync(TestContext.Current.CancellationToken);
+            await connection.ReceiveAsync(new byte[4096], SocketFlags.None, TestContext.Current.CancellationToken);
+        }, TestContext.Current.CancellationToken);
+
+        var error = new StringWriter();
+        int exitCode = await new MailboxCommands(TextWriter.Null, error, TextReader.Null)
+            .RunAsync([command, "--as", "claude", "--socket", path], TestContext.Current.CancellationToken);
+        await closing;
+
+        Assert.Equal(3, exitCode);
+        Assert.Contains("may have stopped or restarted", error.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]
