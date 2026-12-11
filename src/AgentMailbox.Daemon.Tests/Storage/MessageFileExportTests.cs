@@ -131,6 +131,20 @@ public sealed class MessageFileExportTests : IDisposable
     }
 
     [Fact]
+    public void WriteOutgoing_MissingFolder_StillRemovesTheOtherExports()
+    {
+        // No message has been queued, so the queued folder does not exist when the sent export is removed.
+        MailMessage message = Message();
+
+        _export.WriteOutgoing(message, OutgoingFolder.Sent);
+        _export.WriteOutgoing(message, OutgoingFolder.Rejected);
+
+        Assert.False(File.Exists(_export.OutgoingPath(OutgoingFolder.Sent, message.Id)));
+        Assert.True(File.Exists(_export.OutgoingPath(OutgoingFolder.Rejected, message.Id)));
+        Assert.Equal("", _logText.ToString());
+    }
+
+    [Fact]
     public void WriteInbox_OnlyIfMissing_KeepsExistingFile()
     {
         MailMessage message = Message();

@@ -93,16 +93,21 @@ internal sealed class MessageFileExport
             return;
         }
 
-        try
+        // Each folder is handled separately, so that a failure in one folder does not keep a stale file in another.
+        foreach (OutgoingFolder other in Enum.GetValues<OutgoingFolder>().Where(f => f != folder))
         {
-            foreach (OutgoingFolder other in Enum.GetValues<OutgoingFolder>().Where(f => f != folder))
+            try
             {
                 File.Delete(OutgoingPath(other, message.Id));
             }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _log.Warn($"Cannot remove the previous export of message {message.Id}: {ex.Message}");
+            catch (DirectoryNotFoundException)
+            {
+                // A folder that does not exist contains no previous export.
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _log.Warn($"Cannot remove the previous export of message {message.Id}: {ex.Message}");
+            }
         }
     }
 
