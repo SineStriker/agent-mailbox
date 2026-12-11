@@ -95,7 +95,7 @@ M1（基本收发）与 M2（审核）已实现。M2 分为 M2a（hub 侧审核�
 - 实测 `claude -p --resume`：以 VS Code 扩展附带的 Claude Code 先建立会话并要求其记住一个词，再以 `mailbox wake set` 登记 `claude -p "<提示>" --resume <会话编号> --allowedTools "Bash(mailbox inbox:*),Bash(mailbox read:*)"`。一条消息到达后 13 秒内唤醒完成，退出码为 0；恢复的会话读取了收件箱，回答中包含消息主题与之前记住的词。新的对话追加到原会话文件，未产生新会话。消息正文只出现在 `mailbox read` 的输出中，不在唤醒提示中。会话编号与 `wake set --help` 所述的规则一致。
 - 未实测：`codex exec resume` 的登记示例，参数取自 Codex 的官方文档，本机未安装 Codex。
 - 唤醒失败通知：`wake_failure_notifications = true` 开启后，唤醒命令无法启动或以非 0 退出码结束时，daemon 以审核通知的程序显示桌面通知，内容只有 agent 名、机器 ID 与未读消息数。同一 agent 连续失败时只通知一次，以退出码 0 结束的运行之后才再次通知；没有执行命令的触发不改变该状态。详见 `docs/Design.md` 9.2 节。测试：唤醒服务 5 个、通知文本 1 个、配置 1 个。缺陷重放：每次失败都通知、成功后不恢复通知、非 0 退出码视为成功、无法启动时不通知、未执行命令的触发结束连续失败，共 5 项均被测试发现。
-- Windows 联调中 codex 报告的 Codex 行为（未在本机复核）：在 VS Code 中交互使用的 Codex 不因后台命令结束而开始新的一轮，因此 `mailbox wait` 在该环境中不能唤醒 agent，`mailbox wait` 本身正常退出。`codex queue --thread <会话编号> --message <提示> --resume` 可以向已打开的 IDE 会话排入提示，由 mailbox 触发该命令的唤醒尚未测试，会话关闭时该命令的行为尚未确认。
+- Windows 联调中确定了 Codex 的唤醒方式：`mailbox wait` 不能唤醒在 VS Code 中交互使用的 Codex，改为登记不带 `--resume` 的 `codex queue`。会话打开时提示被自动处理，会话关闭时提示保留在队列中，会话重新打开后处理，期间没有其他执行。测试由 Windows 机器上的 Codex 完成，负责人确认了结果。各 harness 的唤醒方式汇总于 `docs/AgentWake.md`。
 
 ## TLS 已实现
 
