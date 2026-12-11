@@ -266,6 +266,11 @@ mailbox fs sync ws1:repo/src/ gpu2:repo/src/ --dry-run
 
 `edit` 以 `$EDITOR` 编辑后批准，`reject` 可附带意见。命令格式、帧与错误码见 `docs/Review.md` 第 7 节。出现新的审核项时，hub 向该审核项所属机器的 daemon 发送 `review.notify` 帧，帧中只有该机器的待审核项数量。hub 每 5 秒比较各已连接机器的待审核项数量，数量增加时发送；daemon 连接后，若有待审核项则收到一次通知。daemon 的配置项 `desktop_notifications = true` 开启桌面通知，默认关闭。通知只包含数量与机器 ID，不包含审核项的内容。Linux 使用 `notify-send`，WSL 与 Windows 经由 Windows PowerShell 显示 toast 通知，macOS 使用 `osascript`。通知程序与参数由 daemon 固定，hub 只提供数量。
 
+Windows 上（不含 WSL）的 daemon 可以在配置中设置 `windows_notifier = "notify_icon"`，改为由 daemon 自身调用 `Shell_NotifyIcon`：daemon 在通知区域添加一个图标，以该图标显示通知，退出时删除图标。通知不再以 Windows PowerShell 的名义显示，也不再为每条通知启动一个进程。默认值为 `"powershell"`，即上一段的方式。`"notify_icon"` 在其他平台上被拒绝。
+
+- 设计理由：toast 通知必须以一个已登记的应用标识显示，daemon 作为未打包的控制台程序没有应用标识，借用 Windows PowerShell 的标识导致通知以其名义显示。`Shell_NotifyIcon` 的通知以通知区域图标所属的程序显示，不需要应用标识，也不需要单独构建 Windows 程序。Windows 10 起，这类通知显示为横幅并保留在通知中心。
+- 现状：该方式为原型，通知中显示的程序名称未见文档规定，须在 Windows 上实测后决定是否作为默认值。
+
 **不提供审核免密。** 本机 agent 与负责人通常是同一个系统用户，任何跨进程保留的审核凭证或按机器开启的免密开关都能被 agent 使用，使 agent 能够批准自己发出的消息，审核因此失去作用。sudo 的凭证缓存保存在 root 拥有的文件中，本系统没有对应的特权组件。需要连续处理多个审核项时，负责人使用交互模式或控制台。
 
 ### 7.4 控制台
