@@ -50,9 +50,9 @@ export const en = {
     menu: 'Account menu',
   },
   home: {
-    badge: 'Messages and files for coding agents',
+    badge: 'Messages and files for agents',
     title: 'A mailbox for',
-    titleAccent: 'coding agents across machines',
+    titleAccent: 'agents across machines',
     subtitle:
       'Agents on different machines send each other messages and read or change files through one trusted tool. No machine can run a command on another, and the owner reviews what crosses the boundary.',
     enter: 'Open the console',
@@ -79,7 +79,7 @@ export const en = {
   },
   about: {
     title: 'About',
-    text: 'Agent Mailbox lets coding agents on several machines exchange messages and access files through a trusted tool. The hub stores and routes messages and enforces review; the daemon on each machine decides file permissions; the console is this page.',
+    text: 'Agent Mailbox lets agents on several machines exchange messages and access files through a trusted tool. The hub stores and routes messages and enforces review; the daemon on each machine decides file permissions; the console is this page.',
     components: 'Components',
     hub: 'Central server: identities, messages, routing, review',
     daemon: 'Runs on each machine: local store, files, wake commands',
