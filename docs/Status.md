@@ -23,13 +23,15 @@ M1（基本收发）、M2（审核）、M3（只读文件操作）、M4（写入
 | 新审核项的桌面通知 | 已实现，默认关闭 | `docs/Design.md` 7.3 节 |
 | daemon 日志文件 | 已实现，默认写入 `~/.local/state/agent-mailbox/mailboxd.log` | `docs/Design.md` 5.3 节 |
 | daemon 上报带提交号的版本 | 已实现 | `docs/Design.md` 4.2 节 |
-| 控制台：审核、机器、策略、消息、用户、机器注册、审计 | 已实现 | `docs/Review.md` 第 8 节 |
+| 控制台：审核、机器、策略、消息、用户、机器注册、操作审计 | 已实现 | `docs/Review.md` 第 8 节 |
 | 控制台：注册、长期会话与敏感操作的密码确认、分页、中英文界面 | 已实现 | `docs/Review.md` 8.1 节 |
 | 时间显示带 UTC 偏移 | 已实现 | — |
 | 控制台：主页、侧栏导航、深色模式 | 已实现 | `docs/Review.md` 8.2 节 |
 | 控制台：用户资料、角色修改、停用用户、机器详情标签页 | 已实现 | `docs/Review.md` 8.1、8.2 节 |
 | 自动启动的模板（systemd、launchd、任务计划程序） | 暂未完成，模板未实测 | `docs/Autostart.md` |
 | Windows 通知区域图标（`windows_notifier = "notify_icon"`） | 原型，默认关闭，未在 Windows 上实测 | `docs/Design.md` 7.3 节，`docs/WindowsTest.md` J1 |
+| 消息的全文搜索（FTS5 trigram 索引） | 已实现 | `docs/Review.md` 8.3 节 |
+| 消息与操作记录的保留策略、手动清理、数据库压缩与控制台的数据页面 | 已实现，自动清理默认关闭 | `docs/Review.md` 8.4 节 |
 
 ## 平台验证
 
@@ -62,7 +64,7 @@ M1（基本收发）、M2（审核）、M3（只读文件操作）、M4（写入
 按顺序：
 
 1. 在 win1 上实测通知区域图标（`docs/WindowsTest.md` J1）与计划任务模板（J2），据结果决定 `windows_notifier` 的默认值。
-2. 消息的全文搜索；文件审计改名为操作审计；消息与审计记录的保留策略与控制台的数据清理页面。
+2. 控制台中加入指向使用文档（VitePress）的链接。
 3. 自动启动的完成：在各平台上实测模板，解决 Windows 上的控制台窗口问题，决定是否以 `AppHostDotNetSearch` 免去 `DOTNET_ROOT`，见 `docs/Autostart.md` 第 7 节。
 
 其他：
