@@ -439,7 +439,8 @@ internal static class Program
 
         DataDirectory.Create(options.DataDirectory);
         using var store = new HubStore(options.DatabasePath);
-        if (create ? store.FindPasswordHash(userName) is not null : store.FindPasswordHash(userName) is null)
+        // FindRole also finds a disabled user, whose password hash is hidden.
+        if (create ? store.FindRole(userName) is not null : store.FindRole(userName) is null)
         {
             Console.Error.WriteLine(create ? $"User '{userName}' already exists." : $"User '{userName}' does not exist.");
             return 1;

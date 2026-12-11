@@ -81,6 +81,7 @@ internal static partial class ConsoleEndpoints
         session.MapGet("/messages", ListMessages);
         session.MapGet("/messages/{id}", GetMessage);
         session.MapPost("/password", ChangePasswordAsync);
+        session.MapPut("/profile", PutProfileAsync);
         MapMachineInfoApi(session);
         MapAdminApi(session.MapGroup("/admin"));
 
@@ -233,7 +234,9 @@ internal static partial class ConsoleEndpoints
     private static IResult GetSession(HttpContext http, HubStore store)
     {
         string user = User(http);
-        return Results.Json(new SessionInfo(user, store.OwnedMachines(user), store.FindRole(user) == UserRole.Admin), ConsoleJsonContext.Default.SessionInfo);
+        return Results.Json(
+            new SessionInfo(user, store.OwnedMachines(user), store.FindRole(user) == UserRole.Admin, store.FindUser(user)?.DisplayName ?? ""),
+            ConsoleJsonContext.Default.SessionInfo);
     }
 
     private static IResult ListItems(HttpContext http, ReviewService review) =>

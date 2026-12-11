@@ -44,6 +44,47 @@ internal sealed record ResetPasswordRequest(string NewPassword, string Password)
 }
 
 /// <summary>
+/// The body of <c>PUT /api/admin/users/{name}</c>.
+/// </summary>
+internal sealed record UserProfileRequest(string DisplayName, string Group, string Note, string Password)
+{
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append($"DisplayName = {DisplayName}, Group = {Group}");
+        return true;
+    }
+}
+
+/// <summary>
+/// The body of <c>POST /api/admin/users/{name}/role</c>.
+/// </summary>
+internal sealed record RoleRequest(string Role, string Password)
+{
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append($"Role = {Role}");
+        return true;
+    }
+}
+
+/// <summary>
+/// The body of <c>POST /api/admin/users/{name}/enabled</c>.
+/// </summary>
+internal sealed record EnabledRequest(bool Enabled, string Password)
+{
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append($"Enabled = {Enabled}");
+        return true;
+    }
+}
+
+/// <summary>
+/// The body of <c>PUT /api/profile</c> and its answer.
+/// </summary>
+internal sealed record DisplayNameRequest(string DisplayName);
+
+/// <summary>
 /// The body of <c>POST /api/admin/machines</c>.
 /// </summary>
 /// <param name="Id">The machine identifier.</param>
@@ -76,9 +117,10 @@ internal sealed record AddOwnerRequest(string User, string Password)
 internal sealed record MachineCredential(string? Token = null, string? AuthorizedKey = null);
 
 /// <summary>
-/// A user in <c>GET /api/admin/users</c>.
+/// A user in <c>GET /api/admin/users</c>, see <see cref="Storage.StoredUser"/>.
 /// </summary>
-internal sealed record UserEntry(string Name, string Role, DateTimeOffset CreatedAt, IReadOnlyList<string> Machines);
+internal sealed record UserEntry(
+    string Name, string Role, DateTimeOffset CreatedAt, IReadOnlyList<string> Machines, string DisplayName, string Group, string Note, bool Enabled);
 
 /// <summary>
 /// A machine in <c>GET /api/admin/machines</c>.

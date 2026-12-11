@@ -51,16 +51,21 @@ internal sealed partial class HubStore
     /// <summary>
     /// Returns the users in ascending order of name.
     /// </summary>
-    public IReadOnlyList<StoredUser> ListUserRecords()
+    public IReadOnlyList<StoredUser> ListUserRecords() => ReadUsers("");
+
+    private List<StoredUser> ReadUsers(string condition, params (string Name, string? Value)[] parameters)
     {
         lock (_lock)
         {
-            using SqliteCommand command = Command("SELECT name, role, created_at FROM users ORDER BY name");
+            using SqliteCommand command = Command(
+                $"SELECT name, role, created_at, display_name, group_name, note, enabled FROM users {condition} ORDER BY name", parameters);
             using SqliteDataReader reader = command.ExecuteReader();
             var users = new List<StoredUser>();
             while (reader.Read())
             {
-                users.Add(new StoredUser(reader.GetString(0), reader.GetString(1), ParseTime(reader.GetString(2))));
+                users.Add(new StoredUser(
+                    reader.GetString(0), reader.GetString(1), ParseTime(reader.GetString(2)),
+                    reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetInt64(6) != 0));
             }
 
             return users;

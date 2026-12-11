@@ -61,16 +61,71 @@ internal sealed partial class HubStore
     }
 
     /// <summary>
-    /// Returns the stored password form of a user, or <see langword="null"/> if the user does not exist.
+    /// Returns the stored password form of a user, or <see langword="null"/> if the user does not exist or is disabled.
     /// </summary>
+    /// <remarks>
+    /// Every password check and every session check reads the hash here, therefore a disabled user can neither log in
+    /// nor confirm a review action, and the sessions of the user end.
+    /// </remarks>
     public string? FindPasswordHash(string userName)
     {
         lock (_lock)
         {
-            using SqliteCommand command = Command("SELECT password_hash FROM users WHERE name = $name", ("$name", userName));
+            using SqliteCommand command = Command("SELECT password_hash FROM users WHERE name = $name AND enabled = 1", ("$name", userName));
             return command.ExecuteScalar() as string;
         }
     }
+
+    /// <summary>
+    /// Replaces the display name, the group and the note of a user.
+    /// </summary>
+    /// <returns>Whether the user exists.</returns>
+    public bool SetProfile(string userName, string displayName, string group, string note)
+    {
+        lock (_lock)
+        {
+            return Run(
+                "UPDATE users SET display_name = $display, group_name = $group, note = $note WHERE name = $name",
+                ("$name", userName), ("$display", displayName), ("$group", group), ("$note", note)) == 1;
+        }
+    }
+
+    /// <summary>
+    /// Replaces the display name of a user.
+    /// </summary>
+    /// <returns>Whether the user exists.</returns>
+    public bool SetDisplayName(string userName, string displayName)
+    {
+        lock (_lock)
+        {
+            return Run("UPDATE users SET display_name = $display WHERE name = $name", ("$name", userName), ("$display", displayName)) == 1;
+        }
+    }
+
+    /// <summary>
+    /// Enables or disables a user. Disabling also removes the console sessions of the user.
+    /// </summary>
+    /// <returns>Whether the user exists.</returns>
+    public bool SetEnabled(string userName, bool enabled)
+    {
+        lock (_lock)
+        {
+            using SqliteTransaction transaction = _connection.BeginTransaction();
+            bool exists = Run("UPDATE users SET enabled = $enabled WHERE name = $name", ("$name", userName), ("$enabled", enabled ? "1" : "0")) == 1;
+            if (exists && !enabled)
+            {
+                Run("DELETE FROM console_sessions WHERE user = $name", ("$name", userName));
+            }
+
+            transaction.Commit();
+            return exists;
+        }
+    }
+
+    /// <summary>
+    /// Returns a user, or <see langword="null"/> if the user does not exist.
+    /// </summary>
+    public StoredUser? FindUser(string userName) => ReadUsers("WHERE name = $name", ("$name", userName)).FirstOrDefault();
 
     /// <summary>
     /// Makes <paramref name="userName"/> an owner of <paramref name="machineId"/>.

@@ -197,6 +197,17 @@ internal sealed partial class HubStore : IDisposable
                 """);
         }
 
+        // Databases before user profiles lack the profile columns. Existing users stay enabled.
+        if (!Column("users", "enabled"))
+        {
+            Execute("""
+                ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT '';
+                ALTER TABLE users ADD COLUMN group_name TEXT NOT NULL DEFAULT '';
+                ALTER TABLE users ADD COLUMN note TEXT NOT NULL DEFAULT '';
+                ALTER TABLE users ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;
+                """);
+        }
+
         // Databases of milestone M1 keep undelivered recipients in the state submitted without a copy.
         // They passed no review, therefore they are routed with the submitted content.
         Execute("""

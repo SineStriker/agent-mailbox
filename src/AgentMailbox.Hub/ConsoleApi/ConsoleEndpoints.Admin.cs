@@ -39,6 +39,9 @@ internal static partial class ConsoleEndpoints
         admin.MapPost("/users", AddUserAsync);
         admin.MapPost("/users/{name}/password", ResetPasswordAsync);
         admin.MapPost("/users/{name}/remove", RemoveUserAsync);
+        admin.MapPut("/users/{name}", PutUserProfileAsync);
+        admin.MapPost("/users/{name}/role", SetRoleAsync);
+        admin.MapPost("/users/{name}/enabled", SetEnabledAsync);
         admin.MapGet("/machines", ListAllMachines);
         admin.MapPost("/machines", AddMachineAsync);
         admin.MapPost("/machines/{id}/token", ReplaceTokenAsync);
@@ -88,6 +91,24 @@ internal static partial class ConsoleEndpoints
             : Results.Json(ToEntry(message, withBody: true), ConsoleJsonContext.Default.MessageEntry);
     }
 
+    private static async Task<IResult> PutProfileAsync(HttpContext http, HubStore store, ILoggerFactory loggers)
+    {
+        (DisplayNameRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.DisplayNameRequest);
+        if (request is null)
+        {
+            return invalid!;
+        }
+
+        if (UserProfileRules.ValidateDisplayName(request.DisplayName) is { } reason)
+        {
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, reason);
+        }
+
+        store.SetDisplayName(User(http), request.DisplayName);
+        Log(http, loggers, "{User} changed their display name", User(http));
+        return Results.Json(new DisplayNameRequest(request.DisplayName), ConsoleJsonContext.Default.DisplayNameRequest);
+    }
+
     private static async Task<IResult> ChangePasswordAsync(HttpContext http, HubStore store, PasswordAuthenticator authenticator, ILoggerFactory loggers)
     {
         (ChangePasswordRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.ChangePasswordRequest);
@@ -115,10 +136,109 @@ internal static partial class ConsoleEndpoints
     private static IResult ListUsers(HubStore store)
     {
         ILookup<string, string> owned = store.ListOwners().ToLookup(owner => owner.User, owner => owner.Machine, StringComparer.Ordinal);
-        IReadOnlyList<UserEntry> users = store.ListUserRecords()
-            .Select(user => new UserEntry(user.Name, user.Role, user.CreatedAt, [.. owned[user.Name]]))
-            .ToList();
+        IReadOnlyList<UserEntry> users = store.ListUserRecords().Select(user => Entry(user, owned[user.Name])).ToList();
         return Results.Json(users, ConsoleJsonContext.Default.IReadOnlyListUserEntry);
+    }
+
+    private static UserEntry Entry(StoredUser user, IEnumerable<string> machines) =>
+        new(user.Name, user.Role, user.CreatedAt, [.. machines], user.DisplayName, user.Group, user.Note, user.Enabled);
+
+    private static IResult UserResult(HubStore store, string name) =>
+        Results.Json(Entry(store.FindUser(name)!, store.OwnedMachines(name)), ConsoleJsonContext.Default.UserEntry);
+
+    private static IResult? MissingUser(HubStore store, string name) =>
+        Identifier.IsValid(name) && store.FindRole(name) is not null
+            ? null
+            : Error(StatusCodes.Status404NotFound, ErrorCodes.NotFound, $"User {name} does not exist.");
+
+    private static async Task<IResult> PutUserProfileAsync(HttpContext http, string name, HubStore store, PasswordAuthenticator authenticator, ILoggerFactory loggers)
+    {
+        (UserProfileRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.UserProfileRequest);
+        if (request is null)
+        {
+            return invalid!;
+        }
+
+        if (Confirm(http, authenticator, request.Password) is { } denied)
+        {
+            return denied;
+        }
+
+        if (MissingUser(store, name) is { } missing)
+        {
+            return missing;
+        }
+
+        if (UserProfileRules.Validate(request.DisplayName, request.Group, request.Note) is { } reason)
+        {
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, reason);
+        }
+
+        store.SetProfile(name, request.DisplayName, request.Group, request.Note);
+        Log(http, loggers, "{Admin} changed the profile of {User}", User(http), name);
+        return UserResult(store, name);
+    }
+
+    private static async Task<IResult> SetRoleAsync(HttpContext http, string name, HubStore store, PasswordAuthenticator authenticator, ILoggerFactory loggers)
+    {
+        (RoleRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.RoleRequest);
+        if (request is null)
+        {
+            return invalid!;
+        }
+
+        if (Confirm(http, authenticator, request.Password) is { } denied)
+        {
+            return denied;
+        }
+
+        if (MissingUser(store, name) is { } missing)
+        {
+            return missing;
+        }
+
+        if (!UserRole.IsValid(request.Role))
+        {
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, $"Invalid role '{request.Role}'. Use admin or user.");
+        }
+
+        // The current administrator keeps the role, therefore the hub always has an administrator.
+        if (name == User(http))
+        {
+            return Error(StatusCodes.Status403Forbidden, ErrorCodes.AccessDenied, "An administrator cannot change their own role.");
+        }
+
+        store.SetRole(name, request.Role);
+        Log(http, loggers, "{Admin} set the role of {User} to {Role}", User(http), name, request.Role);
+        return UserResult(store, name);
+    }
+
+    private static async Task<IResult> SetEnabledAsync(HttpContext http, string name, HubStore store, PasswordAuthenticator authenticator, ILoggerFactory loggers)
+    {
+        (EnabledRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.EnabledRequest);
+        if (request is null)
+        {
+            return invalid!;
+        }
+
+        if (Confirm(http, authenticator, request.Password) is { } denied)
+        {
+            return denied;
+        }
+
+        if (!request.Enabled && ProtectedUser(http, store, name, "disable") is { } protectedUser)
+        {
+            return protectedUser;
+        }
+
+        if (MissingUser(store, name) is { } missing)
+        {
+            return missing;
+        }
+
+        store.SetEnabled(name, request.Enabled);
+        Log(http, loggers, request.Enabled ? "{Admin} enabled {User}" : "{Admin} disabled {User}", User(http), name);
+        return UserResult(store, name);
     }
 
     private static async Task<IResult> AddUserAsync(HttpContext http, HubStore store, PasswordAuthenticator authenticator, ILoggerFactory loggers)
@@ -427,7 +547,9 @@ internal static partial class ConsoleEndpoints
         if (name == User(http) || role == UserRole.Admin)
         {
             return Error(StatusCodes.Status403Forbidden, ErrorCodes.AccessDenied,
-                $"The console cannot {action} an administrator. Use mailbox-hub on the hub host.");
+                name == User(http)
+                    ? $"An administrator cannot {action} their own account in the console."
+                    : $"The console cannot {action} an administrator. Change the role of {name} to user first.");
         }
 
         return null;
