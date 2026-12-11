@@ -201,3 +201,28 @@ describe('queryString', () => {
     expect(queryString({ machine: '', before: undefined })).toBe('')
   })
 })
+
+describe('registration', () => {
+  it('registers with the CSRF header and without reporting an ended session', async () => {
+    const { api, calls } = client(json({ code: 'access_denied', detail: 'Registration is not allowed.' }, 403))
+    const onUnauthorized = vi.fn()
+    api.onUnauthorized = onUnauthorized
+
+    await expect(api.register('bob', 'password-1')).rejects.toMatchObject({ code: 'access_denied' })
+
+    expect(calls[0]?.path).toBe('/api/register')
+    expect(calls[0]?.init.method).toBe('POST')
+    expect(headers(calls[0])[csrfHeader]).toBe('1')
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ name: 'bob', password: 'password-1' })
+    expect(onUnauthorized).not.toHaveBeenCalled()
+  })
+
+  it('sends the registration setting with the password of the administrator', async () => {
+    const { api, calls } = client(json({ registration: true }))
+
+    expect(await api.setSettings({ registration: true }, 'secret')).toEqual({ registration: true })
+    expect(calls[0]?.path).toBe('/api/admin/settings')
+    expect(calls[0]?.init.method).toBe('PUT')
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ registration: true, password: 'secret' })
+  })
+})

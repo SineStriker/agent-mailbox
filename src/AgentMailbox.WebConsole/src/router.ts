@@ -11,12 +11,14 @@ import MessagesView from './views/MessagesView.vue'
 import MessageView from './views/MessageView.vue'
 import OverviewView from './views/OverviewView.vue'
 import PolicyView from './views/PolicyView.vue'
+import RegisterView from './views/RegisterView.vue'
 import ReviewView from './views/ReviewView.vue'
 
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
+    { path: '/register', name: 'register', component: RegisterView, meta: { public: true } },
     { path: '/', name: 'overview', component: OverviewView },
     { path: '/review', name: 'review', component: ReviewView },
     { path: '/policy/:machine', name: 'policy', component: PolicyView, props: true },

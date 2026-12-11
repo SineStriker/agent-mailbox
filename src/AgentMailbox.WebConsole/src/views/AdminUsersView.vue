@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 
-import { api, type UserEntry } from '../api'
+import { api, type HubSettings, type UserEntry } from '../api'
 import { errorText, formatTime } from '../format'
 import { session } from '../session'
 import AdminPassword from './AdminPassword.vue'
@@ -15,10 +15,12 @@ const newName = ref('')
 const newPassword = ref('')
 const resetting = ref('')
 const resetPassword = ref('')
+const settings = ref<HubSettings | null>(null)
 
 async function load() {
   try {
     users.value = await api.users()
+    settings.value = await api.settings()
   } catch (e) {
     error.value = errorText(e)
   }
@@ -55,6 +57,12 @@ function reset() {
     resetting.value = ''
     resetPassword.value = ''
   }, `Password of ${name} reset. The sessions of ${name} have ended.`)
+}
+
+function setRegistration(allowed: boolean) {
+  return run(async () => {
+    settings.value = await api.setSettings({ registration: allowed }, password.value)
+  }, allowed ? 'Registration is allowed. Registered users are ordinary users without machines.' : 'Registration is not allowed.')
 }
 
 function remove(name: string) {
@@ -102,6 +110,15 @@ onMounted(load)
       <button type="button" @click="resetting = ''">Cancel</button>
     </div>
   </form>
+  <div v-if="settings" class="card">
+    <h2>Registration</h2>
+    <p>{{ settings.registration ? 'Allowed. Anyone who can open the console can register as an ordinary user.' : 'Not allowed. Users are added on this page or with mailbox-hub user add.' }}</p>
+    <div class="actions">
+      <button type="button" :disabled="busy || password === ''" @click="setRegistration(!settings.registration)">
+        {{ settings.registration ? 'Disallow registration' : 'Allow registration' }}
+      </button>
+    </div>
+  </div>
   <form class="card" @submit.prevent="add">
     <h2>Add a user</h2>
     <label>Name <input v-model="newName" required pattern="[a-z0-9-]{1,32}" /></label>

@@ -94,6 +94,20 @@ export interface UserEntry {
   machines: string[]
 }
 
+/** The response of GET /api/register. */
+export interface RegistrationStatus {
+  /** Whether registration is possible. */
+  open: boolean
+  /** Whether the hub has no users, in which case the registered user becomes an administrator. */
+  first: boolean
+}
+
+/** The settings of the hub in GET and PUT /api/admin/settings. */
+export interface HubSettings {
+  /** Whether registration is allowed if the hub has users. */
+  registration: boolean
+}
+
 export interface AdminMachineEntry {
   id: string
   online: boolean
@@ -167,6 +181,15 @@ export class ConsoleApi {
 
   login(user: string, password: string): Promise<SessionInfo> {
     return this.request<SessionInfo>('POST', '/api/login', { user, password }, false)
+  }
+
+  registration(): Promise<RegistrationStatus> {
+    return this.request<RegistrationStatus>('GET', '/api/register', undefined, false)
+  }
+
+  /** Registers a user. The hub creates no session; the user logs in afterwards. */
+  register(name: string, password: string): Promise<{ admin: boolean }> {
+    return this.request<{ admin: boolean }>('POST', '/api/register', { name, password }, false)
   }
 
   logout(): Promise<void> {
@@ -248,6 +271,14 @@ export class ConsoleApi {
 
   removeUser(name: string, password: string): Promise<void> {
     return this.request<void>('POST', `/api/admin/users/${encodeURIComponent(name)}/remove`, { password })
+  }
+
+  settings(): Promise<HubSettings> {
+    return this.request<HubSettings>('GET', '/api/admin/settings')
+  }
+
+  setSettings(settings: HubSettings, password: string): Promise<HubSettings> {
+    return this.request<HubSettings>('PUT', '/api/admin/settings', { ...settings, password })
   }
 
   allMachines(): Promise<AdminMachineEntry[]> {
