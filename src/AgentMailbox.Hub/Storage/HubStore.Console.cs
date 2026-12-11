@@ -99,14 +99,14 @@ internal sealed partial class HubStore
     }
 
     /// <summary>
-    /// Returns messages newest first.
+    /// Returns one page of messages, newest first, and the number of messages that match the filters.
     /// </summary>
     /// <param name="visibleTo">Restricts the result to messages that involve a machine this user owns, or <see langword="null"/> for all messages.</param>
     /// <param name="machine">Restricts the result to messages with this sender or recipient machine, or <see langword="null"/>.</param>
     /// <param name="text">Restricts the result to messages whose subject, body or addresses contain this text, ignoring case, or <see langword="null"/>.</param>
-    /// <param name="before">Returns only messages with a smaller identifier, or <see langword="null"/>.</param>
+    /// <param name="offset">The number of matching messages to skip.</param>
     /// <param name="limit">The largest number of messages to return.</param>
-    public IReadOnlyList<StoredMessage> QueryMessages(string? visibleTo, string? machine, string? text, string? before, int limit)
+    public (IReadOnlyList<StoredMessage> Items, int Total) QueryMessages(string? visibleTo, string? machine, string? text, int offset, int limit)
     {
         var conditions = new List<string>();
         var parameters = new List<(string, string?)>();
@@ -122,29 +122,47 @@ internal sealed partial class HubStore
             parameters.Add(("$machine", machine));
         }
 
-        if (before is not null)
-        {
-            conditions.Add("m.id < $before");
-            parameters.Add(("$before", before));
-        }
-
         string where = conditions.Count == 0 ? "" : "WHERE " + string.Join(" AND ", conditions);
         lock (_lock)
         {
+            var messages = new List<StoredMessage>();
+            if (text is null)
+            {
+                int total = Count($"SELECT COUNT(*) FROM messages m {where}", parameters);
+                using SqliteCommand page = Command(
+                    $"SELECT m.id, m.json, m.submitted_at FROM messages m {where} ORDER BY m.id DESC LIMIT $limit OFFSET $offset",
+                    [.. parameters, ("$limit", Invariant(limit)), ("$offset", Invariant(offset))]);
+                using SqliteDataReader rows = page.ExecuteReader();
+                while (rows.Read())
+                {
+                    messages.Add(new StoredMessage(DeserializeMessage(rows.GetString(1)), ParseTime(rows.GetString(2)), ReadRecipients(rows.GetString(0))));
+                }
+
+                return (messages, total);
+            }
+
             // The text filter runs on the deserialized message, because the stored JSON escapes non-ASCII characters.
+            // Counting the matches therefore reads every message that passes the other filters.
             using SqliteCommand command = Command($"SELECT m.id, m.json, m.submitted_at FROM messages m {where} ORDER BY m.id DESC", [.. parameters]);
             using SqliteDataReader reader = command.ExecuteReader();
-            var messages = new List<StoredMessage>();
-            while (messages.Count < limit && reader.Read())
+            int matches = 0;
+            while (reader.Read())
             {
                 MailMessage message = DeserializeMessage(reader.GetString(1));
-                if (text is null || Matches(message, text))
+                if (!Matches(message, text))
+                {
+                    continue;
+                }
+
+                if (matches >= offset && messages.Count < limit)
                 {
                     messages.Add(new StoredMessage(message, ParseTime(reader.GetString(2)), ReadRecipients(reader.GetString(0))));
                 }
+
+                matches++;
             }
 
-            return messages;
+            return (messages, matches);
         }
     }
 
@@ -168,17 +186,17 @@ internal sealed partial class HubStore
     }
 
     /// <summary>
-    /// Returns audit records newest first, with their identifiers.
+    /// Returns one page of audit records, newest first, with their identifiers, and the number of records that match the filters.
     /// </summary>
     /// <param name="machine">Restricts the result to records with this source or target machine, or <see langword="null"/>.</param>
     /// <param name="agent">Restricts the result to records of this agent, or <see langword="null"/>.</param>
     /// <param name="operation">Restricts the result to this operation, or <see langword="null"/>.</param>
-    /// <param name="before">Returns only records with a smaller identifier, or <see langword="null"/>.</param>
+    /// <param name="offset">The number of matching records to skip.</param>
     /// <param name="limit">The largest number of records to return.</param>
-    public IReadOnlyList<(long Id, FileAuditRecord Record)> QueryFileAudit(string? machine, string? agent, string? operation, long? before, int limit)
+    public (IReadOnlyList<(long Id, FileAuditRecord Record)> Items, int Total) QueryFileAudit(string? machine, string? agent, string? operation, int offset, int limit)
     {
         var conditions = new List<string>();
-        var parameters = new List<(string, string?)> { ("$limit", limit.ToString(CultureInfo.InvariantCulture)) };
+        var parameters = new List<(string, string?)>();
         if (machine is not null)
         {
             conditions.Add("(source = $machine OR target = $machine)");
@@ -197,18 +215,13 @@ internal sealed partial class HubStore
             parameters.Add(("$operation", operation));
         }
 
-        if (before is not null)
-        {
-            conditions.Add("id < $before");
-            parameters.Add(("$before", before.Value.ToString(CultureInfo.InvariantCulture)));
-        }
-
         string where = conditions.Count == 0 ? "" : "WHERE " + string.Join(" AND ", conditions);
         lock (_lock)
         {
+            int total = Count($"SELECT COUNT(*) FROM file_audit {where}", parameters);
             using SqliteCommand command = Command(
-                $"SELECT id, at, source, agent, target, root, operation, path, result, sha256, previous_sha256, destination, write_id FROM file_audit {where} ORDER BY id DESC LIMIT $limit",
-                [.. parameters]);
+                $"SELECT id, at, source, agent, target, root, operation, path, result, sha256, previous_sha256, destination, write_id FROM file_audit {where} ORDER BY id DESC LIMIT $limit OFFSET $offset",
+                [.. parameters, ("$limit", Invariant(limit)), ("$offset", Invariant(offset))]);
             using SqliteDataReader reader = command.ExecuteReader();
             var records = new List<(long, FileAuditRecord)>();
             while (reader.Read())
@@ -228,9 +241,17 @@ internal sealed partial class HubStore
                     reader.IsDBNull(12) ? null : reader.GetString(12))));
             }
 
-            return records;
+            return (records, total);
         }
     }
+
+    private int Count(string sql, List<(string, string?)> parameters)
+    {
+        using SqliteCommand command = Command(sql, [.. parameters]);
+        return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+    }
+
+    private static string Invariant(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     private List<StoredRecipient> ReadRecipients(string messageId)
     {

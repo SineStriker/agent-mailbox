@@ -62,23 +62,22 @@ internal static partial class ConsoleEndpoints
 
     private static bool IsAdmin(HttpContext http, HubStore store) => store.FindRole(User(http)) == UserRole.Admin;
 
-    private static IResult ListMessages(HttpContext http, HubStore store, string? machine, string? q, string? before, int? limit)
+    private static IResult ListMessages(HttpContext http, HubStore store, string? machine, string? q, int? offset, int? limit)
     {
-        if ((machine is not null && !Identifier.IsValid(machine)) || (before is not null && !MessageId.IsValid(before)))
+        if (machine is not null && !Identifier.IsValid(machine))
         {
-            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "machine or before is not a valid identifier.");
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "machine is not a valid identifier.");
         }
 
-        if (!TryLimit(limit, out int count))
+        if (InvalidPage(offset, limit, out int skip, out int count) is { } invalid)
         {
-            return InvalidLimit();
+            return invalid;
         }
 
         string? visibleTo = IsAdmin(http, store) ? null : User(http);
-        IReadOnlyList<MessageEntry> messages = store.QueryMessages(visibleTo, machine, string.IsNullOrEmpty(q) ? null : q, before, count)
-            .Select(message => ToEntry(message, withBody: false))
-            .ToList();
-        return Results.Json(messages, ConsoleJsonContext.Default.IReadOnlyListMessageEntry);
+        (IReadOnlyList<StoredMessage> items, int total) = store.QueryMessages(visibleTo, machine, string.IsNullOrEmpty(q) ? null : q, skip, count);
+        var page = new MessagePage([.. items.Select(message => ToEntry(message, withBody: false))], total);
+        return Results.Json(page, ConsoleJsonContext.Default.MessagePage);
     }
 
     private static IResult GetMessage(HttpContext http, string id, HubStore store)
@@ -380,24 +379,25 @@ internal static partial class ConsoleEndpoints
         return Results.NoContent();
     }
 
-    private static IResult ListAudit(HubStore store, string? machine, string? agent, string? operation, long? before, int? limit)
+    private static IResult ListAudit(HubStore store, string? machine, string? agent, string? operation, int? offset, int? limit)
     {
         if ((machine is not null && !Identifier.IsValid(machine)) || (agent is not null && !Identifier.IsValid(agent)))
         {
             return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "machine or agent is not a valid identifier.");
         }
 
-        if (!TryLimit(limit, out int count))
+        if (InvalidPage(offset, limit, out int skip, out int count) is { } invalid)
         {
-            return InvalidLimit();
+            return invalid;
         }
 
-        IReadOnlyList<AuditEntry> records = store.QueryFileAudit(machine, agent, string.IsNullOrEmpty(operation) ? null : operation, before, count)
+        (IReadOnlyList<(long Id, FileAuditRecord Record)> items, int total) = store.QueryFileAudit(machine, agent, string.IsNullOrEmpty(operation) ? null : operation, skip, count);
+        List<AuditEntry> records = items
             .Select(entry => new AuditEntry(entry.Id, entry.Record.At, entry.Record.Source, entry.Record.Agent, entry.Record.Target, entry.Record.Root,
                 entry.Record.Operation, entry.Record.Path, entry.Record.Result, entry.Record.Sha256, entry.Record.PreviousSha256,
                 entry.Record.Destination, entry.Record.WriteId))
             .ToList();
-        return Results.Json(records, ConsoleJsonContext.Default.IReadOnlyListAuditEntry);
+        return Results.Json(new AuditPage(records, total), ConsoleJsonContext.Default.AuditPage);
     }
 
     /// <summary>
@@ -438,14 +438,20 @@ internal static partial class ConsoleEndpoints
             ? Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, $"The password must have at least {PasswordHasher.MinimumLength} characters.")
             : null;
 
-    private static bool TryLimit(int? limit, out int count)
+    /// <summary>
+    /// Returns the error response of invalid paging parameters, or <see langword="null"/> with the number of records to skip and to return.
+    /// </summary>
+    private static IResult? InvalidPage(int? offset, int? limit, out int skip, out int count)
     {
+        skip = offset ?? 0;
         count = limit ?? DefaultLimit;
-        return count is >= 1 and <= MaxLimit;
-    }
+        if (count is < 1 or > MaxLimit)
+        {
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, string.Create(CultureInfo.InvariantCulture, $"limit must be between 1 and {MaxLimit}."));
+        }
 
-    private static IResult InvalidLimit() =>
-        Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, string.Create(CultureInfo.InvariantCulture, $"limit must be between 1 and {MaxLimit}."));
+        return skip < 0 ? Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "offset must not be negative.") : null;
+    }
 
     private static MessageEntry ToEntry(StoredMessage stored, bool withBody)
     {

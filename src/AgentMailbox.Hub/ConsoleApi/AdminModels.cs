@@ -131,3 +131,17 @@ internal sealed record AuditEntry(
     string? PreviousSha256,
     string? Destination,
     string? WriteId);
+
+/// <summary>
+/// A page of <c>GET /api/messages</c>.
+/// </summary>
+/// <param name="Items">The messages of the page, newest first, without bodies.</param>
+/// <param name="Total">The number of messages that match the filters.</param>
+internal sealed record MessagePage(IReadOnlyList<MessageEntry> Items, int Total);
+
+/// <summary>
+/// A page of <c>GET /api/admin/audit</c>.
+/// </summary>
+/// <param name="Items">The records of the page, newest first.</param>
+/// <param name="Total">The number of records that match the filters.</param>
+internal sealed record AuditPage(IReadOnlyList<AuditEntry> Items, int Total);

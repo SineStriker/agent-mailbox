@@ -266,7 +266,9 @@ public sealed class AdminApiTests : IAsyncLifetime
         string toGpu2 = await SendAsync("ws1", "claude", "codex@gpu2", "基准测试", "请运行全部数据集");
         string toLab3 = await SendAsync("ws1", "claude", "dsh@lab3", "private", "not for bob");
 
-        JsonElement bobList = (await _bob.GetAsync("/api/messages")).Json;
+        JsonElement bobPage = (await _bob.GetAsync("/api/messages")).Json;
+        JsonElement bobList = bobPage.GetProperty("items");
+        Assert.Equal(1, bobPage.GetProperty("total").GetInt32());
         Assert.Equal([toGpu2], bobList.EnumerateArray().Select(m => m.GetProperty("id").GetString()));
         Assert.False(bobList[0].TryGetProperty("body", out _));
         Assert.Equal(HttpStatusCode.NotFound, (await _bob.GetAsync($"/api/messages/{toLab3}")).Status);
@@ -275,7 +277,7 @@ public sealed class AdminApiTests : IAsyncLifetime
         Assert.Equal("请运行全部数据集", detail.GetProperty("body").GetString());
         Assert.Equal("codex@gpu2", detail.GetProperty("recipients")[0].GetProperty("address").GetString());
 
-        JsonElement aliceList = (await _alice.GetAsync("/api/messages")).Json;
+        JsonElement aliceList = (await _alice.GetAsync("/api/messages")).Json.GetProperty("items");
         Assert.Equal([toLab3, toGpu2], aliceList.EnumerateArray().Select(m => m.GetProperty("id").GetString()));
     }
 
@@ -289,11 +291,38 @@ public sealed class AdminApiTests : IAsyncLifetime
         Assert.Equal([first], Ids(await _alice.GetAsync("/api/messages?q=BODY%20ONE")));
         Assert.Equal([second], Ids(await _alice.GetAsync("/api/messages?machine=lab3")));
         Assert.Equal([second], Ids(await _alice.GetAsync("/api/messages?limit=1")));
-        Assert.Equal([first], Ids(await _alice.GetAsync($"/api/messages?limit=1&before={second}")));
+        Assert.Equal([first], Ids(await _alice.GetAsync("/api/messages?limit=1&offset=1")));
+        Assert.Empty(Ids(await _alice.GetAsync("/api/messages?offset=2")));
         Assert.Equal(HttpStatusCode.BadRequest, (await _alice.GetAsync("/api/messages?limit=500")).Status);
-        Assert.Equal(HttpStatusCode.BadRequest, (await _alice.GetAsync("/api/messages?before=x")).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _alice.GetAsync("/api/messages?offset=-1")).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _alice.GetAsync("/api/messages?offset=x")).Status);
 
-        static string?[] Ids(ApiResponse response) => [.. response.Json.EnumerateArray().Select(m => m.GetProperty("id").GetString())];
+        // The total counts every match, independent of the page.
+        Assert.Equal(2, Total(await _alice.GetAsync("/api/messages?limit=1&offset=1")));
+        Assert.Equal(2, Total(await _alice.GetAsync("/api/messages?offset=5")));
+        Assert.Equal(1, Total(await _alice.GetAsync("/api/messages?machine=lab3&limit=1")));
+
+        static string?[] Ids(ApiResponse response) => [.. response.Json.GetProperty("items").EnumerateArray().Select(m => m.GetProperty("id").GetString())];
+        static int Total(ApiResponse response) => response.Json.GetProperty("total").GetInt32();
+    }
+
+    [Fact]
+    public async Task Messages_TextFilterPagesAndCountsOnlyMatches()
+    {
+        var ids = new List<string>();
+        for (int i = 0; i < 5; i++)
+        {
+            ids.Add(await SendAsync("ws1", "claude", "codex@gpu2", i % 2 == 0 ? $"match {i}" : $"other {i}", "body"));
+        }
+
+        JsonElement first = (await _alice.GetAsync("/api/messages?q=match&limit=2")).Json;
+        JsonElement second = (await _alice.GetAsync("/api/messages?q=match&limit=2&offset=2")).Json;
+
+        // Matches newest first: 4, 2, 0.
+        Assert.Equal(3, first.GetProperty("total").GetInt32());
+        Assert.Equal(3, second.GetProperty("total").GetInt32());
+        Assert.Equal([ids[4], ids[2]], first.GetProperty("items").EnumerateArray().Select(m => m.GetProperty("id").GetString()));
+        Assert.Equal([ids[0]], second.GetProperty("items").EnumerateArray().Select(m => m.GetProperty("id").GetString()));
     }
 
     [Fact]
@@ -303,15 +332,20 @@ public sealed class AdminApiTests : IAsyncLifetime
         Assert.Equal(0, (await _cluster.MailboxAsync("ws1", "claude", "fs", "cat", "gpu2:work/a.txt")).ExitCode);
         Assert.Equal(0, (await _cluster.MailboxAsync("lab3", "dsh", "fs", "ls", "gpu2:work")).ExitCode);
 
-        JsonElement all = (await _alice.GetAsync("/api/admin/audit")).Json;
+        JsonElement allPage = (await _alice.GetAsync("/api/admin/audit")).Json;
+        Assert.Equal(2, allPage.GetProperty("total").GetInt32());
+        JsonElement all = allPage.GetProperty("items");
         Assert.Equal(["lab3", "ws1"], all.EnumerateArray().Select(e => e.GetProperty("source").GetString()));
 
         JsonElement ws1 = (await _alice.GetAsync("/api/admin/audit?machine=ws1")).Json;
-        JsonElement entry = Assert.Single(ws1.EnumerateArray());
+        Assert.Equal(1, ws1.GetProperty("total").GetInt32());
+        JsonElement entry = Assert.Single(ws1.GetProperty("items").EnumerateArray());
         Assert.Equal(("claude", "gpu2", "a.txt"), (entry.GetProperty("agent").GetString(), entry.GetProperty("target").GetString(), entry.GetProperty("path").GetString()));
 
-        long newest = all[0].GetProperty("id").GetInt64();
-        Assert.Equal("ws1", Assert.Single((await _alice.GetAsync($"/api/admin/audit?before={newest}")).Json.EnumerateArray()).GetProperty("source").GetString());
+        JsonElement second = (await _alice.GetAsync("/api/admin/audit?limit=1&offset=1")).Json;
+        Assert.Equal(2, second.GetProperty("total").GetInt32());
+        Assert.Equal("ws1", Assert.Single(second.GetProperty("items").EnumerateArray()).GetProperty("source").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await _alice.GetAsync("/api/admin/audit?offset=-1")).Status);
     }
 
     [Fact]
