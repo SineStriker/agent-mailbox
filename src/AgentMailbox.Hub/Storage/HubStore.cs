@@ -167,6 +167,12 @@ internal sealed partial class HubStore : IDisposable
         }
 
         // Databases of milestone M4c lack the reference to the review of a write.
+        // Databases before the authorized_keys check lack the fingerprint of machines registered with a key.
+        if (!Column("machines", "ssh_key_sha256"))
+        {
+            Execute("ALTER TABLE machines ADD COLUMN ssh_key_sha256 TEXT;");
+        }
+
         if (!Column("file_audit", "write_id"))
         {
             Execute("ALTER TABLE file_audit ADD COLUMN write_id TEXT;");
@@ -194,15 +200,38 @@ internal sealed partial class HubStore : IDisposable
     /// <summary>
     /// Registers a machine.
     /// </summary>
+    /// <param name="machineId">The machine identifier.</param>
+    /// <param name="tokenHash">The hash of the token of the machine.</param>
+    /// <param name="sshKeySha256">The fingerprint of the public key of a machine of the SSH transport, or <see langword="null"/>.</param>
     /// <returns>Whether the machine was added. Returns <see langword="false"/> if the identifier exists.</returns>
-    public bool AddMachine(string machineId, string tokenHash)
+    public bool AddMachine(string machineId, string tokenHash, string? sshKeySha256 = null)
     {
         lock (_lock)
         {
             using SqliteCommand command = Command(
-                "INSERT OR IGNORE INTO machines (id, token_hash, created_at) VALUES ($id, $hash, $now)",
-                ("$id", machineId), ("$hash", tokenHash), ("$now", Now()));
+                "INSERT OR IGNORE INTO machines (id, token_hash, created_at, ssh_key_sha256) VALUES ($id, $hash, $now, $key)",
+                ("$id", machineId), ("$hash", tokenHash), ("$now", Now()), ("$key", sshKeySha256));
             return command.ExecuteNonQuery() == 1;
+        }
+    }
+
+    /// <summary>
+    /// Returns every machine with the SHA256 fingerprint of the public key that registered it, or
+    /// <see langword="null"/> for a machine registered with a token.
+    /// </summary>
+    public IReadOnlyDictionary<string, string?> MachineKeys()
+    {
+        lock (_lock)
+        {
+            using SqliteCommand command = Command("SELECT id, ssh_key_sha256 FROM machines ORDER BY id");
+            using SqliteDataReader reader = command.ExecuteReader();
+            var keys = new SortedDictionary<string, string?>(StringComparer.Ordinal);
+            while (reader.Read())
+            {
+                keys[reader.GetString(0)] = reader.IsDBNull(1) ? null : reader.GetString(1);
+            }
+
+            return keys;
         }
     }
 

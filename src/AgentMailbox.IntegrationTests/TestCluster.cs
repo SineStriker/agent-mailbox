@@ -37,6 +37,11 @@ internal sealed class TestCluster : IAsyncDisposable
     public string HubUrl { get; private set; } = "";
 
     /// <summary>
+    /// The authorized_keys file that the console of the test hub checks. The file does not exist until a test writes it.
+    /// </summary>
+    public string AuthorizedKeysPath => Path.Combine(_root, "authorized_keys");
+
+    /// <summary>
     /// Starts the hub on a free loopback port.
     /// </summary>
     /// <param name="webRoot">The directory of the console files. Default: an empty directory.</param>
@@ -56,7 +61,8 @@ internal sealed class TestCluster : IAsyncDisposable
                 tls?.Certificate,
                 tls?.Key,
                 allowHttp,
-                reviewNotifyInterval),
+                reviewNotifyInterval,
+                AuthorizedKeysPath),
             logging => logging.ClearProviders(),
             time);
         await _hub.StartAsync();

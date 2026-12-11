@@ -192,6 +192,9 @@ export const en = {
     sshKey: 'SSH public key, for the SSH transport. Leave empty for a token.',
     sshKeyPlaceholder: 'ssh-ed25519 AAAA... (the .pub file, never the private key)',
     register: 'Register',
+    access: 'Access',
+    token: 'token',
+    sshHint: 'The SSH column reports the relay line of each machine in ~/.ssh/authorized_keys of the system user that runs the hub. The hub only reads the file. Run mailbox-hub machine keys on the hub host for the line numbers.',
   },
   audit: {
     title: 'File audit',
@@ -208,6 +211,15 @@ export const en = {
   },
   values: {
     state: { online: 'online', offline: 'offline' },
+    ssh: {
+      installed: 'SSH: installed',
+      missing: 'SSH: line missing',
+      mismatch: 'SSH: other key',
+      unverified: 'SSH: unverified',
+      unrestricted: 'SSH: unrestricted',
+      shell_access: 'SSH: shell access',
+      unknown: 'SSH: file unreadable',
+    },
     role: { admin: 'administrator', user: 'user' },
     stage: { outbound: 'outbound', inbound: 'inbound' },
     kind: { message: 'message', task: 'task', result: 'result', question: 'question' },

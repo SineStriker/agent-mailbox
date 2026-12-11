@@ -13,6 +13,7 @@ namespace AgentMailbox.Hub;
 /// <param name="KeyPath">The PEM file of the private key of the TLS certificate.</param>
 /// <param name="ReviewNotifyInterval">The interval at which the hub checks for new review items to notify, or <see langword="null"/> for <see cref="DefaultReviewNotifyInterval"/>.</param>
 /// <param name="AllowHttp">Whether <c>http</c> URLs may listen on addresses other than loopback, which requires a TLS-terminating reverse proxy in front of the hub.</param>
+/// <param name="AuthorizedKeysPath">The <c>authorized_keys</c> file that the console checks, or <see langword="null"/> for <c>~/.ssh/authorized_keys</c> of the current user.</param>
 internal sealed record HubOptions(
     string DataDirectory,
     string Urls,
@@ -21,8 +22,14 @@ internal sealed record HubOptions(
     string? CertificatePath = null,
     string? KeyPath = null,
     bool AllowHttp = false,
-    TimeSpan? ReviewNotifyInterval = null)
+    TimeSpan? ReviewNotifyInterval = null,
+    string? AuthorizedKeysPath = null)
 {
+    /// <summary>
+    /// Returns <see cref="AuthorizedKeysPath"/> or its default.
+    /// </summary>
+    public string AuthorizedKeysPathOrDefault => AuthorizedKeysPath ?? Relay.AuthorizedKeysFile.DefaultPath();
+
     /// <summary>
     /// The default of <see cref="ReviewNotifyInterval"/>.
     /// </summary>

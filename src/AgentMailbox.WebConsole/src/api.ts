@@ -114,6 +114,8 @@ export interface AdminMachineEntry {
   created_at: string
   owners: string[]
   pending_reviews: number
+  /** The state of the relay line in authorized_keys, absent for a machine registered with a token. */
+  ssh?: string
 }
 
 /** The credential of a machine, returned once. */

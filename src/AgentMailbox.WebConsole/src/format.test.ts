@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { MailMessage } from './api'
-import { editOf, formatTime, recipients, safeNextPath } from './format'
+import { editOf, formatTime, recipients, safeNextPath, sshTagType } from './format'
 
 const message: MailMessage = {
   id: '01JF3ZABCDEFGHJKMNPQRSTVWX',
@@ -83,4 +83,18 @@ describe('safeNextPath', () => {
       expect(safeNextPath(next)).toBe('/')
     },
   )
+})
+
+describe('sshTagType', () => {
+  it('marks states that permit more than the relay as danger', () => {
+    expect(sshTagType('shell_access')).toBe('danger')
+    expect(sshTagType('unrestricted')).toBe('danger')
+  })
+
+  it('marks an installed line as success and other states as warning', () => {
+    expect(sshTagType('installed')).toBe('success')
+    for (const state of ['missing', 'mismatch', 'unverified', 'unknown']) {
+      expect(sshTagType(state)).toBe('warning')
+    }
+  })
 })

@@ -4,7 +4,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { api, type AdminMachineEntry, type MachineCredential, type UserEntry } from '../api'
-import { errorText, formatTime } from '../format'
+import { errorText, formatTime, sshTagType } from '../format'
 import { valueLabel } from '../i18n'
 import AdminPassword from './AdminPassword.vue'
 import { confirmAction } from './confirm'
@@ -113,6 +113,12 @@ onMounted(load)
         <el-tag size="small" :type="row.online ? 'success' : 'info'">{{ valueLabel('state', row.online ? 'online' : 'offline') }}</el-tag>
       </template>
     </el-table-column>
+    <el-table-column :label="t('machines.access')" width="170">
+      <template #default="{ row }">
+        <el-tag v-if="row.ssh" size="small" :type="sshTagType(row.ssh)">{{ valueLabel('ssh', row.ssh) }}</el-tag>
+        <span v-else>{{ t('machines.token') }}</span>
+      </template>
+    </el-table-column>
     <el-table-column :label="t('machines.registered')" width="190">
       <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
     </el-table-column>
@@ -142,6 +148,7 @@ onMounted(load)
       </template>
     </el-table-column>
   </el-table>
+  <p class="hint">{{ t('machines.sshHint') }}</p>
 
   <el-card shadow="never" class="stack">
     <template #header>{{ t('machines.registerTitle') }}</template>

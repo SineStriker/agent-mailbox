@@ -55,3 +55,14 @@ export function errorText(error: unknown): string {
 export function safeNextPath(next: unknown): string {
   return typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') ? next : '/'
 }
+
+/**
+ * Returns the tag type of the state of a relay line in authorized_keys, see docs/Design.md section 10:
+ * danger for a line that permits more than the relay, success for an installed line, warning otherwise.
+ */
+export function sshTagType(state: string): 'success' | 'warning' | 'danger' {
+  if (state === 'unrestricted' || state === 'shell_access') {
+    return 'danger'
+  }
+  return state === 'installed' ? 'success' : 'warning'
+}

@@ -83,7 +83,13 @@ internal sealed record UserEntry(string Name, string Role, DateTimeOffset Create
 /// <summary>
 /// A machine in <c>GET /api/admin/machines</c>.
 /// </summary>
-internal sealed record AdminMachineEntry(string Id, bool Online, DateTimeOffset CreatedAt, IReadOnlyList<string> Owners, int PendingReviews);
+/// <param name="Id">The machine identifier.</param>
+/// <param name="Online">Whether the machine is connected.</param>
+/// <param name="CreatedAt">The time of registration.</param>
+/// <param name="Owners">The owners of the machine.</param>
+/// <param name="PendingReviews">The pending review items of the machine.</param>
+/// <param name="Ssh">The state of the relay line of the machine in <c>authorized_keys</c>, see <c>docs/Design.md</c> section 10, or <see langword="null"/> for a machine registered with a token.</param>
+internal sealed record AdminMachineEntry(string Id, bool Online, DateTimeOffset CreatedAt, IReadOnlyList<string> Owners, int PendingReviews, string? Ssh = null);
 
 /// <summary>
 /// A message in <c>GET /api/messages</c> and <c>GET /api/messages/{id}</c>. The list omits the body and the references.

@@ -179,6 +179,32 @@ public sealed class AdminApiTests : IAsyncLifetime
         Assert.False(added.Json.TryGetProperty("token", out _));
     }
 
+    [Fact]
+    public async Task ListMachines_ReportsStateOfRelayLine()
+    {
+        const string Key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBdj5yXu3BURNWMyHG4adJRZbNMDRH9qTU8s+GJqZBDo a";
+        ApiResponse added = await _alice.PostAsync("/api/admin/machines", JsonSerializer.Serialize(new { id = "new4", ssh_key = Key, password = AlicePassword }));
+        string line = added.Json.GetProperty("authorized_key").GetString()!;
+        Assert.Equal("SHA256:bt/lXerSYkVsb6g9vytGsJCLioI0lO+rRjONP8kM0ro", _cluster.HubStore.MachineKeys()["new4"]);
+
+        // The file does not exist yet; a machine registered with a token has no state.
+        Assert.Equal("missing", await SshStateAsync("new4"));
+        Assert.Null(await SshStateAsync("ws1"));
+
+        await File.WriteAllLinesAsync(_cluster.AuthorizedKeysPath, [line], TestContext.Current.CancellationToken);
+        Assert.Equal("installed", await SshStateAsync("new4"));
+
+        // A copy of the key without a forced command lets the holder of the private key run commands.
+        await File.AppendAllLinesAsync(_cluster.AuthorizedKeysPath, [Key], TestContext.Current.CancellationToken);
+        Assert.Equal("shell_access", await SshStateAsync("new4"));
+    }
+
+    private async Task<string?> SshStateAsync(string machine)
+    {
+        JsonElement entry = (await _alice.GetAsync("/api/admin/machines")).Json.EnumerateArray().Single(m => m.GetProperty("id").GetString() == machine);
+        return entry.TryGetProperty("ssh", out JsonElement ssh) && ssh.ValueKind == JsonValueKind.String ? ssh.GetString() : null;
+    }
+
     [Theory]
     [InlineData("""{"id":"hub"}""")]
     [InlineData("""{"id":"../x"}""")]

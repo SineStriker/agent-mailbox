@@ -5,17 +5,24 @@ namespace AgentMailbox.Hub.Relay;
 /// </summary>
 internal static class AuthorizedKeyLine
 {
-    private static readonly string[] KeyTypes =
-    [
-        "ssh-ed25519", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521",
-        "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com",
-    ];
-
     /// <summary>
     /// Returns the absolute path of the running <c>mailbox-hub</c> executable, for the forced command.
     /// </summary>
     public static string HubExecutablePath() =>
         Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "mailbox-hub.exe" : "mailbox-hub");
+
+    /// <summary>
+    /// Returns the SHA256 fingerprint of the public key in the content of a public key file.
+    /// </summary>
+    /// <exception cref="FormatException">Thrown if the content is not one OpenSSH public key.</exception>
+    public static string Fingerprint(string publicKey)
+    {
+        string[] lines = publicKey.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string[] fields = lines.Length == 1 ? lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries) : [];
+        return fields.Length >= 2 && SshPublicKey.KeyTypes.Contains(fields[0]) && SshPublicKey.Fingerprint(fields[1]) is { } fingerprint
+            ? fingerprint
+            : throw new FormatException("The file is not an OpenSSH public key. Pass the .pub file, never the private key.");
+    }
 
     /// <summary>
     /// Returns the line for the public key <paramref name="publicKey"/> of <paramref name="machineId"/>.
@@ -34,7 +41,7 @@ internal static class AuthorizedKeyLine
         }
 
         string[] fields = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (fields.Length < 2 || !KeyTypes.Contains(fields[0]))
+        if (fields.Length < 2 || !SshPublicKey.KeyTypes.Contains(fields[0]))
         {
             throw new FormatException("The file is not an OpenSSH public key. Pass the .pub file, never the private key.");
         }

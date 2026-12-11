@@ -205,15 +205,37 @@ internal static partial class ConsoleEndpoints
         return Results.NoContent();
     }
 
-    private static IResult ListAllMachines(HubStore store, ConnectionRegistry registry)
+    private static IResult ListAllMachines(HubStore store, ConnectionRegistry registry, HubOptions options)
     {
         IReadOnlyDictionary<string, int> pending = store.PendingReviewCounts();
         ILookup<string, string> owners = store.ListOwners().ToLookup(owner => owner.Machine, owner => owner.User, StringComparer.Ordinal);
+        Func<string, string?> ssh = SshStates(store, options);
         IReadOnlyList<AdminMachineEntry> machines = store.ListMachineRecords()
             .Select(machine => new AdminMachineEntry(
-                machine.Id, registry.Find(machine.Id) is not null, machine.CreatedAt, [.. owners[machine.Id]], pending.GetValueOrDefault(machine.Id)))
+                machine.Id, registry.Find(machine.Id) is not null, machine.CreatedAt, [.. owners[machine.Id]], pending.GetValueOrDefault(machine.Id), ssh(machine.Id)))
             .ToList();
         return Results.Json(machines, ConsoleJsonContext.Default.IReadOnlyListAdminMachineEntry);
+    }
+
+    /// <summary>
+    /// Returns the state of the relay line of each machine, see <c>docs/Design.md</c> section 10. A machine registered
+    /// with a token and without a relay line has no state.
+    /// </summary>
+    private static Func<string, string?> SshStates(HubStore store, HubOptions options)
+    {
+        IReadOnlyDictionary<string, string?> keys = store.MachineKeys();
+        string[] lines;
+        try
+        {
+            lines = AuthorizedKeysFile.ReadLines(options.AuthorizedKeysPathOrDefault);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return machine => keys.GetValueOrDefault(machine) is null ? null : AuthorizedKeysFile.Unknown;
+        }
+
+        IReadOnlyList<KeyFinding> findings = AuthorizedKeysCheck.Check(keys, options.DataDirectory, lines);
+        return machine => AuthorizedKeysCheck.Summary(findings, machine);
     }
 
     private static async Task<IResult> AddMachineAsync(HttpContext http, HubStore store, HubOptions options, PasswordAuthenticator authenticator, ILoggerFactory loggers)
@@ -236,11 +258,13 @@ internal static partial class ConsoleEndpoints
         }
 
         string? authorizedKey = null;
+        string? fingerprint = null;
         if (!string.IsNullOrWhiteSpace(request.SshKey))
         {
             try
             {
                 authorizedKey = AuthorizedKeyLine.Create(request.SshKey, request.Id, AuthorizedKeyLine.HubExecutablePath(), options.DataDirectory);
+                fingerprint = AuthorizedKeyLine.Fingerprint(request.SshKey);
             }
             catch (FormatException ex)
             {
@@ -249,7 +273,7 @@ internal static partial class ConsoleEndpoints
         }
 
         string token = MachineToken.Generate();
-        if (!store.AddMachine(request.Id, MachineToken.Hash(token)))
+        if (!store.AddMachine(request.Id, MachineToken.Hash(token), fingerprint))
         {
             return Error(StatusCodes.Status409Conflict, ErrorCodes.AlreadyExists, $"Machine '{request.Id}' already exists.");
         }

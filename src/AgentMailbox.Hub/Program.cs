@@ -76,6 +76,8 @@ internal static class Program
         var output = new Option<string>("--out") { Description = "Directory of hub.crt and hub.key. Default: tls in the data directory", HelpName = "dir" };
         var machineId = new Argument<string>("machine-id") { Description = "Machine identifier" };
         var userName = new Argument<string>("user") { Description = "Hub user name" };
+        var keysMachine = new Argument<string?>("machine-id") { Description = "Machine identifier. Default: all machines", Arity = ArgumentArity.ZeroOrOne };
+        var keysFile = new Option<string>("--file") { Description = "The authorized_keys file. Default: ~/.ssh/authorized_keys of the current user", HelpName = "file" };
         var viewer = new Argument<string>("viewer") { Description = "The machine that may see the first machine" };
         var role = new Argument<string>("role") { Description = "admin or user, see docs/Review.md section 8.1" };
         role.AcceptOnlyFromAmong(UserRole.Admin, UserRole.User);
@@ -143,7 +145,9 @@ internal static class Program
         root.Add(new Command("machine", "Register machines and issue their tokens")
         {
             WithOptions(Leaf("add", "Register a machine and print its token once", p => AddMachine(Options(p), p.GetValue(machineId)!, p.GetValue(sshKey)), machineId), sshKey),
-            Leaf("list", "List the registered machines", p => ListMachines(Options(p))),
+            Leaf("list", "List the registered machines and whether they use a token or an SSH key", p => ListMachines(Options(p))),
+            WithOptions(Leaf("keys", "Check the relay lines of authorized_keys without modifying the file, see docs/Design.md section 10",
+                p => CheckKeys(Options(p), p.GetValue(keysMachine), p.GetValue(keysFile)), keysMachine), keysFile),
             Leaf("remove", "Remove a machine and revoke its token", p => RemoveMachine(Options(p), p.GetValue(machineId)!), machineId),
             Leaf("share", "Allow a machine to see the agents and roots of another machine, see docs/Design.md section 4.2",
                 p => ChangeViewers(Options(p), p.GetValue(machineId)!, p.GetValue(viewer)!, add: true), machineId, viewer),
@@ -279,11 +283,14 @@ internal static class Program
         }
 
         string? authorizedKey = null;
+        string? fingerprint = null;
         if (sshKeyFile is not null)
         {
             try
             {
-                authorizedKey = AuthorizedKeyLine.Create(File.ReadAllText(sshKeyFile), machineId, AuthorizedKeyLine.HubExecutablePath(), options.DataDirectory);
+                string publicKey = File.ReadAllText(sshKeyFile);
+                authorizedKey = AuthorizedKeyLine.Create(publicKey, machineId, AuthorizedKeyLine.HubExecutablePath(), options.DataDirectory);
+                fingerprint = AuthorizedKeyLine.Fingerprint(publicKey);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException)
             {
@@ -295,7 +302,7 @@ internal static class Program
         DataDirectory.Create(options.DataDirectory);
         using var store = new HubStore(options.DatabasePath);
         string token = MachineToken.Generate();
-        if (!store.AddMachine(machineId, MachineToken.Hash(token)))
+        if (!store.AddMachine(machineId, MachineToken.Hash(token), fingerprint))
         {
             Console.Error.WriteLine($"Machine '{machineId}' already exists.");
             return 1;
@@ -305,7 +312,8 @@ internal static class Program
         {
             // The token is not shown, because the SSH key authenticates the machine.
             Console.WriteLine(authorizedKey);
-            Console.Error.WriteLine($"Machine '{machineId}' added. Append the line above to ~/.ssh/authorized_keys of the system user that runs the hub.");
+            Console.Error.WriteLine($"Machine '{machineId}' added. Append the line above to ~/.ssh/authorized_keys of the system user that runs the hub,");
+            Console.Error.WriteLine($"then check it with: mailbox-hub machine keys {machineId}");
             return 0;
         }
 
@@ -319,13 +327,73 @@ internal static class Program
     {
         DataDirectory.Create(options.DataDirectory);
         using var store = new HubStore(options.DatabasePath);
-        foreach (string id in store.ListMachines())
+        foreach ((string id, string? fingerprint) in store.MachineKeys())
         {
-            Console.WriteLine(id);
+            Console.WriteLine(fingerprint is null ? $"{id} token" : $"{id} ssh {fingerprint}");
         }
 
         return 0;
     }
+
+    private static int CheckKeys(HubOptions options, string? machine, string? file)
+    {
+        if (machine is not null && !Identifier.IsValid(machine))
+        {
+            Console.Error.WriteLine($"Invalid machine identifier '{machine}'.");
+            return 2;
+        }
+
+        string path = file ?? AuthorizedKeysFile.DefaultPath();
+        string[] lines;
+        try
+        {
+            lines = AuthorizedKeysFile.ReadLines(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"mailbox-hub: {path}: {ex.Message}");
+            return 1;
+        }
+
+        DataDirectory.Create(options.DataDirectory);
+        using var store = new HubStore(options.DatabasePath);
+        IReadOnlyList<KeyFinding> findings = AuthorizedKeysCheck.Check(store.MachineKeys(), options.DataDirectory, lines)
+            .Where(f => machine is null || f.Machine == machine)
+            .ToList();
+
+        Console.WriteLine($"Checked {path}{(File.Exists(path) ? "" : " (does not exist)")}.");
+        if (findings.Count == 0)
+        {
+            Console.WriteLine(machine is null ? "No machine uses the SSH transport." : $"Machine '{machine}' has no SSH key and no relay line.");
+            return 0;
+        }
+
+        foreach (KeyFinding finding in findings)
+        {
+            string line = finding.Line is { } number ? $"line {number}" : "no line";
+            string danger = KeyState.IsDanger(finding.State) ? "  DANGER" : "";
+            Console.WriteLine($"{finding.Machine,-12} {finding.State,-13} {line,-9} {finding.Fingerprint}{danger}");
+        }
+
+        foreach (string state in findings.Select(f => f.State).Distinct().Where(s => s != KeyState.Installed))
+        {
+            Console.Error.WriteLine($"{state}: {KeyStateHelp(state)}");
+        }
+
+        return findings.All(f => f.State == KeyState.Installed) ? 0 : 1;
+    }
+
+    private static string KeyStateHelp(string state) => state switch
+    {
+        KeyState.Missing => "the machine was registered with a key, but no relay line contains it. Append the line that machine add printed.",
+        KeyState.Mismatch => "the relay line of the machine contains another key than the registered one.",
+        KeyState.Unverified => "the machine was registered without a recorded key, so the key of the line cannot be compared.",
+        KeyState.Orphan => "the relay line names a machine that this hub does not have. Remove the line.",
+        KeyState.OtherHub => "the relay line belongs to the hub of another data directory.",
+        KeyState.Unrestricted => "the relay line lacks restrict, so the key may forward ports or allocate a terminal. Use the line that machine add printed.",
+        KeyState.ShellAccess => "the key of a machine also appears in a line without a forced command, which lets the holder of the private key run commands on this host. Remove that line.",
+        _ => state,
+    };
 
     private static int ChangeViewers(HubOptions options, string machine, string viewer, bool add) => WithStore(options, store =>
     {
