@@ -136,6 +136,11 @@ M1（基本收发）与 M2（审核）已实现。M2 分为 M2a（hub 侧审核�
 - 实现中发现并修复：未上报过的机器在目录中省略 `reported_at`，daemon 按必需参数反序列化失败并断开连接；只填写部分字段的资料省略未填写的字段，CLI 按必需参数反序列化失败。两处的可选字段均改为带默认值，并补充序列化测试。后者由以构建的程序实测发现。
 - 实测：以构建的 hub、两个 daemon 与 CLI 运行，未授权时 ws1 只看到自己，`mailbox-hub machine share gpu2 ws1` 后 ws1 看到 gpu2 的 agent 与 root 权限，gpu2 仍看不到 ws1；hub 数据库中不含工作目录、会话编号与 root 的本机路径。
 
+## 线程查看已实现
+
+- `mailbox thread <消息 ID 或线程 ID>` 按时间列出该 agent 在一个线程中收发的消息，收到的消息标记为已读并报告 hub。只返回最新的 `--limit` 条（默认 20），正文合计不超过 3 MiB，输出注明略去的条数。只读取本机 daemon 的数据库，范围与 `mailbox read` 相同。详见 `docs/Design.md` 5.4 节。
+- 测试：端到端 3 个（只含本 agent 的消息且按时间排序、标记已读并回传发送方、按线程 ID 查询与条数限制、未知或无关的线程、非法 ID）；daemon 存储 2 个（正文合计上限、超过上限的最新消息仍返回）。缺陷重放：包含其他 agent 的消息、不标记已读、忽略条数限制、忽略正文上限、保留最早而非最新的消息，共 5 项，均被测试发现。
+
 ## 通用类库
 
 - 与业务无关的组件移入三个通用类库：`Foundation.Text`（unified diff 的生成与严格应用、glob、ULID）、`Foundation.IO`（逐级打开、不跟随符号链接的原生文件访问）与 `Foundation.Security`（密码哈希）。各类库以自身的异常类型报告错误，`FileSystem` 经由 `NativeFileAccess` 将其转换为文件系统的错误码。项目依赖见 `docs/Development.md` 的结构一节。

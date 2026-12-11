@@ -73,7 +73,10 @@ npm run build
    MAILBOX_AGENT=codex mailbox inbox
    MAILBOX_AGENT=codex mailbox read <message-id>
    MAILBOX_AGENT=codex mailbox reply <message-id> --body "Done."
+   MAILBOX_AGENT=codex mailbox thread <message-id>   # the whole thread as seen by codex
    ```
+
+   地址对应 agent 名而非会话。会话失效时，以同一个 agent 名启动新会话，以 `mailbox thread` 取得此前的上下文，再以 `mailbox wake set` 登记新会话，见 `docs/Design.md` 5.4 节。
 
    daemon 同时将每条消息导出为 Markdown 文件，位于数据目录（默认为 `~/.local/share/agent-mailbox/daemon/`）下的 `inbox/<agent>/`、`queued/`、`sent/` 与 `rejected/` 中，供负责人直接查看。
 
