@@ -60,11 +60,31 @@ public sealed class WakeFailureTests : IDisposable
         };
     }
 
-    private int Runs() => File.Exists(WakeLog) ? File.ReadLines(WakeLog).Count(line => line.Contains("] wake with ", StringComparison.Ordinal)) : 0;
+    private int Runs() => LogLines().Count(line => line.Contains("] wake with ", StringComparison.Ordinal));
 
-    private int Ends() => File.Exists(WakeLog)
-        ? File.ReadLines(WakeLog).Count(line => line.Contains("] exit code ", StringComparison.Ordinal) || line.Contains("] could not start ", StringComparison.Ordinal))
-        : 0;
+    private int Ends() => LogLines().Count(line => line.Contains("] exit code ", StringComparison.Ordinal) || line.Contains("] could not start ", StringComparison.Ordinal));
+
+    /// <summary>
+    /// Returns the lines of the wake log, or none if it does not exist. The log is opened with <see cref="FileShare.ReadWrite"/>
+    /// because the daemon may still hold it open for writing, which Windows otherwise rejects.
+    /// </summary>
+    private List<string> LogLines()
+    {
+        if (!File.Exists(WakeLog))
+        {
+            return [];
+        }
+
+        using var stream = new FileStream(WakeLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        var lines = new List<string>();
+        while (reader.ReadLine() is { } line)
+        {
+            lines.Add(line);
+        }
+
+        return lines;
+    }
 
     private List<(string Agent, int Unread)> Reports()
     {
