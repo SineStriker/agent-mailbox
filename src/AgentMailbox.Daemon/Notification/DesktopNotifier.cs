@@ -5,11 +5,12 @@ using System.Text;
 namespace AgentMailbox.Daemon.Notification;
 
 /// <summary>
-/// Shows a desktop notification when review items are pending for the machine, see <c>docs/Design.md</c> section 7.3.
+/// Shows a desktop notification when review items are pending for the machine, see <c>docs/Design.md</c> section 7.3,
+/// or when the wake command of an agent fails, see section 9.2.
 /// </summary>
 /// <remarks>
-/// The notification contains only the number of pending items and the machine identifier, never the content
-/// of an item. The program and its arguments are fixed by the daemon. Linux uses <c>notify-send</c>, WSL and
+/// A notification contains only a count, the machine identifier and, for a wake failure, the agent name, never the
+/// content of a review item or a message. The program and its arguments are fixed by the daemon. Linux uses <c>notify-send</c>, WSL and
 /// Windows use a Windows toast through Windows PowerShell, and macOS uses <c>osascript</c>.
 /// </remarks>
 internal sealed class DesktopNotifier
@@ -41,6 +42,12 @@ internal sealed class DesktopNotifier
     /// </summary>
     public static string Text(string machineId, int pending) =>
         $"{pending} review item{(pending == 1 ? "" : "s")} pending on {machineId}. Review them with mailbox review.";
+
+    /// <summary>
+    /// Returns the text of the notification that the wake command of <paramref name="agent"/> failed with <paramref name="unread"/> unread messages.
+    /// </summary>
+    public static string WakeFailureText(string machineId, string agent, int unread) =>
+        $"{unread} unread message{(unread == 1 ? "" : "s")} for {agent} on {machineId}. The wake command failed. Read them with mailbox inbox --as {agent}.";
 
     /// <summary>
     /// Returns the program and arguments that show <paramref name="text"/> on the current platform, or <see langword="null"/> if the platform has no supported method.
@@ -75,7 +82,26 @@ internal sealed class DesktopNotifier
     /// </summary>
     public void Show(int pending)
     {
-        if (pending <= 0 || Interlocked.Exchange(ref _running, 1) == 1)
+        if (pending > 0)
+        {
+            ShowText(Text(_machineId, pending));
+        }
+    }
+
+    /// <summary>
+    /// Shows a notification that the wake command of <paramref name="agent"/> failed, unless a notification is still being shown.
+    /// </summary>
+    public void ShowWakeFailure(string agent, int unread)
+    {
+        if (unread > 0)
+        {
+            ShowText(WakeFailureText(_machineId, agent, unread));
+        }
+    }
+
+    private void ShowText(string text)
+    {
+        if (Interlocked.Exchange(ref _running, 1) == 1)
         {
             return;
         }
@@ -84,7 +110,7 @@ internal sealed class DesktopNotifier
         {
             try
             {
-                await RunAsync(Text(_machineId, pending));
+                await RunAsync(text);
             }
             finally
             {

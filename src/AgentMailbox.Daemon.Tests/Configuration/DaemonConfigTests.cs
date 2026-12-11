@@ -50,6 +50,8 @@ public sealed class DaemonConfigTests : IDisposable
             """;
         Assert.False(DaemonConfig.Load(Write(Base)).DesktopNotifications);
         Assert.True(DaemonConfig.Load(Write(Base + "desktop_notifications = true\n")).DesktopNotifications);
+        Assert.False(DaemonConfig.Load(Write(Base)).WakeFailureNotifications);
+        Assert.True(DaemonConfig.Load(Write(Base + "wake_failure_notifications = true\n")).WakeFailureNotifications);
     }
 
     [Fact]

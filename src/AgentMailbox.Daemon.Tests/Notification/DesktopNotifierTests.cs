@@ -16,6 +16,17 @@ public sealed class DesktopNotifierTests
     }
 
     [Fact]
+    public void WakeFailureText_ContainsCountAgentAndMachineOnly()
+    {
+        Assert.Equal("3 unread messages for codex on win1. The wake command failed. Read them with mailbox inbox --as codex.",
+            DesktopNotifier.WakeFailureText("win1", "codex", 3));
+        Assert.StartsWith("1 unread message for", DesktopNotifier.WakeFailureText("win1", "codex", 1), StringComparison.Ordinal);
+
+        // The text passes the check that every notification program applies.
+        Assert.NotNull(DesktopNotifier.Command(DesktopNotifier.WakeFailureText("win1", "codex", 3), wsl: false, _ => "/usr/bin/notify-send"));
+    }
+
+    [Fact]
     public void Command_Linux_UsesNotifySend()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "The command depends on the platform.");

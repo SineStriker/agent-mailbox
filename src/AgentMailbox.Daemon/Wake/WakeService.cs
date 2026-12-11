@@ -25,6 +25,7 @@ internal sealed class WakeService : IDisposable
     private readonly string _logDirectory;
     private readonly TimeSpan _delay;
     private readonly DaemonLog _log;
+    private readonly Action<string, int>? _failed;
     private readonly CancellationTokenSource _stop = new();
     private readonly Lock _lock = new();
     private readonly Dictionary<string, AgentState> _agents = new(StringComparer.Ordinal);
@@ -33,12 +34,17 @@ internal sealed class WakeService : IDisposable
     /// <param name="logDirectory">The directory of the wake logs.</param>
     /// <param name="delay">The merge window between the first new message and the run.</param>
     /// <param name="log">The daemon log.</param>
-    public WakeService(DaemonStore store, string logDirectory, TimeSpan delay, DaemonLog log)
+    /// <param name="failed">
+    /// Receives the agent and its number of unread messages when a wake command cannot start or exits with a non-zero
+    /// code, once per sequence of failures: after a failure it is called again only after a run of the agent succeeds.
+    /// </param>
+    public WakeService(DaemonStore store, string logDirectory, TimeSpan delay, DaemonLog log, Action<string, int>? failed = null)
     {
         _store = store;
         _logDirectory = logDirectory;
         _delay = delay;
         _log = log;
+        _failed = failed;
     }
 
     /// <summary>
@@ -116,7 +122,7 @@ internal sealed class WakeService : IDisposable
                 bool again = false;
                 try
                 {
-                    await RunOnceAsync(agent, _stop.Token);
+                    Report(agent, await RunOnceAsync(agent, _stop.Token));
                 }
                 finally
                 {
@@ -155,22 +161,58 @@ internal sealed class WakeService : IDisposable
                 state.Scheduled = false;
                 state.Running = false;
             }
+
+            Report(agent, false);
         }
     }
 
-    private async Task RunOnceAsync(string agent, CancellationToken cancellationToken)
+    /// <summary>
+    /// Records the outcome of a run and calls the failure callback for the first failure after a success.
+    /// </summary>
+    /// <param name="agent">The agent.</param>
+    /// <param name="succeeded">Whether the command exited with code 0, or <see langword="null"/> if no command ran.</param>
+    private void Report(string agent, bool? succeeded)
+    {
+        if (succeeded is null)
+        {
+            return;
+        }
+
+        bool notify;
+        lock (_lock)
+        {
+            AgentState state = State(agent);
+            notify = succeeded == false && !state.FailureReported;
+            state.FailureReported = succeeded == false;
+        }
+
+        if (notify && _failed is not null)
+        {
+            try
+            {
+                _failed(agent, _store.UnreadCount(agent));
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"Could not report the failed wake of {agent}: {ex.Message}");
+            }
+        }
+    }
+
+    /// <returns>Whether the command exited with code 0, or <see langword="null"/> if no command ran.</returns>
+    private async Task<bool?> RunOnceAsync(string agent, CancellationToken cancellationToken)
     {
         WakeCommand? command = _store.GetWake(agent);
         if (command is null)
         {
-            return;
+            return null;
         }
 
         // Messages that the agent has read during the merge window require no wake.
         int unread = _store.UnreadCount(agent);
         if (unread == 0)
         {
-            return;
+            return null;
         }
 
         var start = new ProcessStartInfo(command.Arguments[0])
@@ -211,7 +253,7 @@ internal sealed class WakeService : IDisposable
         {
             Write($"[{DateTimeOffset.UtcNow:O}] could not start {command.Arguments[0]}: {ex.Message}");
             _log.Warn($"Could not start the wake command of {agent}: {ex.Message}");
-            return;
+            return false;
         }
 
         process.StandardInput.Close();
@@ -223,7 +265,10 @@ internal sealed class WakeService : IDisposable
         if (process.ExitCode != 0)
         {
             _log.Warn($"The wake command of {agent} exited with code {process.ExitCode}");
+            return false;
         }
+
+        return true;
     }
 
     private StreamWriter OpenLog(string agent)
@@ -275,5 +320,10 @@ internal sealed class WakeService : IDisposable
         public bool Running { get; set; }
 
         public bool Pending { get; set; }
+
+        /// <summary>
+        /// Whether the last run failed and the failure was reported.
+        /// </summary>
+        public bool FailureReported { get; set; }
     }
 }

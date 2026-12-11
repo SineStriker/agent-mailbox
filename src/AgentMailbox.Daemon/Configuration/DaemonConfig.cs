@@ -27,6 +27,7 @@ namespace AgentMailbox.Daemon.Configuration;
 /// <param name="SshKnownHosts">The absolute path of the known_hosts file of the SSH transport, or <see langword="null"/> for the default of ssh.</param>
 /// <param name="SshCommand">The ssh executable of the SSH transport.</param>
 /// <param name="DesktopNotifications">Whether the daemon shows a desktop notification when review items of the machine are pending. Default: off.</param>
+/// <param name="WakeFailureNotifications">Whether the daemon shows a desktop notification when the wake command of an agent fails. Default: off.</param>
 /// <param name="HubCertificates">The certificates that the hub certificate must chain to, instead of the trust store of the system, or <see langword="null"/> to use the system.</param>
 /// <param name="WakeDelay">The merge window of wake commands. Default: <see cref="DefaultWakeDelay"/>.</param>
 internal sealed record DaemonConfig(
@@ -43,7 +44,8 @@ internal sealed record DaemonConfig(
     string? SshIdentity = null,
     string? SshKnownHosts = null,
     string SshCommand = "ssh",
-    bool DesktopNotifications = false)
+    bool DesktopNotifications = false,
+    bool WakeFailureNotifications = false)
 {
     /// <summary>
     /// Returns whether the daemon connects over the SSH transport.
@@ -170,7 +172,8 @@ internal sealed record DaemonConfig(
             limits,
             maxRequests,
             HubCertificates: file.HubCertificate is null ? null : ReadCertificates(ResolvePath(file.HubCertificate, baseDir)),
-            DesktopNotifications: file.DesktopNotifications ?? false);
+            DesktopNotifications: file.DesktopNotifications ?? false,
+            WakeFailureNotifications: file.WakeFailureNotifications ?? false);
     }
 
     /// <summary>
@@ -206,7 +209,8 @@ internal sealed record DaemonConfig(
             SshIdentity: identity,
             SshKnownHosts: file.SshKnownHosts is null ? null : ResolvePath(file.SshKnownHosts, baseDir),
             SshCommand: file.SshCommand ?? "ssh",
-            DesktopNotifications: file.DesktopNotifications ?? false);
+            DesktopNotifications: file.DesktopNotifications ?? false,
+            WakeFailureNotifications: file.WakeFailureNotifications ?? false);
     }
 
     private static X509Certificate2Collection ReadCertificates(string path)

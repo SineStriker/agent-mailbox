@@ -43,6 +43,9 @@ internal sealed class DaemonConfigFile
     [TomlPropertyName("desktop_notifications")]
     public bool? DesktopNotifications { get; set; }
 
+    [TomlPropertyName("wake_failure_notifications")]
+    public bool? WakeFailureNotifications { get; set; }
+
     [TomlPropertyName("ssh_identity")]
     public string? SshIdentity { get; set; }
 

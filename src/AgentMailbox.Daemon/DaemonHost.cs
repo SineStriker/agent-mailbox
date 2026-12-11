@@ -42,7 +42,8 @@ internal sealed class DaemonHost : IDisposable
         _store = new DaemonStore(config.DatabasePath, new MessageFileExport(config.DataDirectory, log));
         _store.ExportMissing();
         Hub = new HubClient(config, _store, files, log);
-        _wake = new WakeService(_store, config.WakeLogDirectory, config.WakeDelayOrDefault, log);
+        _wake = new WakeService(_store, config.WakeLogDirectory, config.WakeDelayOrDefault, log,
+            config.WakeFailureNotifications ? new DesktopNotifier(config.MachineId, log).ShowWakeFailure : null);
         Hub.MessageReceived += _wake.OnMessageReceived;
         if (config.DesktopNotifications)
         {
