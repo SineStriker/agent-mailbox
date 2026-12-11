@@ -584,9 +584,18 @@ html.dark .hero-badge {
   overflow: hidden;
 }
 
+/* In the dark theme the terminal is lighter than the page and has a visible border, so that it does not merge with the page. */
 html.dark .terminal {
-  background: #111318;
-  border-color: rgb(255 255 255 / 8%);
+  background: #1a1e27;
+  border-color: rgb(255 255 255 / 16%);
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 40%),
+    0 24px 60px -20px rgb(0 0 0 / 80%);
+}
+
+html.dark .terminal-bar {
+  background: rgb(255 255 255 / 4%);
+  border-bottom-color: rgb(255 255 255 / 10%);
 }
 
 .terminal-bar {
