@@ -147,6 +147,10 @@ daemon 以 SQLite 保存消息状态，同时将每条消息导出为 Maildir �
   audit.log            # JSONL
 ```
 
+daemon 的运行日志写入 `$XDG_STATE_HOME/agent-mailbox/mailboxd.log`，未设置 `XDG_STATE_HOME` 时为 `~/.local/state/agent-mailbox/mailboxd.log`，可以在 `mailboxd.toml` 中以 `log_file` 指定其他路径。日志同时写到标准错误，因此在终端中运行时直接可见，由服务管理器运行时由其收集。日志文件超过 10 MiB 时轮换为 `mailboxd.log.1`，只保留一份旧日志。在 Unix 上，日志文件的权限为 `0600`。
+
+- 设计理由：daemon 通常在后台运行，标准错误无人查看。唤醒失败、通知失败等问题只能从日志排查，因此日志默认写入文件。日志按 XDG 规范放在 state 目录而非数据目录，与 MySQL 将错误日志与数据分开的做法相同。
+
 ### 5.4 线程与接手
 
 ```sh
