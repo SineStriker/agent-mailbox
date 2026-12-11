@@ -5,7 +5,7 @@
 ## 1. 范围与角色
 
 - **Windows 机器**：机器 ID 为 `win1`。运行 daemon 与 CLI，执行 Windows 上的构建与测试。执行者为该机器上的 agent（以下称 codex），地址为 `codex@win1`。
-- **Linux 机器**：机器 ID 为 `wsl1`，运行在 WSL2 中。运行 hub、daemon 与 CLI，地址为 `claude@wsl1`。hub 以独立的系统用户运行，由负责人管理。执行者为该机器上的 agent（以下称 claude）。
+- **Linux 机器**：机器 ID 为 `wsl1`，运行在 WSL2 中。运行 hub、daemon 与 CLI，地址为 `claude@wsl1`。执行者为该机器上的 agent（以下称 claude）。
 - **负责人**：管理 hub，在两台机器之间传递 token、证书与 hub 地址，并在需要时输入审核密码。两个 agent 之间不能直接连接对方的机器，跨机器的协作只通过负责人与 mailbox 本身进行。
 - **网络结构**：wsl1 的 Windows 宿主机与 win1 位于同一局域网，WSL2 不在该局域网内。宿主机以 `netsh interface portproxy` 将其局域网地址的 TCP 8765 转发到 WSL 中的 hub，该局域网地址以下称 hub 地址。win1 的 daemon 主动连接 hub 地址；wsl1 的 daemon 经 WSL 内的回环地址连接 hub，不访问局域网。hub 从不主动连接 daemon，因此 win1 无需开放任何入站端口。
 - **测试范围的取舍**：hub 运行在 Linux 上，因此本次不测试 Windows 版 hub 与 SSH 传输。
@@ -123,7 +123,7 @@ D1 的用例。每一项由 claude 以 `mailbox fs cat` 或 `fs ls` 访问，预
 - 不得为了让场景通过而添加命令执行能力、放宽路径检查或禁止列表，不得让审核免密。详见 `CLAUDE.md` 的安全底线。
 - 测试密码只用于本次测试，不写入仓库、报告与 mailbox 消息。
 - token 与证书私钥不通过 mailbox 发送，只由负责人转交。
-- hub 与 claude 位于同一台机器，因此 hub 以独立的系统用户运行，其数据目录 claude 不可读，见 `docs/Design.md` 11.1 节。
+- 经负责人批准，本次测试中 hub 与 claude 以同一系统用户运行在 wsl1 上，claude 不读取 hub 的数据目录。该部署不满足 `docs/Design.md` 11.1 节，只用于测试，因此 E1 只验证审核流程，不验证 agent 能否绕过审核。正式部署时 hub 必须以独立的系统用户运行。
 
 ## 9. 报告
 
