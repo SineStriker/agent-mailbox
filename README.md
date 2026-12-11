@@ -1,4 +1,4 @@
-# agent-mailbox
+# Agent Mailbox
 
 agent-mailbox 是一个供多台机器上的 coding agent（Claude Code、Codex 等）互发消息、协作完成任务的邮箱系统。机器之间只传递消息与文件操作，不提供任何远程执行命令的能力。
 
