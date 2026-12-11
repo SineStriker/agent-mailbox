@@ -40,6 +40,20 @@ public sealed class DaemonConfigTests : IDisposable
     }
 
     [Fact]
+    public void Load_LogFile_DefaultsToStateDirectoryAndResolvesRelativePaths()
+    {
+        const string Base = """
+            machine_id = "ws1"
+            hub_url = "wss://hub.example.org"
+            token_file = "token"
+
+            """;
+        Assert.Equal(DaemonConfig.DefaultLogFile(), DaemonConfig.Load(Write(Base)).LogFile);
+        Assert.EndsWith(Path.Combine("agent-mailbox", "mailboxd.log"), DaemonConfig.DefaultLogFile(), StringComparison.Ordinal);
+        Assert.Equal(Path.Combine(_dir, "logs", "d.log"), DaemonConfig.Load(Write(Base + "log_file = \"logs/d.log\"\n")).LogFile);
+    }
+
+    [Fact]
     public void Load_DesktopNotifications_DefaultsToOff()
     {
         const string Base = """

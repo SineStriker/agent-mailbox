@@ -40,6 +40,12 @@ internal sealed class DaemonConfigFile
     [TomlPropertyName("data_dir")]
     public string? DataDir { get; set; }
 
+    /// <summary>
+    /// The path of the daemon log. Optional.
+    /// </summary>
+    [TomlPropertyName("log_file")]
+    public string? LogFile { get; set; }
+
     [TomlPropertyName("desktop_notifications")]
     public bool? DesktopNotifications { get; set; }
 

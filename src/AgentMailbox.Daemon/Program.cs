@@ -50,7 +50,25 @@ internal static class Program
             return 1;
         }
 
-        var log = new DaemonLog(Console.Error);
+        LogFile? logFile = null;
+        if (config.LogFile is not null)
+        {
+            try
+            {
+                logFile = LogFile.Open(config.LogFile);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"mailboxd: warning: cannot open the log file {config.LogFile}: {ex.Message}");
+            }
+        }
+
+        using var log = new DaemonLog(Console.Error, logFile);
+        if (logFile is not null)
+        {
+            log.Info($"Logging to {config.LogFile}");
+        }
+
         using var stop = new CancellationTokenSource();
         using PosixSignalRegistration sigint = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
         using PosixSignalRegistration sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop);

@@ -30,6 +30,7 @@ namespace AgentMailbox.Daemon.Configuration;
 /// <param name="WakeFailureNotifications">Whether the daemon shows a desktop notification when the wake command of an agent fails. Default: off.</param>
 /// <param name="HubCertificates">The certificates that the hub certificate must chain to, instead of the trust store of the system, or <see langword="null"/> to use the system.</param>
 /// <param name="WakeDelay">The merge window of wake commands. Default: <see cref="DefaultWakeDelay"/>.</param>
+/// <param name="LogFile">The absolute path of the daemon log, or <see langword="null"/> to write the log to standard error only.</param>
 internal sealed record DaemonConfig(
     string MachineId,
     Uri HubUri,
@@ -45,7 +46,8 @@ internal sealed record DaemonConfig(
     string? SshKnownHosts = null,
     string SshCommand = "ssh",
     bool DesktopNotifications = false,
-    bool WakeFailureNotifications = false)
+    bool WakeFailureNotifications = false,
+    string? LogFile = null)
 {
     /// <summary>
     /// Returns whether the daemon connects over the SSH transport.
@@ -173,7 +175,8 @@ internal sealed record DaemonConfig(
             maxRequests,
             HubCertificates: file.HubCertificate is null ? null : ReadCertificates(ResolvePath(file.HubCertificate, baseDir)),
             DesktopNotifications: file.DesktopNotifications ?? false,
-            WakeFailureNotifications: file.WakeFailureNotifications ?? false);
+            WakeFailureNotifications: file.WakeFailureNotifications ?? false,
+            LogFile: file.LogFile is null ? DefaultLogFile() : ResolvePath(file.LogFile, baseDir));
     }
 
     /// <summary>
@@ -210,7 +213,8 @@ internal sealed record DaemonConfig(
             SshKnownHosts: file.SshKnownHosts is null ? null : ResolvePath(file.SshKnownHosts, baseDir),
             SshCommand: file.SshCommand ?? "ssh",
             DesktopNotifications: file.DesktopNotifications ?? false,
-            WakeFailureNotifications: file.WakeFailureNotifications ?? false);
+            WakeFailureNotifications: file.WakeFailureNotifications ?? false,
+            LogFile: file.LogFile is null ? DefaultLogFile() : ResolvePath(file.LogFile, baseDir));
     }
 
     private static X509Certificate2Collection ReadCertificates(string path)
@@ -336,6 +340,16 @@ internal sealed record DaemonConfig(
             Path = uri.AbsolutePath.TrimEnd('/') + ProtocolConstants.WebSocketPath,
         };
         return builder.Uri;
+    }
+
+    /// <summary>
+    /// Returns the default log path, <c>$XDG_STATE_HOME/agent-mailbox/mailboxd.log</c> or <c>~/.local/state/agent-mailbox/mailboxd.log</c>.
+    /// </summary>
+    internal static string DefaultLogFile()
+    {
+        string? stateHome = Environment.GetEnvironmentVariable("XDG_STATE_HOME");
+        string baseDir = string.IsNullOrEmpty(stateHome) ? Path.Combine(Home(), ".local", "state") : stateHome;
+        return Path.Combine(baseDir, "agent-mailbox", "mailboxd.log");
     }
 
     private static string DefaultDataDirectory()
