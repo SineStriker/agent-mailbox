@@ -1096,6 +1096,11 @@ html.dark .terminal {
   background: var(--el-color-warning-light-9);
 }
 
+.chip-danger {
+  color: var(--el-color-danger-dark-2);
+  background: var(--el-color-danger-light-9);
+}
+
 a.chip-link:hover {
   text-decoration: none;
   background: var(--el-color-primary-light-8);

@@ -87,7 +87,7 @@ async function change() {
       <div class="identity-text">
         <span class="identity-name">
           {{ session?.display_name || session?.user }}
-          <span class="chip" :class="session?.admin ? 'chip-warning' : 'chip-muted'">{{ valueLabel('role', session?.admin ? 'admin' : 'user') }}</span>
+          <span class="chip" :class="session?.role === 'root' ? 'chip-danger' : session?.admin ? 'chip-warning' : 'chip-muted'">{{ valueLabel('role', session?.role ?? (session?.admin ? 'admin' : 'user')) }}</span>
         </span>
         <span v-if="session?.display_name" class="identity-sub mono">{{ session?.user }}</span>
       </div>

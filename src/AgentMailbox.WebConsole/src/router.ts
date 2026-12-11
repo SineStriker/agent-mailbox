@@ -42,7 +42,7 @@ export const router = createRouter({
         { path: 'admin/users', name: 'admin-users', component: AdminUsersView, meta: { admin: true } },
         { path: 'admin/machines', name: 'admin-machines', component: AdminMachinesView, meta: { admin: true } },
         { path: 'admin/audit', name: 'admin-audit', component: AdminAuditView, meta: { admin: true } },
-        { path: 'admin/data', name: 'admin-data', component: AdminDataView, meta: { admin: true } },
+        { path: 'admin/data', name: 'admin-data', component: AdminDataView, meta: { admin: true, root: true } },
       ],
     },
     ...legacyPaths.map((path) => ({ path, redirect: (to: { fullPath: string }) => '/console' + to.fullPath })),
@@ -59,5 +59,5 @@ router.beforeEach(async (to) => {
     return { name: 'login', query: { next: to.fullPath } }
   }
   // The hub enforces the role on every request; the redirect only avoids a page of errors.
-  return to.meta.admin && !current.admin ? { name: 'overview' } : true
+  return (to.meta.admin && !current.admin) || (to.meta.root && current.role !== 'root') ? { name: 'overview' } : true
 })

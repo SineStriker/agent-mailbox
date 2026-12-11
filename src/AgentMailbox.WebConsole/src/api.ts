@@ -30,7 +30,10 @@ export interface ReviewEntry {
 export interface SessionInfo {
   user: string
   machines: string[]
+  /** Whether the user is the root or an administrator. */
   admin: boolean
+  /** The role of the user, see docs/Review.md section 8.1. */
+  role?: UserRole
   /** The display name of the user, or empty. Absent in the answer of POST /api/login. */
   display_name?: string
 }
@@ -93,7 +96,8 @@ export interface MachineDetails {
   owner: boolean
 }
 
-export type UserRole = 'admin' | 'user'
+/** The roles of hub users, from the highest rank to the lowest, see docs/Review.md section 8.1. */
+export type UserRole = 'root' | 'admin' | 'user'
 
 export interface UserEntry {
   name: string

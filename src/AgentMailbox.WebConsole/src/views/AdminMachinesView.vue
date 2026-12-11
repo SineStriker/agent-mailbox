@@ -10,6 +10,7 @@ import ListPager from '../components/ListPager.vue'
 import { errorText, formatTime, sshTagType } from '../format'
 import { valueLabel } from '../i18n'
 import { readPaging, slicePage } from '../paging'
+import { session } from '../session'
 import { askPassword } from './confirm'
 
 const { t } = useI18n()
@@ -105,7 +106,8 @@ onMounted(load)
       <h1 class="page-title">{{ t('machines.title') }}</h1>
       <p class="page-lead">{{ t('machines.lead') }}</p>
     </div>
-    <el-button type="primary" @click="registering = true">
+    <!-- Registration, new tokens and removal are root actions, see docs/Review.md section 8.1. -->
+    <el-button v-if="session?.role === 'root'" type="primary" @click="registering = true">
       <AppIcon name="plus" />
       <span>{{ t('machines.registerTitle') }}</span>
     </el-button>
@@ -200,7 +202,7 @@ onMounted(load)
       <el-table-column :label="t('machines.registered')" width="200">
         <template #default="{ row }"><span class="muted">{{ formatTime(row.created_at) }}</span></template>
       </el-table-column>
-      <el-table-column width="90" align="right" fixed="right">
+      <el-table-column v-if="session?.role === 'root'" width="90" align="right" fixed="right">
         <template #default="{ row }">
           <el-dropdown trigger="click" :disabled="busy" @command="(c: string) => command(row.id, c)">
             <el-button size="small" text>{{ t('users.more') }}</el-button>

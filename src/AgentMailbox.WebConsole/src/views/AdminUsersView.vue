@@ -12,7 +12,7 @@ import { valueLabel } from '../i18n'
 import { readPaging, slicePage } from '../paging'
 import { session } from '../session'
 import { askPassword } from './confirm'
-import { filterUsers, userGroups } from './users'
+import { canChangeRole, canEditProfile, canManage, filterUsers, userGroups } from './users'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -146,8 +146,13 @@ const rowClass = ({ row }: { row: UserEntry }) => (row.enabled ? '' : 'row-disab
 
 const isSelf = (user: UserEntry) => user.name === session.value?.user
 
-/** Returns whether the console may reset the password of, disable or remove the user, see docs/Review.md section 8.1. */
-const protectedUser = (user: UserEntry) => user.role === 'admin' || isSelf(user)
+// The hub enforces the same rules, see docs/Review.md section 8.1; the page only hides the actions that the hub would reject.
+const myRole = computed(() => session.value?.role)
+const isRoot = computed(() => myRole.value === 'root')
+const mayManage = (user: UserEntry) => canManage(myRole.value, session.value?.user, user)
+const mayEdit = (user: UserEntry) => canEditProfile(myRole.value, session.value?.user, user)
+const mayChangeRole = (user: UserEntry) => canChangeRole(myRole.value, session.value?.user, user)
+const roleChip = (role: UserRole) => (role === 'root' ? 'chip-danger' : role === 'admin' ? 'chip-warning' : 'chip-muted')
 
 const initial = (user: UserEntry) => (user.display_name || user.name).slice(0, 1).toUpperCase()
 
@@ -179,7 +184,7 @@ onMounted(load)
       <el-table-column :label="t('common.user')" min-width="180">
         <template #default="{ row }">
           <div class="identity">
-            <span class="identity-avatar" :class="{ admin: row.role === 'admin' }">{{ initial(row) }}</span>
+            <span class="identity-avatar" :class="{ admin: row.role !== 'user' }">{{ initial(row) }}</span>
             <div class="identity-text">
               <span class="identity-name">
                 {{ row.display_name || row.name }}
@@ -196,9 +201,9 @@ onMounted(load)
           <span v-else class="muted">{{ t('common.none') }}</span>
         </template>
       </el-table-column>
-      <el-table-column :label="t('users.role')" width="100">
+      <el-table-column :label="t('users.role')" width="110">
         <template #default="{ row }">
-          <span class="chip" :class="row.role === 'admin' ? 'chip-warning' : 'chip-muted'">{{ valueLabel('role', row.role) }}</span>
+          <span class="chip" :class="roleChip(row.role)">{{ valueLabel('role', row.role) }}</span>
         </template>
       </el-table-column>
       <el-table-column :label="t('users.state')" width="90">
@@ -223,14 +228,16 @@ onMounted(load)
       <el-table-column width="130" align="right" fixed="right">
         <template #default="{ row }">
           <div class="row-actions">
-            <el-button size="small" text type="primary" :disabled="busy" @click="openEdit(row)">{{ t('users.edit') }}</el-button>
-            <el-dropdown v-if="!isSelf(row)" trigger="click" :disabled="busy" @command="(c: string) => command(row, c)">
+            <el-button v-if="mayEdit(row)" size="small" text type="primary" :disabled="busy" @click="openEdit(row)">{{ t('users.edit') }}</el-button>
+            <el-dropdown v-if="mayChangeRole(row) || mayManage(row)" trigger="click" :disabled="busy" @command="(c: string) => command(row, c)">
               <el-button size="small" text>{{ t('users.more') }}</el-button>
               <template #dropdown>
                 <el-dropdown-menu>
-                  <el-dropdown-item v-if="row.role === 'user'" command="promote">{{ t('users.promote') }}</el-dropdown-item>
-                  <el-dropdown-item v-else command="demote">{{ t('users.demote') }}</el-dropdown-item>
-                  <template v-if="!protectedUser(row)">
+                  <template v-if="mayChangeRole(row)">
+                    <el-dropdown-item v-if="row.role === 'user'" command="promote">{{ t('users.promote') }}</el-dropdown-item>
+                    <el-dropdown-item v-else command="demote">{{ t('users.demote') }}</el-dropdown-item>
+                  </template>
+                  <template v-if="mayManage(row)">
                     <el-dropdown-item v-if="row.enabled" command="disable">{{ t('users.disable') }}</el-dropdown-item>
                     <el-dropdown-item v-else command="enable">{{ t('users.enable') }}</el-dropdown-item>
                     <el-dropdown-item command="reset">{{ t('users.resetPassword') }}</el-dropdown-item>
@@ -254,7 +261,13 @@ onMounted(load)
         {{ settings.registration ? t('users.registrationAllowed') : t('users.registrationNotAllowed', { cmd: 'mailbox-hub user add' }) }}
       </p>
     </div>
-    <el-switch :model-value="settings.registration" :loading="busy" @change="(v: string | number | boolean) => setRegistration(v === true)" />
+    <el-switch
+      :model-value="settings.registration"
+      :loading="busy"
+      :disabled="!isRoot"
+      :title="isRoot ? undefined : t('users.rootOnly')"
+      @change="(v: string | number | boolean) => setRegistration(v === true)"
+    />
   </section>
 
   <el-dialog

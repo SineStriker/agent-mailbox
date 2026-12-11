@@ -65,7 +65,7 @@ onUnmounted(() => clearInterval(timer))
             <AppIcon name="audit" />
             <template #title>{{ t('nav.audit') }}</template>
           </el-menu-item>
-          <el-menu-item index="/console/admin/data">
+          <el-menu-item v-if="session?.role === 'root'" index="/console/admin/data">
             <AppIcon name="database" />
             <template #title>{{ t('nav.data') }}</template>
           </el-menu-item>
