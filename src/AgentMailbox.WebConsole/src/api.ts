@@ -31,6 +31,8 @@ export interface SessionInfo {
   user: string
   machines: string[]
   admin: boolean
+  /** The display name of the user, or empty. Absent in the answer of POST /api/login. */
+  display_name?: string
 }
 
 export interface RecipientEntry {
@@ -98,6 +100,17 @@ export interface UserEntry {
   role: UserRole
   created_at: string
   machines: string[]
+  display_name: string
+  group: string
+  note: string
+  enabled: boolean
+}
+
+/** The fields of a user that an administrator edits with PUT /api/admin/users/{name}. */
+export interface UserProfile {
+  display_name: string
+  group: string
+  note: string
 }
 
 /** The response of GET /api/register. */
@@ -319,6 +332,23 @@ export class ConsoleApi {
 
   removeUser(name: string, password: string): Promise<void> {
     return this.request<void>('POST', `/api/admin/users/${encodeURIComponent(name)}/remove`, { password })
+  }
+
+  setUserProfile(name: string, profile: UserProfile, password: string): Promise<UserEntry> {
+    return this.request<UserEntry>('PUT', `/api/admin/users/${encodeURIComponent(name)}`, { ...profile, password })
+  }
+
+  setUserRole(name: string, role: UserRole, password: string): Promise<UserEntry> {
+    return this.request<UserEntry>('POST', `/api/admin/users/${encodeURIComponent(name)}/role`, { role, password })
+  }
+
+  setUserEnabled(name: string, enabled: boolean, password: string): Promise<UserEntry> {
+    return this.request<UserEntry>('POST', `/api/admin/users/${encodeURIComponent(name)}/enabled`, { enabled, password })
+  }
+
+  /** Changes the display name of the current user. */
+  setDisplayName(displayName: string): Promise<{ display_name: string }> {
+    return this.request<{ display_name: string }>('PUT', '/api/profile', { display_name: displayName })
   }
 
   settings(): Promise<HubSettings> {

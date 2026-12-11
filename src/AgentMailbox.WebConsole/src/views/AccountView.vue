@@ -18,6 +18,24 @@ const error = ref('')
 const busy = ref(false)
 const sessions = ref<SessionEntry[]>([])
 const sessionError = ref('')
+const displayName = ref(session.value?.display_name ?? '')
+const savingName = ref(false)
+
+async function saveDisplayName() {
+  savingName.value = true
+  try {
+    const saved = await api.setDisplayName(displayName.value.trim())
+    displayName.value = saved.display_name
+    if (session.value) {
+      session.value.display_name = saved.display_name
+    }
+    ElMessage.success(t('account.nameSaved'))
+  } catch (e) {
+    ElMessage.error(errorText(e))
+  } finally {
+    savingName.value = false
+  }
+}
 
 async function loadSessions() {
   try {
@@ -63,10 +81,24 @@ async function change() {
 
 <template>
   <h1 class="page-title">{{ t('account.title') }}</h1>
-  <el-descriptions :column="2" border size="small" class="stack">
-    <el-descriptions-item :label="t('common.user')">{{ session?.user }}</el-descriptions-item>
-    <el-descriptions-item :label="t('account.role')">{{ valueLabel('role', session?.admin ? 'admin' : 'user') }}</el-descriptions-item>
-  </el-descriptions>
+  <section class="panel">
+    <div class="identity stack">
+      <span class="identity-avatar" :class="{ admin: session?.admin }">{{ (session?.display_name || session?.user || '').slice(0, 1).toUpperCase() }}</span>
+      <div class="identity-text">
+        <span class="identity-name">
+          {{ session?.display_name || session?.user }}
+          <span class="chip" :class="session?.admin ? 'chip-warning' : 'chip-muted'">{{ valueLabel('role', session?.admin ? 'admin' : 'user') }}</span>
+        </span>
+        <span v-if="session?.display_name" class="identity-sub mono">{{ session?.user }}</span>
+      </div>
+    </div>
+    <el-form label-position="top" class="account-name-form" @submit.prevent="saveDisplayName">
+      <el-form-item :label="t('users.displayName')">
+        <el-input v-model="displayName" maxlength="64" :placeholder="session?.user" />
+      </el-form-item>
+      <el-button type="primary" native-type="submit" :loading="savingName" :disabled="displayName.trim() === (session?.display_name ?? '')">{{ t('common.save') }}</el-button>
+    </el-form>
+  </section>
   <el-card shadow="never" class="stack">
     <template #header>{{ t('account.change') }}</template>
     <el-form label-position="top" @submit.prevent="change">

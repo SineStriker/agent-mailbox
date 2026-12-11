@@ -1,30 +1,41 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 
-import { api, type HubSettings, type UserEntry } from '../api'
+import { api, type HubSettings, type UserEntry, type UserRole } from '../api'
+import AppIcon from '../components/AppIcon.vue'
 import ListPager from '../components/ListPager.vue'
 import { errorText, formatTime } from '../format'
 import { valueLabel } from '../i18n'
 import { readPaging, slicePage } from '../paging'
 import { session } from '../session'
-import AdminPassword from './AdminPassword.vue'
-import { confirmAction } from './confirm'
+import { askPassword } from './confirm'
+import { filterUsers, userGroups } from './users'
 
 const { t } = useI18n()
 const route = useRoute()
 const users = ref<UserEntry[]>([])
-const shownUsers = computed(() => slicePage(users.value, readPaging(route.query)))
-const password = ref('')
+const settings = ref<HubSettings | null>(null)
 const error = ref('')
 const busy = ref(false)
-const newName = ref('')
-const newPassword = ref('')
-const resetting = ref('')
-const resetPassword = ref('')
-const settings = ref<HubSettings | null>(null)
+const keyword = ref('')
+const group = ref('')
+const groups = computed(() => userGroups(users.value))
+const filtered = computed(() => filterUsers(users.value, keyword.value, group.value))
+const shownUsers = computed(() => slicePage(filtered.value, readPaging(route.query)))
+
+/** The dialog that is open, and the user it changes. */
+const dialog = ref<'' | 'add' | 'edit' | 'reset'>('')
+const target = ref('')
+const form = reactive({ name: '', newPassword: '', displayName: '', group: '', note: '', password: '' })
+
+watch(dialog, (open) => {
+  if (open === '') {
+    Object.assign(form, { name: '', newPassword: '', displayName: '', group: '', note: '', password: '' })
+  }
+})
 
 async function load() {
   try {
@@ -35,117 +46,263 @@ async function load() {
   }
 }
 
-async function run(action: () => Promise<void>, done: () => string) {
+async function run(action: () => Promise<unknown>, done: string): Promise<boolean> {
   busy.value = true
   error.value = ''
   try {
     await action()
-    ElMessage.success(done())
+    ElMessage.success(done)
     await load()
+    return true
   } catch (e) {
-    error.value = errorText(e)
+    ElMessage.error(errorText(e))
+    return false
   } finally {
     busy.value = false
   }
 }
 
-function add() {
-  const name = newName.value.trim()
-  return run(async () => {
-    await api.addUser(name, newPassword.value, password.value)
-    newName.value = ''
-    newPassword.value = ''
-  }, () => t('users.added', { name }))
-}
-
-function reset() {
-  const name = resetting.value
-  return run(async () => {
-    await api.resetPassword(name, resetPassword.value, password.value)
-    resetting.value = ''
-    resetPassword.value = ''
-  }, () => t('users.resetDone', { name }))
-}
-
-async function remove(name: string) {
-  if (await confirmAction(t('users.removeConfirm', { name }))) {
-    await run(() => api.removeUser(name, password.value), () => t('users.removed', { name }))
+/** Runs an action that needs no form after the user enters the password. */
+async function confirmed(message: string, action: (password: string) => Promise<unknown>, done: string) {
+  const password = await askPassword(message)
+  if (password !== null) {
+    await run(() => action(password), done)
   }
 }
 
-function setRegistration(allowed: boolean) {
-  return run(async () => {
-    settings.value = await api.setSettings({ registration: allowed }, password.value)
-  }, () => (allowed ? t('users.allowedNotice') : t('users.disallowedNotice')))
+function openEdit(user: UserEntry) {
+  target.value = user.name
+  dialog.value = 'edit'
+  Object.assign(form, { displayName: user.display_name, group: user.group, note: user.note })
 }
 
-/** Returns whether the console may change the user. Administrators and the current user are changed with mailbox-hub only. */
-const changeable = (user: UserEntry) => user.role !== 'admin' && user.name !== session.value?.user
+function openReset(user: UserEntry) {
+  target.value = user.name
+  dialog.value = 'reset'
+}
+
+async function submit() {
+  const name = target.value
+  const ok =
+    dialog.value === 'add'
+      ? await run(() => api.addUser(form.name.trim(), form.newPassword, form.password), t('users.added', { name: form.name.trim() }))
+      : dialog.value === 'edit'
+        ? await run(
+            () => api.setUserProfile(name, { display_name: form.displayName.trim(), group: form.group.trim(), note: form.note }, form.password),
+            t('users.saved', { name }),
+          )
+        : await run(() => api.resetPassword(name, form.newPassword, form.password), t('users.resetDone', { name }))
+  if (ok) {
+    dialog.value = ''
+  }
+}
+
+const canSubmit = computed(
+  () => form.password !== '' && (dialog.value === 'edit' || (form.newPassword !== '' && (dialog.value !== 'add' || form.name.trim() !== ''))),
+)
+
+function setRole(user: UserEntry, role: UserRole) {
+  const key = role === 'admin' ? 'promote' : 'demote'
+  return confirmed(t(`users.${key}Confirm`, { name: user.name }), (p) => api.setUserRole(user.name, role, p), t(`users.${key}Done`, { name: user.name }))
+}
+
+function setEnabled(user: UserEntry, enabled: boolean) {
+  const key = enabled ? 'enable' : 'disable'
+  return confirmed(t(`users.${key}Confirm`, { name: user.name }), (p) => api.setUserEnabled(user.name, enabled, p), t(`users.${key}Done`, { name: user.name }))
+}
+
+function remove(user: UserEntry) {
+  return confirmed(t('users.removeConfirm', { name: user.name }), (p) => api.removeUser(user.name, p), t('users.removed', { name: user.name }))
+}
+
+function setRegistration(allowed: boolean) {
+  return confirmed(
+    allowed ? t('users.allowConfirm') : t('users.disallowConfirm'),
+    async (p) => {
+      settings.value = await api.setSettings({ registration: allowed }, p)
+    },
+    allowed ? t('users.allowedNotice') : t('users.disallowedNotice'),
+  )
+}
+
+function command(user: UserEntry, action: string) {
+  switch (action) {
+    case 'promote':
+      return setRole(user, 'admin')
+    case 'demote':
+      return setRole(user, 'user')
+    case 'enable':
+      return setEnabled(user, true)
+    case 'disable':
+      return setEnabled(user, false)
+    case 'reset':
+      return openReset(user)
+    case 'remove':
+      return remove(user)
+  }
+}
+
+const rowClass = ({ row }: { row: UserEntry }) => (row.enabled ? '' : 'row-disabled')
+
+const isSelf = (user: UserEntry) => user.name === session.value?.user
+
+/** Returns whether the console may reset the password of, disable or remove the user, see docs/Review.md section 8.1. */
+const protectedUser = (user: UserEntry) => user.role === 'admin' || isSelf(user)
+
+const initial = (user: UserEntry) => (user.display_name || user.name).slice(0, 1).toUpperCase()
 
 onMounted(load)
 </script>
 
 <template>
-  <h1 class="page-title">{{ t('users.title') }}</h1>
-  <p class="hint">{{ t('users.rolesHint', { cmd: 'mailbox-hub user role' }) }}</p>
-  <AdminPassword v-model="password" />
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">{{ t('users.title') }}</h1>
+      <p class="page-lead">{{ t('users.lead') }}</p>
+    </div>
+    <el-button type="primary" @click="dialog = 'add'">
+      <AppIcon name="plus" />
+      <span>{{ t('users.add') }}</span>
+    </el-button>
+  </div>
   <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="stack" />
-  <el-table :data="shownUsers">
-    <el-table-column prop="name" :label="t('common.user')" />
-    <el-table-column :label="t('users.role')">
-      <template #default="{ row }">
-        <el-tag size="small" :type="row.role === 'admin' ? 'warning' : 'info'">{{ valueLabel('role', row.role) }}</el-tag>
-      </template>
-    </el-table-column>
-    <el-table-column :label="t('common.created')" width="190">
-      <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
-    </el-table-column>
-    <el-table-column :label="t('users.owns')">
-      <template #default="{ row }">{{ row.machines.join(', ') }}</template>
-    </el-table-column>
-    <el-table-column width="230">
-      <template #default="{ row }">
-        <template v-if="changeable(row)">
-          <el-button size="small" :disabled="busy" @click="resetting = row.name">{{ t('users.resetPassword') }}</el-button>
-          <el-button size="small" type="danger" plain :disabled="busy || password === ''" @click="remove(row.name)">{{ t('common.remove') }}</el-button>
-        </template>
-      </template>
-    </el-table-column>
-  </el-table>
-  <ListPager :total="users.length" />
 
-  <el-dialog :model-value="resetting !== ''" :title="t('users.resetTitle', { name: resetting })" width="26rem" @close="resetting = ''">
-    <el-form label-position="top" @submit.prevent="reset">
-      <el-form-item :label="t('users.newPassword')">
-        <el-input v-model="resetPassword" type="password" show-password autocomplete="new-password" />
+  <section class="panel">
+    <div class="toolbar">
+      <el-input v-model="keyword" class="toolbar-search" clearable :placeholder="t('users.search')" />
+      <el-select v-model="group" class="toolbar-select" clearable :placeholder="t('users.allGroups')">
+        <el-option v-for="g in groups" :key="g" :label="g" :value="g" />
+      </el-select>
+      <span class="toolbar-count">{{ t('users.count', { n: filtered.length }) }}</span>
+    </div>
+    <el-table :data="shownUsers" class="data-table" :row-class-name="rowClass">
+      <el-table-column :label="t('common.user')" min-width="180">
+        <template #default="{ row }">
+          <div class="identity">
+            <span class="identity-avatar" :class="{ admin: row.role === 'admin' }">{{ initial(row) }}</span>
+            <div class="identity-text">
+              <span class="identity-name">
+                {{ row.display_name || row.name }}
+                <span v-if="isSelf(row)" class="chip chip-muted">{{ t('users.you') }}</span>
+              </span>
+              <span v-if="row.display_name" class="identity-sub mono">{{ row.name }}</span>
+            </div>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('users.group')" width="110">
+        <template #default="{ row }">
+          <span v-if="row.group" class="chip">{{ row.group }}</span>
+          <span v-else class="muted">{{ t('common.none') }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('users.role')" width="100">
+        <template #default="{ row }">
+          <span class="chip" :class="row.role === 'admin' ? 'chip-warning' : 'chip-muted'">{{ valueLabel('role', row.role) }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('users.state')" width="90">
+        <template #default="{ row }">
+          <span class="status" :class="row.enabled ? 'status-ok' : 'status-off'">{{ row.enabled ? t('users.enabled') : t('users.disabled') }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('users.owns')" min-width="150">
+        <template #default="{ row }">
+          <span v-if="row.machines.length === 0" class="muted">{{ t('common.none') }}</span>
+          <RouterLink v-for="m in row.machines" :key="m" :to="{ name: 'machine', params: { id: m } }" class="chip chip-link mono">{{ m }}</RouterLink>
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('users.note')" min-width="120" show-overflow-tooltip>
+        <template #default="{ row }">
+          <span v-if="row.note" class="muted">{{ row.note }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('common.created')" width="200">
+        <template #default="{ row }"><span class="muted">{{ formatTime(row.created_at) }}</span></template>
+      </el-table-column>
+      <el-table-column width="130" align="right" fixed="right">
+        <template #default="{ row }">
+          <div class="row-actions">
+            <el-button size="small" text type="primary" :disabled="busy" @click="openEdit(row)">{{ t('users.edit') }}</el-button>
+            <el-dropdown v-if="!isSelf(row)" trigger="click" :disabled="busy" @command="(c: string) => command(row, c)">
+              <el-button size="small" text>{{ t('users.more') }}</el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item v-if="row.role === 'user'" command="promote">{{ t('users.promote') }}</el-dropdown-item>
+                  <el-dropdown-item v-else command="demote">{{ t('users.demote') }}</el-dropdown-item>
+                  <template v-if="!protectedUser(row)">
+                    <el-dropdown-item v-if="row.enabled" command="disable">{{ t('users.disable') }}</el-dropdown-item>
+                    <el-dropdown-item v-else command="enable">{{ t('users.enable') }}</el-dropdown-item>
+                    <el-dropdown-item command="reset">{{ t('users.resetPassword') }}</el-dropdown-item>
+                    <el-dropdown-item command="remove" divided class="danger-item">{{ t('common.remove') }}</el-dropdown-item>
+                  </template>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
+        </template>
+      </el-table-column>
+    </el-table>
+    <ListPager :total="filtered.length" />
+  </section>
+  <p class="hint">{{ t('users.rolesHint', { cmd: 'mailbox-hub user role' }) }}</p>
+
+  <section v-if="settings" class="panel panel-row">
+    <div>
+      <h2 class="panel-title">{{ t('users.registration') }}</h2>
+      <p class="hint">
+        {{ settings.registration ? t('users.registrationAllowed') : t('users.registrationNotAllowed', { cmd: 'mailbox-hub user add' }) }}
+      </p>
+    </div>
+    <el-switch :model-value="settings.registration" :loading="busy" @change="(v: string | number | boolean) => setRegistration(v === true)" />
+  </section>
+
+  <el-dialog
+    :model-value="dialog !== ''"
+    :title="dialog === 'add' ? t('users.addTitle') : dialog === 'edit' ? t('users.editTitle', { name: target }) : t('users.resetTitle', { name: target })"
+    width="28rem"
+    @close="dialog = ''"
+  >
+    <el-form label-position="top" @submit.prevent="submit">
+      <template v-if="dialog === 'add'">
+        <el-form-item :label="t('users.name')">
+          <el-input v-model="form.name" pattern="[a-z0-9\-]{1,32}" :placeholder="t('register.nameRule')" />
+        </el-form-item>
+      </template>
+      <template v-if="dialog === 'edit'">
+        <el-form-item :label="t('users.displayName')">
+          <el-input v-model="form.displayName" maxlength="64" :placeholder="target" />
+        </el-form-item>
+        <el-form-item :label="t('users.group')">
+          <el-select
+            v-model="form.group"
+            filterable
+            allow-create
+            clearable
+            default-first-option
+            :reserve-keyword="false"
+            :placeholder="t('users.groupRule')"
+          >
+            <el-option v-for="g in groups" :key="g" :label="g" :value="g" />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="t('users.note')">
+          <el-input v-model="form.note" type="textarea" :rows="3" maxlength="500" show-word-limit :placeholder="t('users.noteHint')" />
+        </el-form-item>
+      </template>
+      <el-form-item v-if="dialog === 'add' || dialog === 'reset'" :label="dialog === 'add' ? t('common.password') : t('users.newPassword')">
+        <el-input v-model="form.newPassword" type="password" show-password autocomplete="new-password" :placeholder="t('register.passwordRule')" />
       </el-form-item>
+      <el-form-item :label="t('admin.password')" class="form-confirm">
+        <el-input v-model="form.password" type="password" show-password autocomplete="current-password" />
+      </el-form-item>
+      <button type="submit" hidden />
     </el-form>
     <template #footer>
-      <el-button @click="resetting = ''">{{ t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="busy" :disabled="password === '' || resetPassword === ''" @click="reset">{{ t('users.reset') }}</el-button>
+      <el-button @click="dialog = ''">{{ t('common.cancel') }}</el-button>
+      <el-button type="primary" :loading="busy" :disabled="!canSubmit" @click="submit">
+        {{ dialog === 'add' ? t('users.add') : dialog === 'edit' ? t('common.save') : t('users.reset') }}
+      </el-button>
     </template>
   </el-dialog>
-
-  <el-card v-if="settings" shadow="never" class="stack">
-    <template #header>{{ t('users.registration') }}</template>
-    <p class="hint">
-      {{ settings.registration ? t('users.registrationAllowed') : t('users.registrationNotAllowed', { cmd: 'mailbox-hub user add' }) }}
-    </p>
-    <el-button :type="settings.registration ? 'warning' : 'primary'" plain :loading="busy" :disabled="password === ''" @click="setRegistration(!settings.registration)">
-      {{ settings.registration ? t('users.disallow') : t('users.allow') }}
-    </el-button>
-  </el-card>
-
-  <el-card shadow="never" class="stack">
-    <template #header>{{ t('users.addTitle') }}</template>
-    <el-form label-position="top" @submit.prevent="add">
-      <el-form-item :label="t('users.name')">
-        <el-input v-model="newName" required pattern="[a-z0-9\-]{1,32}" :placeholder="t('register.nameRule')" />
-      </el-form-item>
-      <el-form-item :label="t('common.password')">
-        <el-input v-model="newPassword" type="password" show-password autocomplete="new-password" required :placeholder="t('register.passwordRule')" />
-      </el-form-item>
-      <el-button type="primary" native-type="submit" :loading="busy" :disabled="password === ''">{{ t('users.add') }}</el-button>
-    </el-form>
-  </el-card>
 </template>

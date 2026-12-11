@@ -4,6 +4,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { api } from '../api'
+import AppIcon from '../components/AppIcon.vue'
 import { errorText } from '../format'
 import { valueLabel } from '../i18n'
 import {
@@ -91,9 +92,8 @@ async function save() {
 </script>
 
 <template>
-  <h1 class="page-title">{{ t('policy.title', { machine }) }}</h1>
-  <p class="hint">{{ t('policy.hint') }}</p>
-  <div class="actions">
+  <div class="panel-head">
+    <p class="hint">{{ t('policy.hint') }}</p>
     <el-button v-if="jsonMode" @click="showForm">{{ t('policy.editForm') }}</el-button>
     <el-button v-else :disabled="form === null" @click="showJson">{{ t('policy.editJson') }}</el-button>
   </div>
@@ -101,13 +101,13 @@ async function save() {
   <el-input v-if="jsonMode" v-model="text" type="textarea" class="mono policy-block" :rows="24" spellcheck="false" />
 
   <template v-else-if="form">
-    <el-card v-for="stage in stages" :key="stage" class="policy-block" shadow="never">
-      <template #header>
-        <strong>{{ t(stage === 'outbound' ? 'policy.outbound' : 'policy.inbound') }}</strong>
-        <span class="hint policy-stage-hint">{{ t(stage === 'outbound' ? 'policy.outboundHint' : 'policy.inboundHint') }}</span>
-      </template>
+    <section v-for="stage in stages" :key="stage" class="panel policy-block">
+      <header class="panel-header">
+        <h2 class="panel-title">{{ t(stage === 'outbound' ? 'policy.outbound' : 'policy.inbound') }}</h2>
+        <span class="hint">{{ t(stage === 'outbound' ? 'policy.outboundHint' : 'policy.inboundHint') }}</span>
+      </header>
 
-      <el-table :data="form[stage].rules" :empty-text="t('policy.noRules')">
+      <el-table :data="form[stage].rules" class="data-table" :empty-text="t('policy.noRules')">
         <el-table-column :label="t('policy.order')" width="60">
           <template #default="{ $index }">{{ $index + 1 }}</template>
         </el-table-column>
@@ -150,28 +150,33 @@ async function save() {
             </el-select>
           </template>
         </el-table-column>
-        <el-table-column width="250">
+        <el-table-column width="190" align="right">
           <template #default="{ $index }">
-            <el-button size="small" :disabled="$index === 0" @click="moveRule(form[stage].rules, $index, -1)">{{ t('policy.up') }}</el-button>
-            <el-button size="small" :disabled="$index === form[stage].rules.length - 1" @click="moveRule(form[stage].rules, $index, 1)">{{ t('policy.down') }}</el-button>
-            <el-button size="small" type="danger" plain @click="form[stage].rules.splice($index, 1)">{{ t('policy.remove') }}</el-button>
+            <div class="row-actions">
+              <el-button size="small" text :disabled="$index === 0" @click="moveRule(form[stage].rules, $index, -1)">{{ t('policy.up') }}</el-button>
+              <el-button size="small" text :disabled="$index === form[stage].rules.length - 1" @click="moveRule(form[stage].rules, $index, 1)">{{ t('policy.down') }}</el-button>
+              <el-button size="small" text type="danger" @click="form[stage].rules.splice($index, 1)">{{ t('policy.remove') }}</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
 
-      <div class="actions policy-footer">
-        <el-button @click="form[stage].rules.push(newRule())">{{ t('policy.addRule') }}</el-button>
+      <div class="policy-footer">
+        <el-button @click="form[stage].rules.push(newRule())">
+          <AppIcon name="plus" />
+          <span>{{ t('policy.addRule') }}</span>
+        </el-button>
         <span>{{ t('policy.otherwise') }}</span>
         <el-select v-model="form[stage].default" class="policy-default">
           <el-option value="auto" :label="valueLabel('mode', 'auto')" />
           <el-option value="review" :label="valueLabel('mode', 'review')" />
         </el-select>
       </div>
-    </el-card>
+    </section>
   </template>
 
   <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="stack" />
-  <div class="actions">
+  <div class="form-actions">
     <el-button type="primary" :loading="busy" :disabled="!dirty" @click="save">{{ t('common.save') }}</el-button>
     <el-button :disabled="busy || !dirty" @click="discard">{{ t('policy.discard') }}</el-button>
   </div>

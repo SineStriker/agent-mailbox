@@ -132,7 +132,8 @@ onUnmounted(() => clearInterval(timer))
       >
         <div class="secondary">
           <el-tag size="small" :type="item.stage === 'outbound' ? 'warning' : 'primary'">{{ valueLabel('stage', item.stage) }}</el-tag>
-          {{ item.machine }} · {{ formatTime(item.created_at) }}
+          <RouterLink :to="{ name: 'machine', params: { id: item.machine } }" class="mono" @click.stop>{{ item.machine }}</RouterLink>
+          · {{ formatTime(item.created_at) }}
         </div>
         <div class="subject">{{ item.message.subject }}</div>
         <div class="secondary">{{ item.message.from }} → {{ recipients(item.message).join(', ') }}</div>

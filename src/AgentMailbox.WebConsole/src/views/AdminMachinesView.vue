@@ -1,31 +1,35 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 
 import { api, type AdminMachineEntry, type MachineCredential, type UserEntry } from '../api'
+import AppIcon from '../components/AppIcon.vue'
 import ListPager from '../components/ListPager.vue'
 import { errorText, formatTime, sshTagType } from '../format'
 import { valueLabel } from '../i18n'
 import { readPaging, slicePage } from '../paging'
-import AdminPassword from './AdminPassword.vue'
-import { confirmAction } from './confirm'
+import { askPassword } from './confirm'
 
 const { t } = useI18n()
 const route = useRoute()
 const machines = ref<AdminMachineEntry[]>([])
 const shownMachines = computed(() => slicePage(machines.value, readPaging(route.query)))
 const users = ref<UserEntry[]>([])
-const password = ref('')
 const error = ref('')
 const busy = ref(false)
-const newId = ref('')
-const newKey = ref('')
+const registering = ref(false)
+const form = reactive({ id: '', key: '', password: '' })
 const credential = ref<{ machine: string; value: MachineCredential } | null>(null)
-const ownerChoice = ref<Record<string, string>>({})
 
 const userNames = computed(() => users.value.map((user) => user.name))
+
+watch(registering, (open) => {
+  if (!open) {
+    Object.assign(form, { id: '', key: '', password: '' })
+  }
+})
 
 async function load() {
   try {
@@ -35,60 +39,77 @@ async function load() {
   }
 }
 
-async function run(action: () => Promise<void>, done: () => string) {
+async function run(action: () => Promise<void>, done: string): Promise<boolean> {
   busy.value = true
   error.value = ''
   try {
     await action()
-    ElMessage.success(done())
+    ElMessage.success(done)
     await load()
+    return true
   } catch (e) {
-    error.value = errorText(e)
+    ElMessage.error(errorText(e))
+    return false
   } finally {
     busy.value = false
   }
 }
 
-function add() {
-  const id = newId.value.trim()
-  return run(async () => {
-    credential.value = { machine: id, value: await api.addMachine(id, password.value, newKey.value.trim() || undefined) }
-    newId.value = ''
-    newKey.value = ''
-  }, () => t('machines.registeredNotice', { id }))
-}
-
-async function replaceToken(id: string) {
-  if (await confirmAction(t('machines.tokenConfirm', { id }))) {
-    await run(async () => {
-      credential.value = { machine: id, value: await api.replaceToken(id, password.value) }
-    }, () => t('machines.tokenIssued', { id }))
+/** Runs an action after the user enters the password. */
+async function confirmed(message: string, action: (password: string) => Promise<void>, done: string) {
+  const password = await askPassword(message)
+  if (password !== null) {
+    await run(() => action(password), done)
   }
 }
 
-async function remove(id: string) {
-  if (await confirmAction(t('machines.removeConfirm', { id }))) {
-    await run(() => api.removeMachine(id, password.value), () => t('machines.removed', { id }))
+async function register() {
+  const id = form.id.trim()
+  const key = form.key.trim() || undefined
+  const ok = await run(async () => {
+    credential.value = { machine: id, value: await api.addMachine(id, form.password, key) }
+  }, t('machines.registeredNotice', { id }))
+  if (ok) {
+    registering.value = false
   }
 }
 
-function addOwner(id: string) {
-  const user = ownerChoice.value[id]
-  if (user) {
-    return run(() => api.addOwner(id, user, password.value), () => t('machines.ownerAdded', { user, id }))
-  }
+function replaceToken(id: string) {
+  return confirmed(t('machines.tokenConfirm', { id }), async (p) => {
+    credential.value = { machine: id, value: await api.replaceToken(id, p) }
+  }, t('machines.tokenIssued', { id }))
+}
+
+function remove(id: string) {
+  return confirmed(t('machines.removeConfirm', { id }), (p) => api.removeMachine(id, p), t('machines.removed', { id }))
+}
+
+function addOwner(id: string, user: string) {
+  return confirmed(t('machines.addOwnerConfirm', { user, id }), (p) => api.addOwner(id, user, p), t('machines.ownerAdded', { user, id }))
 }
 
 function removeOwner(id: string, user: string) {
-  return run(() => api.removeOwner(id, user, password.value), () => t('machines.ownerRemoved', { user, id }))
+  return confirmed(t('machines.removeOwnerConfirm', { user, id }), (p) => api.removeOwner(id, user, p), t('machines.ownerRemoved', { user, id }))
+}
+
+function command(id: string, action: string) {
+  return action === 'token' ? replaceToken(id) : remove(id)
 }
 
 onMounted(load)
 </script>
 
 <template>
-  <h1 class="page-title">{{ t('machines.title') }}</h1>
-  <AdminPassword v-model="password" />
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">{{ t('machines.title') }}</h1>
+      <p class="page-lead">{{ t('machines.lead') }}</p>
+    </div>
+    <el-button type="primary" @click="registering = true">
+      <AppIcon name="plus" />
+      <span>{{ t('machines.registerTitle') }}</span>
+    </el-button>
+  </div>
   <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="stack" />
 
   <el-dialog
@@ -107,65 +128,93 @@ onMounted(load)
     </template>
   </el-dialog>
 
-  <el-table :data="shownMachines">
-    <el-table-column :label="t('common.machine')">
-      <template #default="{ row }">
-        <RouterLink :to="{ name: 'machine', params: { id: row.id } }">{{ row.id }}</RouterLink>
-      </template>
-    </el-table-column>
-    <el-table-column :label="t('common.state')" width="100">
-      <template #default="{ row }">
-        <el-tag size="small" :type="row.online ? 'success' : 'info'">{{ valueLabel('state', row.online ? 'online' : 'offline') }}</el-tag>
-      </template>
-    </el-table-column>
-    <el-table-column :label="t('machines.access')" width="170">
-      <template #default="{ row }">
-        <el-tag v-if="row.ssh" size="small" :type="sshTagType(row.ssh)">{{ valueLabel('ssh', row.ssh) }}</el-tag>
-        <span v-else>{{ t('machines.token') }}</span>
-      </template>
-    </el-table-column>
-    <el-table-column :label="t('machines.registered')" width="190">
-      <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
-    </el-table-column>
-    <el-table-column prop="pending_reviews" :label="t('common.pendingReviews')" width="110" />
-    <el-table-column :label="t('machines.owners')" min-width="260">
-      <template #default="{ row }">
-        <el-tag
-          v-for="owner in row.owners"
-          :key="owner"
-          :closable="!busy && password !== ''"
-          :aria-label="t('machines.removeOwner', { user: owner, id: row.id })"
-          class="owner-tag"
-          @close="removeOwner(row.id, owner)"
-        >{{ owner }}</el-tag>
-        <div class="toolbar owner-add">
-          <el-select v-model="ownerChoice[row.id]" size="small" :placeholder="t('machines.newOwner')" :aria-label="t('machines.newOwner')">
-            <el-option v-for="name in userNames.filter((n) => !row.owners.includes(n))" :key="name" :label="name" :value="name" />
-          </el-select>
-          <el-button size="small" :disabled="busy || password === '' || !ownerChoice[row.id]" @click="addOwner(row.id)">{{ t('machines.addOwner') }}</el-button>
-        </div>
-      </template>
-    </el-table-column>
-    <el-table-column width="230">
-      <template #default="{ row }">
-        <el-button size="small" :disabled="busy || password === ''" @click="replaceToken(row.id)">{{ t('machines.newToken') }}</el-button>
-        <el-button size="small" type="danger" plain :disabled="busy || password === ''" @click="remove(row.id)">{{ t('common.remove') }}</el-button>
-      </template>
-    </el-table-column>
-  </el-table>
-  <ListPager :total="machines.length" />
-  <p class="hint">{{ t('machines.sshHint') }}</p>
-
-  <el-card shadow="never" class="stack">
-    <template #header>{{ t('machines.registerTitle') }}</template>
-    <el-form label-position="top" @submit.prevent="add">
+  <el-dialog v-model="registering" :title="t('machines.registerTitle')" width="32rem">
+    <el-form label-position="top" @submit.prevent="register">
       <el-form-item :label="t('machines.id')">
-        <el-input v-model="newId" required pattern="[a-z0-9\-]{1,32}" />
+        <el-input v-model="form.id" pattern="[a-z0-9\-]{1,32}" :placeholder="t('register.nameRule')" />
       </el-form-item>
       <el-form-item :label="t('machines.sshKey')">
-        <el-input v-model="newKey" type="textarea" class="mono" :rows="3" spellcheck="false" :placeholder="t('machines.sshKeyPlaceholder')" />
+        <el-input v-model="form.key" type="textarea" class="mono" :rows="3" spellcheck="false" :placeholder="t('machines.sshKeyPlaceholder')" />
       </el-form-item>
-      <el-button type="primary" native-type="submit" :loading="busy" :disabled="password === ''">{{ t('machines.register') }}</el-button>
+      <el-form-item :label="t('admin.password')" class="form-confirm">
+        <el-input v-model="form.password" type="password" show-password autocomplete="current-password" />
+      </el-form-item>
+      <button type="submit" hidden />
     </el-form>
-  </el-card>
+    <template #footer>
+      <el-button @click="registering = false">{{ t('common.cancel') }}</el-button>
+      <el-button type="primary" :loading="busy" :disabled="form.id.trim() === '' || form.password === ''" @click="register">{{ t('machines.register') }}</el-button>
+    </template>
+  </el-dialog>
+
+  <section class="panel">
+    <el-table :data="shownMachines" class="data-table">
+      <el-table-column :label="t('common.machine')" min-width="120">
+        <template #default="{ row }">
+          <RouterLink :to="{ name: 'machine', params: { id: row.id } }" class="mono strong-link">{{ row.id }}</RouterLink>
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('common.state')" width="100">
+        <template #default="{ row }">
+          <span class="status" :class="row.online ? 'status-ok' : 'status-off'">{{ valueLabel('state', row.online ? 'online' : 'offline') }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('machines.access')" width="160">
+        <template #default="{ row }">
+          <el-tag v-if="row.ssh" size="small" :type="sshTagType(row.ssh)">{{ valueLabel('ssh', row.ssh) }}</el-tag>
+          <span v-else class="chip chip-muted">{{ t('machines.token') }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('common.pendingReviews')" width="100">
+        <template #default="{ row }">
+          <span v-if="row.pending_reviews > 0" class="chip chip-warning">{{ row.pending_reviews }}</span>
+          <span v-else class="muted">0</span>
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('machines.owners')" min-width="240">
+        <template #default="{ row }">
+          <div class="owner-list">
+            <span v-for="owner in row.owners" :key="owner" class="chip">
+              {{ owner }}
+              <button
+                type="button"
+                class="chip-close"
+                :disabled="busy"
+                :aria-label="t('machines.removeOwner', { user: owner, id: row.id })"
+                @click="removeOwner(row.id, owner)"
+              >×</button>
+            </span>
+            <el-dropdown trigger="click" :disabled="busy" @command="(user: string) => addOwner(row.id, user)">
+              <button type="button" class="chip chip-add" :aria-label="t('machines.addOwner')">
+                <AppIcon name="plus" />
+              </button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item v-for="name in userNames.filter((n) => !row.owners.includes(n))" :key="name" :command="name">{{ name }}</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('machines.registered')" width="200">
+        <template #default="{ row }"><span class="muted">{{ formatTime(row.created_at) }}</span></template>
+      </el-table-column>
+      <el-table-column width="90" align="right" fixed="right">
+        <template #default="{ row }">
+          <el-dropdown trigger="click" :disabled="busy" @command="(c: string) => command(row.id, c)">
+            <el-button size="small" text>{{ t('users.more') }}</el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="token">{{ t('machines.newToken') }}</el-dropdown-item>
+                <el-dropdown-item command="remove" divided class="danger-item">{{ t('common.remove') }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </template>
+      </el-table-column>
+    </el-table>
+    <ListPager :total="machines.length" />
+  </section>
+  <p class="hint">{{ t('machines.sshHint') }}</p>
 </template>

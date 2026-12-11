@@ -27,8 +27,11 @@ import {
   ElOption,
   ElPagination,
   ElSelect,
+  ElSwitch,
+  ElTabPane,
   ElTable,
   ElTableColumn,
+  ElTabs,
   ElTag,
 } from 'element-plus'
 import { createApp } from 'vue'
@@ -78,8 +81,11 @@ const components = [
   ElOption,
   ElPagination,
   ElSelect,
+  ElSwitch,
+  ElTabPane,
   ElTable,
   ElTableColumn,
+  ElTabs,
   ElTag,
 ]
 

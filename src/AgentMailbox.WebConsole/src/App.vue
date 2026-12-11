@@ -66,8 +66,8 @@ function onAccountCommand(command: string) {
       <LocaleSelect />
       <el-dropdown v-if="session" trigger="click" @command="onAccountCommand">
         <button type="button" class="account-button" :aria-label="t('nav.menu')">
-          <span class="avatar">{{ session.user.slice(0, 1).toUpperCase() }}</span>
-          <span class="account-name">{{ session.user }}</span>
+          <span class="avatar">{{ (session.display_name || session.user).slice(0, 1).toUpperCase() }}</span>
+          <span class="account-name">{{ session.display_name || session.user }}</span>
         </button>
         <template #dropdown>
           <el-dropdown-menu>

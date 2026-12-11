@@ -13,7 +13,6 @@ import MachineView from './views/MachineView.vue'
 import MessagesView from './views/MessagesView.vue'
 import MessageView from './views/MessageView.vue'
 import OverviewView from './views/OverviewView.vue'
-import PolicyView from './views/PolicyView.vue'
 import RegisterView from './views/RegisterView.vue'
 import ReviewView from './views/ReviewView.vue'
 
@@ -33,7 +32,8 @@ export const router = createRouter({
       children: [
         { path: '', name: 'overview', component: OverviewView },
         { path: 'review', name: 'review', component: ReviewView },
-        { path: 'policy/:machine', name: 'policy', component: PolicyView, props: true },
+        // The policy is a tab of the machine page, see docs/Review.md section 8.2.
+        { path: 'policy/:machine', name: 'policy', redirect: (to) => ({ name: 'machine', params: { id: to.params.machine }, query: { tab: 'policy' } }) },
         { path: 'machines/:id', name: 'machine', component: MachineView, props: true },
         { path: 'messages', name: 'messages', component: MessagesView },
         { path: 'messages/:id', name: 'message', component: MessageView, props: true },

@@ -4,16 +4,6 @@ import { api, ApiError } from '../api'
 import { errorText } from '../format'
 import { i18n } from '../i18n'
 
-/** Asks for confirmation of a destructive action. Returns whether the user confirmed. */
-export async function confirmAction(message: string): Promise<boolean> {
-  try {
-    await ElMessageBox.confirm(message, i18n.global.t('common.confirm'), { type: 'warning' })
-    return true
-  } catch {
-    return false
-  }
-}
-
 /**
  * Asks for the password of the current user and confirms it with the hub, see docs/Review.md section 8.1.
  * Asks again after a wrong password. Returns false if the user cancels or the hub locks the account.
@@ -44,5 +34,27 @@ export async function confirmPassword(): Promise<boolean> {
         return false
       }
     }
+  }
+}
+
+/**
+ * Asks for the password of the current user before an administration action, see docs/Review.md section 8.1.
+ * Returns the password, or null if the user cancels. The hub verifies the password with the action itself.
+ */
+export async function askPassword(message: string): Promise<string | null> {
+  const t = i18n.global.t
+  try {
+    const result = await ElMessageBox.prompt(message, t('common.confirm'), {
+      type: 'warning',
+      inputType: 'password',
+      inputPlaceholder: t('admin.password'),
+      inputValidator: (value: string) => value !== '',
+      inputErrorMessage: t('admin.passwordRequired'),
+      confirmButtonText: t('confirm.submit'),
+      cancelButtonText: t('common.cancel'),
+    })
+    return (result as { value?: string }).value ?? null
+  } catch {
+    return null
   }
 }
