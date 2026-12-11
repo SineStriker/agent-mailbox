@@ -26,6 +26,7 @@ internal sealed class WakeService : IDisposable
     private readonly TimeSpan _delay;
     private readonly DaemonLog _log;
     private readonly Action<string, int>? _failed;
+    private readonly TimeSpan? _retry;
     private readonly CancellationTokenSource _stop = new();
     private readonly Lock _lock = new();
     private readonly Dictionary<string, AgentState> _agents = new(StringComparer.Ordinal);
@@ -38,8 +39,13 @@ internal sealed class WakeService : IDisposable
     /// Receives the agent and its number of unread messages when a wake command cannot start or exits with a non-zero
     /// code, once per sequence of failures: after a failure it is called again only after a run of the agent succeeds.
     /// </param>
-    public WakeService(DaemonStore store, string logDirectory, TimeSpan delay, DaemonLog log, Action<string, int>? failed = null)
+    /// <param name="retry">
+    /// The interval after which a failed command runs again while the agent has unread messages, or <see langword="null"/> for no retry.
+    /// A new message during the interval runs the command after the merge window instead.
+    /// </param>
+    public WakeService(DaemonStore store, string logDirectory, TimeSpan delay, DaemonLog log, Action<string, int>? failed = null, TimeSpan? retry = null)
     {
+        _retry = retry;
         _store = store;
         _logDirectory = logDirectory;
         _delay = delay;
@@ -120,9 +126,11 @@ internal sealed class WakeService : IDisposable
                 }
 
                 bool again = false;
+                bool? succeeded = null;
                 try
                 {
-                    Report(agent, await RunOnceAsync(agent, _stop.Token));
+                    succeeded = await RunOnceAsync(agent, _stop.Token);
+                    Report(agent, succeeded);
                 }
                 finally
                 {
@@ -141,7 +149,7 @@ internal sealed class WakeService : IDisposable
                     }
                 }
 
-                if (!again)
+                if (!again && (succeeded != false || _retry is not { } retry || !await WaitForRetryAsync(agent, retry)))
                 {
                     break;
                 }
@@ -164,6 +172,42 @@ internal sealed class WakeService : IDisposable
 
             Report(agent, false);
         }
+    }
+
+    /// <summary>
+    /// Waits <paramref name="retry"/> after a failed run, or until a new message arrives.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> if this task runs the command again: after the interval, or after the merge window that a new message starts.
+    /// <see langword="false"/> if a message already scheduled another run.
+    /// </returns>
+    private async Task<bool> WaitForRetryAsync(string agent, TimeSpan retry)
+    {
+        Task arrived;
+        lock (_lock)
+        {
+            AgentState state = State(agent);
+            if (state.Scheduled || state.Running)
+            {
+                return false;
+            }
+
+            // Scheduled keeps OnMessageReceived from starting a second task; a message completes Arrived instead.
+            state.Scheduled = true;
+            arrived = state.Arrived.Task;
+        }
+
+        using var interval = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        Task elapsed = Task.Delay(retry, interval.Token);
+        Task first = await Task.WhenAny(elapsed, arrived);
+        await interval.CancelAsync();
+        _stop.Token.ThrowIfCancellationRequested();
+        if (first == elapsed)
+        {
+            _log.Info($"Retrying the wake command of {agent} after {retry.TotalSeconds:0} s");
+        }
+
+        return true;
     }
 
     /// <summary>

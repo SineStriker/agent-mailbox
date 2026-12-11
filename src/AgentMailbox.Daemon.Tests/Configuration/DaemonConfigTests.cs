@@ -54,6 +54,25 @@ public sealed class DaemonConfigTests : IDisposable
     }
 
     [Fact]
+    public void Load_WakeRetrySeconds_DefaultsToNoRetryAndRejectsValuesOutOfRange()
+    {
+        const string Base = """
+            machine_id = "ws1"
+            hub_url = "wss://hub.example.org"
+            token_file = "token"
+
+            """;
+        Assert.Null(DaemonConfig.Load(Write(Base)).WakeRetryInterval);
+        Assert.Equal(TimeSpan.FromSeconds(10), DaemonConfig.Load(Write(Base + "wake_retry_seconds = 10\n")).WakeRetryInterval);
+        Assert.Equal(TimeSpan.FromDays(1), DaemonConfig.Load(Write(Base + "wake_retry_seconds = 86400\n")).WakeRetryInterval);
+        foreach (string value in new[] { "9", "86401", "0", "-60" })
+        {
+            InvalidDataException ex = Assert.Throws<InvalidDataException>(() => DaemonConfig.Load(Write(Base + $"wake_retry_seconds = {value}\n")));
+            Assert.Contains("wake_retry_seconds", ex.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void Load_DesktopNotifications_DefaultsToOff()
     {
         const string Base = """

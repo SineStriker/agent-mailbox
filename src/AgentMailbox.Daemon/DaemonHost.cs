@@ -43,7 +43,7 @@ internal sealed class DaemonHost : IDisposable
         _store.ExportMissing();
         Hub = new HubClient(config, _store, files, log);
         _wake = new WakeService(_store, config.WakeLogDirectory, config.WakeDelayOrDefault, log,
-            config.WakeFailureNotifications ? new DesktopNotifier(config.MachineId, log).ShowWakeFailure : null);
+            config.WakeFailureNotifications ? new DesktopNotifier(config.MachineId, log).ShowWakeFailure : null, config.WakeRetryInterval);
         if (config.WakeFailureNotifications)
         {
             log.Info("Wake failure notifications are enabled.");

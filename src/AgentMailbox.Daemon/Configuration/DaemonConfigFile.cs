@@ -52,6 +52,12 @@ internal sealed class DaemonConfigFile
     [TomlPropertyName("wake_failure_notifications")]
     public bool? WakeFailureNotifications { get; set; }
 
+    /// <summary>
+    /// The interval between retries of a failed wake command, in seconds. Optional; no retry if absent.
+    /// </summary>
+    [TomlPropertyName("wake_retry_seconds")]
+    public long? WakeRetrySeconds { get; set; }
+
     [TomlPropertyName("ssh_identity")]
     public string? SshIdentity { get; set; }
 

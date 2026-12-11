@@ -106,7 +106,8 @@ internal sealed class TestCluster : IAsyncDisposable
     /// <param name="maxRequestsPerMinute">The limit of file requests per machine and minute.</param>
     /// <param name="wakeDelay">The merge window of wake commands. Default: <see cref="DaemonConfig.DefaultWakeDelay"/>.</param>
     /// <param name="hubCertificates">The certificates that the hub certificate must chain to. Default: the trust store of the system.</param>
-    public RunningDaemon StartDaemon(string machineId, IReadOnlyList<RootOptions>? roots = null, int maxRequestsPerMinute = DaemonConfig.DefaultMaxRequestsPerMinute, TimeSpan? wakeDelay = null, X509Certificate2Collection? hubCertificates = null)
+    /// <param name="wakeRetry">The interval between retries of a failed wake command. Default: no retry.</param>
+    public RunningDaemon StartDaemon(string machineId, IReadOnlyList<RootOptions>? roots = null, int maxRequestsPerMinute = DaemonConfig.DefaultMaxRequestsPerMinute, TimeSpan? wakeDelay = null, X509Certificate2Collection? hubCertificates = null, TimeSpan? wakeRetry = null)
     {
         string dir = MachineDirectory(machineId);
         var config = new DaemonConfig(
@@ -118,7 +119,8 @@ internal sealed class TestCluster : IAsyncDisposable
             roots,
             MaxRequestsPerMinute: maxRequestsPerMinute,
             WakeDelay: wakeDelay,
-            HubCertificates: hubCertificates);
+            HubCertificates: hubCertificates,
+            WakeRetryInterval: wakeRetry);
         var host = new DaemonHost(config, DaemonLog.Null);
         var stop = new CancellationTokenSource();
         var daemon = new RunningDaemon(config, host, stop, host.RunAsync(stop.Token));

@@ -96,6 +96,81 @@ public sealed class WakeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task FailedWakeCommand_IsNotRetriedByDefault()
+    {
+        _cluster.StartDaemon("gpu2", wakeDelay: TimeSpan.FromMilliseconds(100));
+        string record = Out("runs");
+        await SetScriptAsync(record, "echo run >> \"$0\"; exit 1", "Add-Content -LiteralPath $record -Value 'run'; exit 1");
+
+        await SendAsync("first");
+        await TestCluster.WaitUntilAsync(() => Task.FromResult(File.Exists(record)), "the command runs");
+        await Task.Delay(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken);
+        Assert.Equal(["run"], await File.ReadAllLinesAsync(record, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task FailedWakeCommand_IsRetriedWhileUnreadMessagesExist()
+    {
+        _cluster.StartDaemon("gpu2", wakeDelay: TimeSpan.FromMilliseconds(100), wakeRetry: TimeSpan.FromSeconds(1));
+        string record = Out("runs");
+        await SetScriptAsync(record, "echo run >> \"$0\"; exit 1", "Add-Content -LiteralPath $record -Value 'run'; exit 1");
+
+        await SendAsync("first");
+        await TestCluster.WaitUntilAsync(async () => File.Exists(record) && (await File.ReadAllLinesAsync(record)).Length >= 3, "the command runs again");
+
+        // Once the agent has read its messages, no unread message remains to wake it for.
+        foreach (string id in await UnreadAsync())
+        {
+            Assert.Equal(0, (await _cluster.MailboxAsync("gpu2", "codex", "read", id)).ExitCode);
+        }
+
+        await Task.Delay(TimeSpan.FromSeconds(1.5), TestContext.Current.CancellationToken);
+        int count = (await File.ReadAllLinesAsync(record, TestContext.Current.CancellationToken)).Length;
+        await Task.Delay(TimeSpan.FromSeconds(2.5), TestContext.Current.CancellationToken);
+        Assert.Equal(count, (await File.ReadAllLinesAsync(record, TestContext.Current.CancellationToken)).Length);
+        Assert.Contains("exit code 1", await File.ReadAllTextAsync(WakeLog("codex"), TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FailedWakeCommand_IsRetriedUntilItSucceeds()
+    {
+        _cluster.StartDaemon("gpu2", wakeDelay: TimeSpan.FromMilliseconds(100), wakeRetry: TimeSpan.FromSeconds(1));
+        string record = Out("runs");
+        await SetScriptAsync(
+            record,
+            "echo run >> \"$0\"; test -f \"$0.ok\"",
+            "Add-Content -LiteralPath $record -Value 'run'; if (Test-Path -LiteralPath ($record + '.ok')) { exit 0 } else { exit 1 }");
+
+        await SendAsync("first");
+        await TestCluster.WaitUntilAsync(() => Task.FromResult(File.Exists(record)), "the command runs");
+        await File.WriteAllTextAsync(record + ".ok", "", TestContext.Current.CancellationToken);
+        await TestCluster.WaitUntilAsync(
+            async () => File.Exists(WakeLog("codex")) && (await File.ReadAllTextAsync(WakeLog("codex"))).Contains("exit code 0", StringComparison.Ordinal),
+            "a retry succeeds");
+
+        int count = (await File.ReadAllLinesAsync(record, TestContext.Current.CancellationToken)).Length;
+        await Task.Delay(TimeSpan.FromSeconds(2.5), TestContext.Current.CancellationToken);
+        Assert.Equal(count, (await File.ReadAllLinesAsync(record, TestContext.Current.CancellationToken)).Length);
+    }
+
+    [Fact]
+    public async Task MessageDuringRetryInterval_RunsCommandWithoutWaitingForInterval()
+    {
+        _cluster.StartDaemon("gpu2", wakeDelay: TimeSpan.FromMilliseconds(100), wakeRetry: TimeSpan.FromMinutes(10));
+        string record = Out("runs");
+        await SetScriptAsync(record, "echo run >> \"$0\"; exit 1", "Add-Content -LiteralPath $record -Value 'run'; exit 1");
+
+        await SendAsync("first");
+        await TestCluster.WaitUntilAsync(
+            async () => File.Exists(WakeLog("codex")) && (await File.ReadAllTextAsync(WakeLog("codex"))).Contains("exit code 1", StringComparison.Ordinal),
+            "the first run fails");
+        await SendAsync("second");
+        await TestCluster.WaitUntilAsync(async () => (await File.ReadAllLinesAsync(record)).Length == 2, "the second message runs the command");
+        await Task.Delay(TimeSpan.FromSeconds(1.5), TestContext.Current.CancellationToken);
+        Assert.Equal(2, (await File.ReadAllLinesAsync(record, TestContext.Current.CancellationToken)).Length);
+    }
+
+    [Fact]
     public async Task UnregisteredAgent_ReceivesMessagesWithoutWake()
     {
         _cluster.StartDaemon("gpu2", wakeDelay: TimeSpan.FromMilliseconds(100));
@@ -263,6 +338,12 @@ public sealed class WakeTests : IAsyncLifetime
     {
         CliResult set = await _cluster.MailboxAsync("gpu2", "codex", ["wake", "set", "--", .. command]);
         Assert.Equal(0, set.ExitCode);
+    }
+
+    private async Task<string[]> UnreadAsync()
+    {
+        CliResult inbox = await _cluster.MailboxAsync("gpu2", "codex", "inbox");
+        return [.. inbox.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split(' ')[0]).Where(id => id.Length == 26)];
     }
 
     private async Task SendAsync(string subject, string body = "", string to = "codex@gpu2")

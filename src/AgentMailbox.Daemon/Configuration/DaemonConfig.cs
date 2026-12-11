@@ -30,6 +30,7 @@ namespace AgentMailbox.Daemon.Configuration;
 /// <param name="WakeFailureNotifications">Whether the daemon shows a desktop notification when the wake command of an agent fails. Default: off.</param>
 /// <param name="HubCertificates">The certificates that the hub certificate must chain to, instead of the trust store of the system, or <see langword="null"/> to use the system.</param>
 /// <param name="WakeDelay">The merge window of wake commands. Default: <see cref="DefaultWakeDelay"/>.</param>
+/// <param name="WakeRetryInterval">The interval between retries of a failed wake command, or <see langword="null"/> for no retry, see <c>docs/Design.md</c> section 9.2.</param>
 /// <param name="LogFile">The absolute path of the daemon log, or <see langword="null"/> to write the log to standard error only.</param>
 internal sealed record DaemonConfig(
     string MachineId,
@@ -47,7 +48,8 @@ internal sealed record DaemonConfig(
     string SshCommand = "ssh",
     bool DesktopNotifications = false,
     bool WakeFailureNotifications = false,
-    string? LogFile = null)
+    string? LogFile = null,
+    TimeSpan? WakeRetryInterval = null)
 {
     /// <summary>
     /// Returns whether the daemon connects over the SSH transport.
@@ -83,6 +85,16 @@ internal sealed record DaemonConfig(
     /// Returns the merge window of wake commands.
     /// </summary>
     public TimeSpan WakeDelayOrDefault => WakeDelay ?? DefaultWakeDelay;
+
+    /// <summary>
+    /// The smallest value of <c>wake_retry_seconds</c>.
+    /// </summary>
+    public const int MinWakeRetrySeconds = 10;
+
+    /// <summary>
+    /// The largest value of <c>wake_retry_seconds</c>, one day.
+    /// </summary>
+    public const int MaxWakeRetrySeconds = 86_400;
 
     /// <summary>
     /// Returns the directory of the wake logs inside <see cref="DataDirectory"/>.
@@ -176,7 +188,8 @@ internal sealed record DaemonConfig(
             HubCertificates: file.HubCertificate is null ? null : ReadCertificates(ResolvePath(file.HubCertificate, baseDir)),
             DesktopNotifications: file.DesktopNotifications ?? false,
             WakeFailureNotifications: file.WakeFailureNotifications ?? false,
-            LogFile: file.LogFile is null ? DefaultLogFile() : ResolvePath(file.LogFile, baseDir));
+            LogFile: file.LogFile is null ? DefaultLogFile() : ResolvePath(file.LogFile, baseDir),
+            WakeRetryInterval: ReadWakeRetry(file.WakeRetrySeconds));
     }
 
     /// <summary>
@@ -214,7 +227,8 @@ internal sealed record DaemonConfig(
             SshCommand: file.SshCommand ?? "ssh",
             DesktopNotifications: file.DesktopNotifications ?? false,
             WakeFailureNotifications: file.WakeFailureNotifications ?? false,
-            LogFile: file.LogFile is null ? DefaultLogFile() : ResolvePath(file.LogFile, baseDir));
+            LogFile: file.LogFile is null ? DefaultLogFile() : ResolvePath(file.LogFile, baseDir),
+            WakeRetryInterval: ReadWakeRetry(file.WakeRetrySeconds));
     }
 
     private static X509Certificate2Collection ReadCertificates(string path)
@@ -358,6 +372,13 @@ internal sealed record DaemonConfig(
         string baseDir = string.IsNullOrEmpty(dataHome) ? Path.Combine(Home(), ".local", "share") : dataHome;
         return Path.Combine(baseDir, "agent-mailbox", "daemon");
     }
+
+    private static TimeSpan? ReadWakeRetry(long? seconds) => seconds switch
+    {
+        null => null,
+        >= MinWakeRetrySeconds and <= MaxWakeRetrySeconds => TimeSpan.FromSeconds(seconds.Value),
+        _ => throw new InvalidDataException($"wake_retry_seconds must be between {MinWakeRetrySeconds} and {MaxWakeRetrySeconds}."),
+    };
 
     private static string ResolvePath(string path, string baseDir)
     {
