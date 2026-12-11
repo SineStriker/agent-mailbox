@@ -192,3 +192,19 @@ code {
 .owner-add .el-select {
   width: 9rem;
 }
+
+.policy-block {
+  margin-top: 1rem;
+}
+
+.policy-stage-hint {
+  margin: 0 0 0 12px;
+}
+
+.policy-footer {
+  align-items: center;
+}
+
+.policy-default {
+  width: 180px;
+}
