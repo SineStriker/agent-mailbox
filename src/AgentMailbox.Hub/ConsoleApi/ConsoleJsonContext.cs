@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 
+using AgentMailbox.Hub.Storage;
 using AgentMailbox.Protocol.Review;
 
 namespace AgentMailbox.Hub.ConsoleApi;
@@ -33,6 +34,10 @@ namespace AgentMailbox.Hub.ConsoleApi;
 [JsonSerializable(typeof(NewUserRequest))]
 [JsonSerializable(typeof(ResetPasswordRequest))]
 [JsonSerializable(typeof(UserProfileRequest))]
+[JsonSerializable(typeof(DataSummary))]
+[JsonSerializable(typeof(CleanupCounts))]
+[JsonSerializable(typeof(CleanupRequest))]
+[JsonSerializable(typeof(RetentionRequest))]
 [JsonSerializable(typeof(RoleRequest))]
 [JsonSerializable(typeof(EnabledRequest))]
 [JsonSerializable(typeof(DisplayNameRequest))]

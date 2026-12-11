@@ -66,6 +66,7 @@ internal static class HubApplication
         builder.Services.AddHostedService<FileWriteExpiryService>();
         builder.Services.AddHostedService<RelaySocketListener>();
         builder.Services.AddHostedService<ReviewNotifier>();
+        builder.Services.AddHostedService<RetentionService>();
         builder.Services.AddSingleton<FileRouter>();
         builder.Services.AddSingleton<MachineDirectory>();
         builder.Services.AddSingleton<MessageRouter>();
