@@ -26,16 +26,23 @@ internal sealed partial class HubStore
     {
         lock (_lock)
         {
-            using SqliteCommand command = Command("SELECT role FROM users WHERE name = $name", ("$name", userName));
-            return command.ExecuteScalar() as string;
+            return FindRoleLocked(userName);
         }
     }
 
+    private string? FindRoleLocked(string userName)
+    {
+        using SqliteCommand command = Command("SELECT role FROM users WHERE name = $name", ("$name", userName));
+        return command.ExecuteScalar() as string;
+    }
+
     /// <summary>
-    /// Sets the role of a user.
+    /// Sets the role of a user. Setting <see cref="UserRole.Root"/> transfers the root: the previous root becomes an administrator.
     /// </summary>
-    /// <returns>Whether the user exists.</returns>
-    public bool SetRole(string userName, string role)
+    /// <remarks>
+    /// The role of the root changes only through a transfer, therefore the hub always has exactly one root.
+    /// </remarks>
+    public RoleChange SetRole(string userName, string role)
     {
         if (!UserRole.IsValid(role))
         {
@@ -44,7 +51,26 @@ internal sealed partial class HubStore
 
         lock (_lock)
         {
-            return Run("UPDATE users SET role = $role WHERE name = $name", ("$name", userName), ("$role", role)) == 1;
+            using SqliteTransaction transaction = _connection.BeginTransaction();
+            string? current = FindRoleLocked(userName);
+            if (current is null)
+            {
+                return RoleChange.NotFound;
+            }
+
+            if (current == UserRole.Root)
+            {
+                return role == UserRole.Root ? RoleChange.Changed : RoleChange.RootKept;
+            }
+
+            if (role == UserRole.Root)
+            {
+                Run($"UPDATE users SET role = '{UserRole.Admin}' WHERE role = '{UserRole.Root}'");
+            }
+
+            Run("UPDATE users SET role = $role WHERE name = $name", ("$name", userName), ("$role", role));
+            transaction.Commit();
+            return RoleChange.Changed;
         }
     }
 

@@ -67,7 +67,7 @@ public sealed class RegistrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task FirstRegistration_CreatesAdministratorWhoCanLogIn()
+    public async Task FirstRegistration_CreatesRootWhoCanLogIn()
     {
         ConsoleClient client = Client();
 
@@ -75,7 +75,7 @@ public sealed class RegistrationTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.Created, response.Status);
         Assert.True(response.Json.GetProperty("admin").GetBoolean());
-        Assert.Equal(UserRole.Admin, _cluster.HubStore.FindRole("alice"));
+        Assert.Equal(UserRole.Root, _cluster.HubStore.FindRole("alice"));
         // Registration does not create a session.
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/session")).Status);
         Assert.Equal(HttpStatusCode.OK, (await client.LoginAsync("alice", Password)).Status);
@@ -138,14 +138,14 @@ public sealed class RegistrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ConcurrentFirstRegistrations_CreateOneAdministrator()
+    public async Task ConcurrentFirstRegistrations_CreateOneRoot()
     {
         ApiResponse[] responses = await Task.WhenAll(Enumerable.Range(0, 8).Select(i => RegisterAsync(Client(), $"user{i}")));
 
         Assert.Single(responses, response => response.Status == HttpStatusCode.Created);
         Assert.All(responses.Where(response => response.Status != HttpStatusCode.Created), response => Assert.Equal(HttpStatusCode.Forbidden, response.Status));
         IReadOnlyList<StoredUser> users = _cluster.HubStore.ListUserRecords();
-        Assert.Equal(UserRole.Admin, Assert.Single(users).Role);
+        Assert.Equal(UserRole.Root, Assert.Single(users).Role);
     }
 
     [Fact]

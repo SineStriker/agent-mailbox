@@ -14,11 +14,13 @@ internal static partial class ConsoleEndpoints
 {
     private static void MapDataApi(RouteGroupBuilder admin)
     {
-        admin.MapGet("/data", GetData);
-        admin.MapGet("/data/cleanup", PreviewCleanup);
-        admin.MapPost("/data/cleanup", CleanupAsync);
-        admin.MapPut("/data/retention", PutRetentionAsync);
-        admin.MapPost("/data/vacuum", VacuumAsync);
+        RouteGroupBuilder data = admin.MapGroup("/data");
+        data.AddEndpointFilter(RequireRootAsync);
+        data.MapGet("", GetData);
+        data.MapGet("/cleanup", PreviewCleanup);
+        data.MapPost("/cleanup", CleanupAsync);
+        data.MapPut("/retention", PutRetentionAsync);
+        data.MapPost("/vacuum", VacuumAsync);
     }
 
     private static IResult GetData(HubStore store) => Results.Json(store.Summarize(), ConsoleJsonContext.Default.DataSummary);

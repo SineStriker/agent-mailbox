@@ -237,7 +237,7 @@ internal static partial class ConsoleEndpoints
     {
         StoredUser? stored = store.FindUser(user);
         return Results.Json(
-            new SessionInfo(user, store.OwnedMachines(user), stored?.Role == UserRole.Admin, stored?.DisplayName ?? ""),
+            new SessionInfo(user, store.OwnedMachines(user), UserRole.IsAdministrator(stored?.Role), stored?.DisplayName ?? "", stored?.Role ?? UserRole.User),
             ConsoleJsonContext.Default.SessionInfo);
     }
 

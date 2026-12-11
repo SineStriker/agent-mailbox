@@ -30,7 +30,7 @@ public sealed class AdminApiTests : IAsyncLifetime
         _cluster.RegisterMachine("gpu2");
         _cluster.RegisterMachine("lab3");
 
-        // alice is the first user and therefore the administrator. bob owns gpu2.
+        // alice is the first user and therefore the root. bob owns gpu2.
         Assert.True(_cluster.HubStore.AddUser("alice", PasswordHasher.Hash(AlicePassword, 1_000)));
         Assert.True(_cluster.HubStore.AddUser("bob", PasswordHasher.Hash(BobPassword, 1_000)));
         Assert.True(_cluster.HubStore.AddOwner("gpu2", "bob"));
@@ -82,11 +82,70 @@ public sealed class AdminApiTests : IAsyncLifetime
     [Fact]
     public async Task RoleChangedOnHub_AppliesToExistingSession()
     {
-        Assert.True(_cluster.HubStore.SetRole("bob", UserRole.Admin));
+        Assert.Equal(RoleChange.Changed, _cluster.HubStore.SetRole("bob", UserRole.Admin));
         Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync("/api/admin/users")).Status);
 
-        Assert.True(_cluster.HubStore.SetRole("alice", UserRole.User));
-        Assert.Equal(HttpStatusCode.Forbidden, (await _alice.GetAsync("/api/admin/users")).Status);
+        Assert.Equal(RoleChange.Changed, _cluster.HubStore.SetRole("bob", UserRole.User));
+        Assert.Equal(HttpStatusCode.Forbidden, (await _bob.GetAsync("/api/admin/users")).Status);
+    }
+
+    [Fact]
+    public async Task RootTransferredOnHub_AppliesToExistingSessions()
+    {
+        Assert.Equal(RoleChange.Changed, _cluster.HubStore.SetRole("bob", UserRole.Root));
+
+        Assert.Equal("root", (await _bob.GetAsync("/api/session")).Json.GetProperty("role").GetString());
+        Assert.Equal("admin", (await _alice.GetAsync("/api/session")).Json.GetProperty("role").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync("/api/admin/data")).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _alice.GetAsync("/api/admin/data")).Status);
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/admin/users/alice/role")]
+    [InlineData("PUT", "/api/admin/settings")]
+    [InlineData("POST", "/api/admin/machines")]
+    [InlineData("POST", "/api/admin/machines/lab3/token")]
+    [InlineData("POST", "/api/admin/machines/lab3/remove")]
+    [InlineData("GET", "/api/admin/data")]
+    [InlineData("GET", "/api/admin/data/cleanup?before=2026-01-01T00:00:00Z")]
+    [InlineData("POST", "/api/admin/data/cleanup")]
+    [InlineData("PUT", "/api/admin/data/retention")]
+    [InlineData("POST", "/api/admin/data/vacuum")]
+    public async Task RootOnlyApi_Administrator_IsDenied(string method, string path)
+    {
+        Assert.Equal(RoleChange.Changed, _cluster.HubStore.SetRole("bob", UserRole.Admin));
+
+        ApiResponse response = await _bob.SendAsync(new HttpMethod(method), path,
+            $$"""{"role":"user","registration":true,"id":"new5","before":"2026-01-01T00:00:00Z","messages":true,"audit":true,"message_retention_days":30,"audit_retention_days":30,"password":"{{BobPassword}}"}""");
+
+        Assert.Equal((HttpStatusCode.Forbidden, "access_denied"), (response.Status, response.ErrorCode));
+        Assert.Equal(UserRole.Root, _cluster.HubStore.FindRole("alice"));
+        Assert.False(_cluster.HubStore.RegistrationAllowed());
+        Assert.Equal(["gpu2", "lab3", "ws1"], _cluster.HubStore.ListMachines().Order());
+        Assert.NotNull(Registry.Find("lab3"));
+        Assert.Null(_cluster.HubStore.Summarize().MessageRetentionDays);
+    }
+
+    [Theory]
+    [InlineData("/api/admin/users")]
+    [InlineData("/api/admin/machines")]
+    [InlineData("/api/admin/audit")]
+    [InlineData("/api/admin/settings")]
+    public async Task AdministratorApi_Administrator_IsAllowed(string path)
+    {
+        Assert.Equal(RoleChange.Changed, _cluster.HubStore.SetRole("bob", UserRole.Admin));
+
+        Assert.Equal(HttpStatusCode.OK, (await _bob.GetAsync(path)).Status);
+    }
+
+    [Fact]
+    public async Task Owners_AreSetByAdministrator()
+    {
+        Assert.Equal(RoleChange.Changed, _cluster.HubStore.SetRole("bob", UserRole.Admin));
+
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await _bob.PostAsync("/api/admin/machines/lab3/owners", $$"""{"user":"bob","password":"{{BobPassword}}"}""")).Status);
+        Assert.Contains("lab3", _cluster.HubStore.OwnedMachines("bob"));
     }
 
     [Fact]
@@ -129,26 +188,22 @@ public sealed class AdminApiTests : IAsyncLifetime
         Assert.Null(_cluster.HubStore.FindRole("bob"));
     }
 
-    [Theory]
-    [InlineData("alice")]
-    [InlineData("dave")]
-    public async Task ResetPasswordAndRemove_OfAdministrator_AreDenied(string target)
+    [Fact]
+    public async Task ResetPasswordAndRemove_OfRoot_AreDenied()
     {
-        Assert.True(_cluster.HubStore.AddUser("dave", PasswordHasher.Hash("password-d", 1_000)));
-        Assert.True(_cluster.HubStore.SetRole("dave", UserRole.Admin));
-
-        ApiResponse reset = await _alice.PostAsync($"/api/admin/users/{target}/password", $$"""{"new_password":"password-new","password":"{{AlicePassword}}"}""");
-        ApiResponse removed = await _alice.PostAsync($"/api/admin/users/{target}/remove", $$"""{"password":"{{AlicePassword}}"}""");
+        ApiResponse reset = await _alice.PostAsync("/api/admin/users/alice/password", $$"""{"new_password":"password-new","password":"{{AlicePassword}}"}""");
+        ApiResponse removed = await _alice.PostAsync("/api/admin/users/alice/remove", $$"""{"password":"{{AlicePassword}}"}""");
 
         Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (reset.Status, removed.Status));
-        Assert.Equal(UserRole.Admin, _cluster.HubStore.FindRole(target));
+        Assert.Equal(UserRole.Root, _cluster.HubStore.FindRole("alice"));
+        Assert.Equal(HttpStatusCode.OK, (await _alice.LoginAsync("alice", AlicePassword)).Status);
     }
 
     [Fact]
     public async Task ListUsersAndMachines_ShowRolesOwnersAndState()
     {
         JsonElement users = (await _alice.GetAsync("/api/admin/users")).Json;
-        Assert.Equal(["alice admin", "bob user"], users.EnumerateArray().Select(u => $"{u.GetProperty("name").GetString()} {u.GetProperty("role").GetString()}"));
+        Assert.Equal(["alice root", "bob user"], users.EnumerateArray().Select(u => $"{u.GetProperty("name").GetString()} {u.GetProperty("role").GetString()}"));
         Assert.Equal("gpu2", users[1].GetProperty("machines")[0].GetString());
 
         JsonElement machines = (await _alice.GetAsync("/api/admin/machines")).Json;

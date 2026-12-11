@@ -40,12 +40,12 @@ internal static partial class ConsoleEndpoints
         admin.MapPost("/users/{name}/password", ResetPasswordAsync);
         admin.MapPost("/users/{name}/remove", RemoveUserAsync);
         admin.MapPut("/users/{name}", PutUserProfileAsync);
-        admin.MapPost("/users/{name}/role", SetRoleAsync);
+        admin.MapPost("/users/{name}/role", SetRoleAsync).AddEndpointFilter(RequireRootAsync);
         admin.MapPost("/users/{name}/enabled", SetEnabledAsync);
         admin.MapGet("/machines", ListAllMachines);
-        admin.MapPost("/machines", AddMachineAsync);
-        admin.MapPost("/machines/{id}/token", ReplaceTokenAsync);
-        admin.MapPost("/machines/{id}/remove", RemoveMachineAsync);
+        admin.MapPost("/machines", AddMachineAsync).AddEndpointFilter(RequireRootAsync);
+        admin.MapPost("/machines/{id}/token", ReplaceTokenAsync).AddEndpointFilter(RequireRootAsync);
+        admin.MapPost("/machines/{id}/remove", RemoveMachineAsync).AddEndpointFilter(RequireRootAsync);
         admin.MapPost("/machines/{id}/owners", AddOwnerAsync);
         admin.MapPost("/machines/{id}/owners/{user}/remove", RemoveOwnerAsync);
         admin.MapGet("/audit", ListAudit);
@@ -56,7 +56,7 @@ internal static partial class ConsoleEndpoints
     private static async ValueTask<object?> RequireAdminAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         HttpContext http = context.HttpContext;
-        if (http.RequestServices.GetRequiredService<HubStore>().FindRole(User(http)) != UserRole.Admin)
+        if (!UserRole.IsAdministrator(http.RequestServices.GetRequiredService<HubStore>().FindRole(User(http))))
         {
             return Error(StatusCodes.Status403Forbidden, ErrorCodes.AccessDenied, "This page requires an administrator.");
         }
@@ -64,7 +64,21 @@ internal static partial class ConsoleEndpoints
         return await next(context);
     }
 
-    private static bool IsAdmin(HttpContext http, HubStore store) => store.FindRole(User(http)) == UserRole.Admin;
+    /// <summary>
+    /// Restricts an endpoint to the root, see <c>docs/Review.md</c> section 8.1.
+    /// </summary>
+    private static async ValueTask<object?> RequireRootAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        HttpContext http = context.HttpContext;
+        if (http.RequestServices.GetRequiredService<HubStore>().FindRole(User(http)) != UserRole.Root)
+        {
+            return Error(StatusCodes.Status403Forbidden, ErrorCodes.AccessDenied, "This action requires the root.");
+        }
+
+        return await next(context);
+    }
+
+    private static bool IsAdmin(HttpContext http, HubStore store) => UserRole.IsAdministrator(store.FindRole(User(http)));
 
     private static IResult ListMessages(HttpContext http, HubStore store, string? machine, string? q, int? offset, int? limit)
     {
@@ -165,6 +179,11 @@ internal static partial class ConsoleEndpoints
             return denied;
         }
 
+        if (name != User(http) && ProtectedUser(http, store, name, "change the profile of") is { } protectedUser)
+        {
+            return protectedUser;
+        }
+
         if (MissingUser(store, name) is { } missing)
         {
             return missing;
@@ -198,15 +217,16 @@ internal static partial class ConsoleEndpoints
             return missing;
         }
 
-        if (!UserRole.IsValid(request.Role))
+        // The console never sets the root: mailbox-hub user role transfers it on the hub host.
+        if (request.Role is not (UserRole.Admin or UserRole.User))
         {
             return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, $"Invalid role '{request.Role}'. Use admin or user.");
         }
 
-        // The current administrator keeps the role, therefore the hub always has an administrator.
         if (name == User(http))
         {
-            return Error(StatusCodes.Status403Forbidden, ErrorCodes.AccessDenied, "An administrator cannot change their own role.");
+            return Error(StatusCodes.Status403Forbidden, ErrorCodes.AccessDenied,
+                "The root cannot change their own role in the console. Run mailbox-hub user role <user> root on the hub host to transfer the root.");
         }
 
         store.SetRole(name, request.Role);
@@ -227,7 +247,7 @@ internal static partial class ConsoleEndpoints
             return denied;
         }
 
-        if (!request.Enabled && ProtectedUser(http, store, name, "disable") is { } protectedUser)
+        if (ProtectedUser(http, store, name, request.Enabled ? "enable" : "disable") is { } protectedUser)
         {
             return protectedUser;
         }
@@ -535,8 +555,12 @@ internal static partial class ConsoleEndpoints
         };
 
     /// <summary>
-    /// Rejects an action on the current user or on another administrator, which only <c>mailbox-hub</c> may perform.
+    /// Rejects an action on the current user, or on a user whose rank is not strictly lower than that of the current user.
     /// </summary>
+    /// <remarks>
+    /// The rule keeps administrators from changing each other and keeps the root out of reach of the console, see
+    /// <c>docs/Review.md</c> section 8.1.
+    /// </remarks>
     private static IResult? ProtectedUser(HttpContext http, HubStore store, string name, string action)
     {
         string? role = Identifier.IsValid(name) ? store.FindRole(name) : null;
@@ -545,12 +569,17 @@ internal static partial class ConsoleEndpoints
             return Error(StatusCodes.Status404NotFound, ErrorCodes.NotFound, $"User {name} does not exist.");
         }
 
-        if (name == User(http) || role == UserRole.Admin)
+        if (name == User(http))
+        {
+            return Error(StatusCodes.Status403Forbidden, ErrorCodes.AccessDenied, $"An administrator cannot {action} their own account in the console.");
+        }
+
+        if (UserRole.Rank(store.FindRole(User(http))) <= UserRole.Rank(role))
         {
             return Error(StatusCodes.Status403Forbidden, ErrorCodes.AccessDenied,
-                name == User(http)
-                    ? $"An administrator cannot {action} their own account in the console."
-                    : $"The console cannot {action} an administrator. Change the role of {name} to user first.");
+                role == UserRole.Root
+                    ? $"The console cannot {action} the root."
+                    : $"Only the root can {action} an administrator.");
         }
 
         return null;

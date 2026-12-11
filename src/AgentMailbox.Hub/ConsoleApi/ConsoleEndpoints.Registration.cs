@@ -20,7 +20,7 @@ internal static partial class ConsoleEndpoints
     private static void MapSettingsApi(RouteGroupBuilder admin)
     {
         admin.MapGet("/settings", GetSettings);
-        admin.MapPut("/settings", PutSettingsAsync);
+        admin.MapPut("/settings", PutSettingsAsync).AddEndpointFilter(RequireRootAsync);
     }
 
     private static IResult GetRegistration(HubStore store)
@@ -61,8 +61,8 @@ internal static partial class ConsoleEndpoints
 
         switch (store.Register(request.Name, PasswordHasher.Hash(request.Password)))
         {
-            case RegistrationOutcome.Administrator:
-                Log(http, loggers, "User {User} registered as the first user and administrator", request.Name);
+            case RegistrationOutcome.Root:
+                Log(http, loggers, "User {User} registered as the first user and root", request.Name);
                 return Results.Json(new RegisterResult(true), ConsoleJsonContext.Default.RegisterResult, statusCode: StatusCodes.Status201Created);
 
             case RegistrationOutcome.User:

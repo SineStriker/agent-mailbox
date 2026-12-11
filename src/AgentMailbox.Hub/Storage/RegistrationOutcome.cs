@@ -6,9 +6,9 @@ namespace AgentMailbox.Hub.Storage;
 internal enum RegistrationOutcome
 {
     /// <summary>
-    /// The user was added as the first user and is therefore an administrator.
+    /// The user was added as the first user and is therefore the root.
     /// </summary>
-    Administrator,
+    Root,
 
     /// <summary>
     /// The user was added as an ordinary user.

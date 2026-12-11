@@ -5,9 +5,10 @@ namespace AgentMailbox.Hub.ConsoleApi;
 /// </summary>
 /// <param name="User">The user name.</param>
 /// <param name="Machines">The machines that the user owns, sorted.</param>
-/// <param name="Admin">Whether the user is an administrator, see <c>docs/Review.md</c> section 8.1.</param>
+/// <param name="Admin">Whether the user is the root or an administrator, see <c>docs/Review.md</c> section 8.1.</param>
 /// <param name="DisplayName">The display name of the user, or empty.</param>
-internal sealed record SessionInfo(string User, IReadOnlyList<string> Machines, bool Admin, string DisplayName = "");
+/// <param name="Role">The role of the user, see <see cref="Storage.UserRole"/>.</param>
+internal sealed record SessionInfo(string User, IReadOnlyList<string> Machines, bool Admin, string DisplayName = "", string Role = Storage.UserRole.User);
 
 /// <summary>
 /// A session in <c>GET /api/sessions</c>.

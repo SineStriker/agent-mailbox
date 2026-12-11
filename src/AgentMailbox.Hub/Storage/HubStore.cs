@@ -197,6 +197,13 @@ internal sealed partial class HubStore : IDisposable
                 """);
         }
 
+        // Databases before the root role lack a root. The earliest administrator, or else the earliest user, becomes the root.
+        Execute($"""
+            UPDATE users SET role = '{UserRole.Root}'
+            WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = '{UserRole.Root}')
+              AND rowid = (SELECT rowid FROM users ORDER BY role <> '{UserRole.Admin}', created_at, rowid LIMIT 1);
+            """);
+
         // Databases before user profiles lack the profile columns. Existing users stay enabled.
         if (!Column("users", "enabled"))
         {

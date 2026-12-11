@@ -79,8 +79,8 @@ internal static class Program
         var keysMachine = new Argument<string?>("machine-id") { Description = "Machine identifier. Default: all machines", Arity = ArgumentArity.ZeroOrOne };
         var keysFile = new Option<string>("--file") { Description = "The authorized_keys file. Default: ~/.ssh/authorized_keys of the current user", HelpName = "file" };
         var viewer = new Argument<string>("viewer") { Description = "The machine that may see the first machine" };
-        var role = new Argument<string>("role") { Description = "admin or user, see docs/Review.md section 8.1" };
-        role.AcceptOnlyFromAmong(UserRole.Admin, UserRole.User);
+        var role = new Argument<string>("role") { Description = "root, admin or user, see docs/Review.md section 8.1. root transfers the root" };
+        role.AcceptOnlyFromAmong(UserRole.Root, UserRole.Admin, UserRole.User);
         var ownedMachine = new Argument<string?>("machine-id") { Description = "Machine identifier. Default: all machines", Arity = ArgumentArity.ZeroOrOne };
         var policyFile = new Argument<string>("file") { Description = "Policy file in JSON, or - for standard input" };
 
@@ -159,14 +159,17 @@ internal static class Program
             Leaf("add", "Add a user and read the password", p => SetUser(Options(p), p.GetValue(userName)!, create: true), userName),
             Leaf("passwd", "Change the password of a user", p => SetUser(Options(p), p.GetValue(userName)!, create: false), userName),
             Leaf("list", "List the users and their roles", p => WithStore(Options(p), store => PrintLines(store.ListUserRecords().Select(u => $"{u.Name} {u.Role}")))),
-            Leaf("role", "Set the role of a user. The first user is an administrator", p => WithStore(Options(p), store =>
-            {
-                (string user, string value) = (p.GetValue(userName)!, p.GetValue(role)!);
-                return Report(store.SetRole(user, value), $"User '{user}' now has the role {value}.", $"User '{user}' does not exist.");
-            }), userName, role),
-            Leaf("remove", "Remove a user", p => WithStore(Options(p), store =>
+            Leaf("role", "Set the role of a user. The first user is the root; root transfers the root, and the previous root becomes an administrator",
+                p => WithStore(Options(p), store => SetRole(store, p.GetValue(userName)!, p.GetValue(role)!)), userName, role),
+            Leaf("remove", "Remove a user. The root is removed only after a transfer", p => WithStore(Options(p), store =>
             {
                 string user = p.GetValue(userName)!;
+                if (store.FindRole(user) == UserRole.Root)
+                {
+                    Console.Error.WriteLine($"User '{user}' is the root. Transfer the root with 'mailbox-hub user role <user> root' first.");
+                    return 1;
+                }
+
                 return Report(store.RemoveUser(user), $"User '{user}' removed.", $"User '{user}' does not exist.");
             }), userName),
         });
@@ -529,6 +532,29 @@ internal static class Program
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// Sets the role of a user for <c>mailbox-hub user role</c>, see <c>docs/Review.md</c> section 8.1.
+    /// </summary>
+    private static int SetRole(HubStore store, string user, string role)
+    {
+        string? previousRoot = store.ListUserRecords().FirstOrDefault(u => u.Role == UserRole.Root)?.Name;
+        switch (store.SetRole(user, role))
+        {
+            case RoleChange.Changed when role == UserRole.Root && previousRoot is not null && previousRoot != user:
+                Console.Error.WriteLine($"User '{user}' is now the root. User '{previousRoot}' is now an administrator.");
+                return 0;
+            case RoleChange.Changed:
+                Console.Error.WriteLine($"User '{user}' now has the role {role}.");
+                return 0;
+            case RoleChange.RootKept:
+                Console.Error.WriteLine($"User '{user}' is the root. Transfer the root with 'mailbox-hub user role <user> root' to change the role.");
+                return 1;
+            default:
+                Console.Error.WriteLine($"User '{user}' does not exist.");
+                return 1;
+        }
     }
 
     private static int Report(bool success, string done, string failed)

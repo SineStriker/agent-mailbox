@@ -8,7 +8,7 @@ namespace AgentMailbox.Hub.Storage;
 internal sealed partial class HubStore
 {
     /// <summary>
-    /// Adds a user with the stored password form <paramref name="passwordHash"/>. The first user of the hub becomes an administrator.
+    /// Adds a user with the stored password form <paramref name="passwordHash"/>. The first user of the hub becomes the root.
     /// </summary>
     /// <returns>Whether the user was added. Returns <see langword="false"/> if the name exists.</returns>
     public bool AddUser(string userName, string passwordHash)
@@ -18,7 +18,7 @@ internal sealed partial class HubStore
             return Run(
                 $"""
                 INSERT OR IGNORE INTO users (name, password_hash, created_at, role)
-                VALUES ($name, $hash, $now, CASE WHEN EXISTS (SELECT 1 FROM users) THEN '{UserRole.User}' ELSE '{UserRole.Admin}' END)
+                VALUES ($name, $hash, $now, CASE WHEN EXISTS (SELECT 1 FROM users) THEN '{UserRole.User}' ELSE '{UserRole.Root}' END)
                 """,
                 ("$name", userName), ("$hash", passwordHash), ("$now", Now())) == 1;
         }
@@ -37,14 +37,15 @@ internal sealed partial class HubStore
     }
 
     /// <summary>
-    /// Removes a user and the ownerships of the user.
+    /// Removes a user and the ownerships of the user. The root is never removed.
     /// </summary>
-    /// <returns>Whether the user existed.</returns>
+    /// <returns>Whether the user was removed. Returns <see langword="false"/> if the user does not exist or is the root.</returns>
     public bool RemoveUser(string userName)
     {
         lock (_lock)
         {
-            return Run("DELETE FROM users WHERE name = $name", ("$name", userName)) == 1;
+            // The root is removed only after a transfer, therefore the hub keeps exactly one root.
+            return Run($"DELETE FROM users WHERE name = $name AND role <> '{UserRole.Root}'", ("$name", userName)) == 1;
         }
     }
 

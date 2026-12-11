@@ -184,8 +184,10 @@ public sealed class ConsoleSessionStoreTests : IDisposable
     [Fact]
     public void Find_AfterUserRemoval_ReturnsNull()
     {
-        string token = Login();
-        Assert.True(_store.RemoveUser("alice"));
+        // alice is the root, which is never removed, so the test removes a second user.
+        Assert.True(_store.AddUser("bob", PasswordHasher.Hash("password-b", 1_000)));
+        string token = _sessions.Create("bob", "1d")?.Token ?? throw new InvalidOperationException("No session.");
+        Assert.True(_store.RemoveUser("bob"));
 
         Assert.Null(_sessions.Find(token));
     }

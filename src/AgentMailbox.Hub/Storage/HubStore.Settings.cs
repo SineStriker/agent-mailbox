@@ -60,7 +60,7 @@ internal sealed partial class HubStore
     /// <remarks>
     /// The check and the insertion run in one immediate transaction, which also excludes the
     /// <c>mailbox-hub</c> commands of other processes, therefore of several concurrent first registrations
-    /// only one creates an administrator.
+    /// only one creates the root.
     /// </remarks>
     public RegistrationOutcome Register(string userName, string passwordHash)
     {
@@ -76,11 +76,11 @@ internal sealed partial class HubStore
             int added = Run(
                 $"""
                 INSERT OR IGNORE INTO users (name, password_hash, created_at, role)
-                VALUES ($name, $hash, $now, '{(first ? UserRole.Admin : UserRole.User)}')
+                VALUES ($name, $hash, $now, '{(first ? UserRole.Root : UserRole.User)}')
                 """,
                 ("$name", userName), ("$hash", passwordHash), ("$now", Now()));
             transaction.Commit();
-            return added == 0 ? RegistrationOutcome.Exists : first ? RegistrationOutcome.Administrator : RegistrationOutcome.User;
+            return added == 0 ? RegistrationOutcome.Exists : first ? RegistrationOutcome.Root : RegistrationOutcome.User;
         }
     }
 
