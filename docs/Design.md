@@ -365,6 +365,7 @@ mailbox wake set --as dsh -- tmux send-keys -t agents:dsh "New mailbox messages 
     - `installed`：找到该机器的 relay 行，指纹与注册时一致，带有 `restrict`，`--data` 为当前 hub 的数据目录。
     - `missing`：该机器以公钥注册，但文件中没有对应的 relay 行。
     - `mismatch`：有该机器的 relay 行，但公钥指纹与注册时不同。
+    - `unverified`：有该机器的 relay 行，但 hub 没有记录该机器的公钥指纹，例如该机器在 hub 记录指纹之前注册，因此无法核对。重新注册该机器后可以核对。
     - `orphan`：relay 行所指的机器不存在于当前 hub，例如机器已删除而该行未删除。
     - `other_hub`：relay 行的 `--data` 指向其他数据目录。
     - `unrestricted`（危险）：relay 行缺少 `restrict`，该公钥可以进行端口转发或分配终端。
