@@ -46,6 +46,7 @@ internal static partial class ConsoleEndpoints
         admin.MapPost("/machines/{id}/owners", AddOwnerAsync);
         admin.MapPost("/machines/{id}/owners/{user}/remove", RemoveOwnerAsync);
         admin.MapGet("/audit", ListAudit);
+        MapSettingsApi(admin);
     }
 
     private static async ValueTask<object?> RequireAdminAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)

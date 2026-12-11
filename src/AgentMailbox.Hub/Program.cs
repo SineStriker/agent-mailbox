@@ -166,6 +166,28 @@ internal static class Program
                 return Report(store.RemoveUser(user), $"User '{user}' removed.", $"User '{user}' does not exist.");
             }), userName),
         });
+        root.Add(new Command("registration", "Allow or disallow registration in the console, see docs/Review.md section 8.1")
+        {
+            Leaf("on", "Allow registration. Registered users are ordinary users", p => WithStore(Options(p), store =>
+            {
+                store.SetRegistrationAllowed(true);
+                Console.WriteLine("Registration is allowed.");
+                return 0;
+            })),
+            Leaf("off", "Disallow registration. The first user of a hub without users may always register", p => WithStore(Options(p), store =>
+            {
+                store.SetRegistrationAllowed(false);
+                Console.WriteLine("Registration is not allowed.");
+                return 0;
+            })),
+            Leaf("status", "Show whether registration is possible", p => WithStore(Options(p), store =>
+            {
+                Console.WriteLine(store.HasNoUsers()
+                    ? "Registration is possible: the hub has no users, and the first user becomes an administrator."
+                    : store.RegistrationAllowed() ? "Registration is allowed." : "Registration is not allowed.");
+                return 0;
+            })),
+        });
         root.Add(new Command("owner", "Assign the owners who review the items of a machine")
         {
             Leaf("add", "Make a user an owner of a machine", p => WithStore(Options(p), store =>

@@ -57,6 +57,7 @@ internal static partial class ConsoleEndpoints
         RouteGroupBuilder api = app.MapGroup("/api");
         api.AddEndpointFilter(CheckRequestAsync);
         api.MapPost("/login", LoginAsync);
+        MapRegistrationApi(api);
 
         RouteGroupBuilder session = api.MapGroup("");
         session.AddEndpointFilter(RequireSessionAsync);

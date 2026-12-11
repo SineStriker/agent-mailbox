@@ -59,6 +59,7 @@ internal static class HubApplication
         builder.Services.AddSingleton<ReviewService>();
         builder.Services.AddSingleton<ReviewFrameHandler>();
         builder.Services.AddSingleton<ConsoleSessionStore>();
+        builder.Services.AddSingleton<RegistrationLimiter>();
         builder.Services.AddSingleton<FileRequestSender>();
         builder.Services.AddSingleton<FileReviewService>();
         builder.Services.AddHostedService<FileWriteExpiryService>();

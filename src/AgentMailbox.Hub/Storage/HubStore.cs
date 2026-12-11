@@ -150,6 +150,10 @@ internal sealed partial class HubStore : IDisposable
                 viewer TEXT NOT NULL REFERENCES machines (id) ON DELETE CASCADE,
                 PRIMARY KEY (machine, viewer)
             );
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
             """);
 
         // A write that was being executed when the hub stopped has an unknown outcome. It is executed

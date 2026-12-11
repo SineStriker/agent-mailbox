@@ -39,4 +39,9 @@ namespace AgentMailbox.Hub.ConsoleApi;
 [JsonSerializable(typeof(MessageEntry))]
 [JsonSerializable(typeof(IReadOnlyList<MessageEntry>))]
 [JsonSerializable(typeof(IReadOnlyList<AuditEntry>))]
+[JsonSerializable(typeof(RegisterRequest))]
+[JsonSerializable(typeof(RegistrationStatus))]
+[JsonSerializable(typeof(RegisterResult))]
+[JsonSerializable(typeof(HubSettings))]
+[JsonSerializable(typeof(SettingsRequest))]
 internal sealed partial class ConsoleJsonContext : JsonSerializerContext;
