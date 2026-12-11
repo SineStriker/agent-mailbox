@@ -97,6 +97,6 @@ public static partial class AgentProfileRules
         return null;
     }
 
-    [GeneratedRegex("^[A-Za-z0-9._/-]{1,64}$")]
+    [GeneratedRegex("^[A-Za-z0-9._/+-]{1,64}$")]
     private static partial Regex TokenPattern();
 }

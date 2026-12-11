@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.InteropServices;
 
 using AgentMailbox.Daemon.Configuration;
@@ -27,7 +28,29 @@ internal static class MachineInfoBuilder
     private static ReportedRoot Report(RootOptions root) => new(root.Name, [.. root.Read], [.. root.Write], root.AllowRemove);
 
     /// <summary>
-    /// Returns the version of the daemon as major.minor.build, which the hub accepts as a version.
+    /// The number of characters of the commit that the reported version keeps.
     /// </summary>
-    private static string DaemonVersion() => typeof(MachineInfoBuilder).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+    internal const int CommitLength = 12;
+
+    /// <summary>
+    /// Returns the version of the daemon, for example <c>1.0.0+f5555a668cb9</c>.
+    /// </summary>
+    internal static string DaemonVersion() =>
+        Version(typeof(MachineInfoBuilder).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
+            typeof(MachineInfoBuilder).Assembly.GetName().Version);
+
+    /// <summary>
+    /// Returns <paramref name="informational"/> with the commit after <c>+</c> shortened to <see cref="CommitLength"/> characters,
+    /// or <paramref name="fallback"/> as major.minor.build if there is no informational version.
+    /// </summary>
+    internal static string Version(string? informational, Version? fallback)
+    {
+        if (string.IsNullOrEmpty(informational))
+        {
+            return fallback?.ToString(3) ?? "0.0.0";
+        }
+
+        int plus = informational.IndexOf('+', StringComparison.Ordinal);
+        return plus < 0 || informational.Length - plus - 1 <= CommitLength ? informational : informational[..(plus + 1 + CommitLength)];
+    }
 }

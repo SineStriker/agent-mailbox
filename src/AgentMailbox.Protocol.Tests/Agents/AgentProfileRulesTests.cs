@@ -16,6 +16,7 @@ public sealed class AgentProfileRulesTests
     [InlineData("claude-code", true)]
     [InlineData("claude-opus-5-5", true)]
     [InlineData("openai/gpt-x.1_b", true)]
+    [InlineData("1.0.0+f5555a668cb9", true)]
     [InlineData("", false)]
     [InlineData("has space", false)]
     [InlineData("new\nline", false)]
