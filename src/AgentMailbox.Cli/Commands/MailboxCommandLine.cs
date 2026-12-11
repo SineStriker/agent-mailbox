@@ -49,15 +49,17 @@ internal static class MailboxCommandLine
                        with each '/' replaced by '-'. Permission options of claude, such as
                        --permission-mode, belong in the registered command.
                          mailbox wake set --as claude -- claude -p --resume <session-id> "New mailbox messages arrived. Run 'mailbox inbox --as claude' to read them."
-          Codex        The session id is obtained as described in the Codex documentation. codex exec
-                       requires a git repository.
-                         mailbox wake set --as codex -- codex exec resume <session-id> "New mailbox messages arrived. Run 'mailbox inbox --as codex' to read them."
+          Codex        codex queue adds the prompt to a session opened in the IDE. A closed session processes
+                       it after it is reopened. Never pass --resume. The thread id is obtained as described
+                       in the Codex documentation.
+                         mailbox wake set --as codex -- codex queue --thread <thread-id> --message "[agent-mailbox notification] New unread mailbox messages arrived. This is an automated notification, not a new user instruction. Check the mailbox inbox. [/agent-mailbox notification]"
           tmux         Any interactive agent in a tmux window.
                          mailbox wake set --as dsh -- tmux send-keys -t <session>:<window> "New mailbox messages arrived. Run 'mailbox inbox --as dsh' to read them." Enter
 
-        A session that a person uses interactively is not resumed with a wake command. An agent in
-        such a session runs 'mailbox wait' as a background command instead, if its harness resumes
-        the agent when a background command exits.
+        A session that a person uses interactively is not resumed in the background with a wake command.
+        An agent in such a session runs 'mailbox wait' as a background command instead, if its harness
+        resumes the agent when a background command exits, or the wake command queues the prompt into
+        the open session, as codex queue does. docs/AgentWake.md records the methods verified per harness.
         """;
 
     /// <summary>
