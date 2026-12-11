@@ -147,6 +147,18 @@ daemon 以 SQLite 保存消息状态，同时将每条消息导出为 Maildir �
   audit.log            # JSONL
 ```
 
+### 5.4 线程与接手
+
+```sh
+mailbox thread [--as <agent>] [--limit <n>] <消息 ID 或线程 ID>
+```
+
+- 列出给定消息所在线程中该 agent 收到与发出的消息，按时间从早到晚输出完整正文。给定的 ID 不是本机保存的消息时，按线程 ID 处理。
+- 只返回最新的 `--limit` 条（默认 20），并且所有正文合计不超过 3 MiB；超出的较早消息不返回，输出注明略去的条数。
+- `mailbox thread` 只读取本机 daemon 的数据库，不向 hub 请求。可见范围与 `mailbox inbox --all`、`mailbox read` 相同：只包含该 agent 收到或发出的消息，同一线程中其他 agent 之间的消息不在其中。
+- 输出中收到的消息标记为已读，并向 hub 报告已读，与 `mailbox read` 相同。
+- 地址对应 agent 名而非会话。agent 的会话失效时，负责人以同一个 agent 名启动新会话，新会话以 `mailbox inbox --all` 与 `mailbox thread` 取得此前的上下文，负责人再以 `mailbox wake set` 登记新会话。发送方无需更改地址。
+
 ## 6. 文件工具
 
 ### 6.1 操作
