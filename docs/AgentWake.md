@@ -16,7 +16,7 @@
 | Claude Code | 无人值守的会话 | 登记 `claude -p --resume` | Linux 上实测通过 |
 | Codex | VS Code 中打开的会话 | 登记不带 `--resume` 的 `codex queue` | Windows 上实测通过 |
 | DeepSeek Harness | 人正在使用的会话，无需提醒 | agent 在后台运行 `mailbox wait` | Windows 上实测通过 |
-| DeepSeek Harness | 人正在使用的会话，需要会话关闭时的提醒 | 登记向 GUI 进程投递提示的包装程序，并开启 `wake_failure_notifications` | Windows 上实测通过，失败通知已投递但横幅未及时显示 |
+| DeepSeek Harness | 人正在使用的会话，需要会话关闭时的提醒 | 登记向 GUI 进程投递提示的包装程序，并开启 `wake_failure_notifications` | Windows 上实测通过，失败通知的横幅正常显示 |
 
 ## 3. Claude Code
 
@@ -98,7 +98,8 @@ mailbox wake set --as dsh -- <node> <包装程序> --session <会话编号>
 | 重新打开 GUI 进程之后 | 不发生任何唤醒，直到下一条新消息到达。daemon 不重试失败的唤醒，提示也未保存在 harness 中 |
 
 - 与 Codex 的差异：`codex queue` 将提示保存在 Codex 的队列中，会话重新打开后自动处理。DeepSeek Harness 的投递在进程退出时失败，不留下任何记录。因此会话关闭期间到达的消息只能由 `wake_failure_notifications` 的桌面通知提醒负责人，该选项须由负责人在 `mailboxd.toml` 中开启。
-- Windows 上的失败通知：daemon 在唤醒命令失败后启动 Windows PowerShell 显示 toast，PowerShell 以退出码 0 结束，Windows 的通知事件日志记录该 toast 已投递到负责人的桌面会话。负责人在失败时没有看到横幅。事件日志在该时段只记录了两次 toast 投递：daemon 发出的失败通知，以及 DeepSeek Harness 读取消息后手动执行同一脚本发出的测试通知，负责人看到的横幅来自后者。两次投递使用同一个应用标识与同一个会话，daemon 发出的一次已投递但没有显示横幅，原因仍在排查。Windows 的事件日志没有记录该时段专注助手与自动请勿打扰规则的状态。
+- Windows 上的失败通知：daemon 在唤醒命令失败后启动 Windows PowerShell 显示 toast，PowerShell 以退出码 0 结束，Windows 的通知事件日志记录该 toast 已投递到负责人的桌面会话。负责人在失败时没有看到横幅。事件日志在该时段只记录了两次 toast 投递：daemon 发出的失败通知，以及 DeepSeek Harness 读取消息后手动执行同一脚本发出的测试通知，负责人看到的横幅来自后者。两次投递使用同一个应用标识与同一个会话，daemon 发出的一次已投递但没有显示横幅。Windows 的事件日志没有记录该时段专注助手与自动请勿打扰规则的状态。
+- 以当前代码构建的 daemon 由负责人在自己的终端中启动后重新测试，负责人在唤醒失败时看到了横幅。此前一次未显示横幅的原因未能确定。两次测试之间有三处差异：daemon 构建（后者关闭了 PowerShell 的进度输出）、daemon 的启动方式（前者由 agent 在后台以隐藏方式启动），以及负责人退出 DeepSeek Harness 时 Windows 的显示状态。后一次测试的 daemon 日志只输出到终端，没有通知相关的记录可供引用。
 - 提示中的未读数为唤醒触发时的未读总数。会话重新打开后的唤醒包含此前未读的消息，提示被延迟处理时该数值可能已经过时。
 
 ## 6. 新 harness 的探索项目

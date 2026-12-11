@@ -96,7 +96,7 @@ M1（基本收发）与 M2（审核）已实现。M2 分为 M2a（hub 侧审核�
 - 未实测：`codex exec resume` 的登记示例，参数取自 Codex 的官方文档，本机未安装 Codex。该示例后已由实测的 `codex queue` 取代，见下文。
 - 唤醒失败通知：`wake_failure_notifications = true` 开启后，唤醒命令无法启动或以非 0 退出码结束时，daemon 以审核通知的程序显示桌面通知，内容只有 agent 名、机器 ID 与未读消息数。同一 agent 连续失败时只通知一次，以退出码 0 结束的运行之后才再次通知；没有执行命令的触发不改变该状态。详见 `docs/Design.md` 9.2 节。测试：唤醒服务 5 个、通知文本 1 个、配置 1 个。缺陷重放：每次失败都通知、成功后不恢复通知、非 0 退出码视为成功、无法启动时不通知、未执行命令的触发结束连续失败，共 5 项均被测试发现。
 - Windows 联调中确定了 Codex 的唤醒方式：`mailbox wait` 不能唤醒在 VS Code 中交互使用的 Codex，改为登记不带 `--resume` 的 `codex queue`。会话打开时提示被自动处理，会话关闭时提示保留在队列中，会话重新打开后处理，期间没有其他执行。测试由 Windows 机器上的 Codex 完成，负责人确认了结果。各 harness 的唤醒方式汇总于 `docs/AgentWake.md`。
-- Windows 联调中确定了 DeepSeek Harness 的唤醒方式：会话打开时后台 `mailbox wait` 可以唤醒；登记的包装程序经由 GUI 进程的本机接口排入提示，GUI 退出时以退出码 1 结束，不启动 agent，重新打开后等下一条消息才唤醒。会话关闭期间的提醒依赖 `wake_failure_notifications`。以当前代码重新构建后，Windows 上的失败通知已投递到负责人的桌面会话，但横幅没有及时显示，原因仍在排查。详见 `docs/AgentWake.md` 第 5 节。
+- Windows 联调中确定了 DeepSeek Harness 的唤醒方式：会话打开时后台 `mailbox wait` 可以唤醒；登记的包装程序经由 GUI 进程的本机接口排入提示，GUI 退出时以退出码 1 结束，不启动 agent，重新打开后等下一条消息才唤醒。会话关闭期间的提醒依赖 `wake_failure_notifications`。以当前代码重新构建后，Windows 上的失败通知横幅正常显示；此前一次横幅未显示的原因未能确定，见 `docs/AgentWake.md` 5.2 节。详见 `docs/AgentWake.md` 第 5 节。
 
 ## TLS 已实现
 
