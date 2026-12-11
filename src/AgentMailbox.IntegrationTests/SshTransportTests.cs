@@ -36,14 +36,14 @@ public sealed class SshTransportTests : IAsyncLifetime
 
     public ValueTask DisposeAsync() => _cluster.DisposeAsync();
 
-    [Fact]
+    [UnixFact]
     public void HubSocket_IsReadableAndWritableByOwnerOnly()
     {
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(HubSocket));
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(_cluster.HubDataDirectory));
     }
 
-    [Fact]
+    [UnixFact]
     public async Task SshDaemon_ExchangesMessagesWithWebSocketDaemon()
     {
         _cluster.StartSshDaemon("ws1");
@@ -57,7 +57,7 @@ public sealed class SshTransportTests : IAsyncLifetime
         await WaitForInboxAsync("ws1", "claude", reply);
     }
 
-    [Fact]
+    [UnixFact]
     public async Task SshDaemon_ReconnectsAfterHubRestart()
     {
         _cluster.StartSshDaemon("ws1");
@@ -68,7 +68,7 @@ public sealed class SshTransportTests : IAsyncLifetime
         await WaitConnectedAsync("ws1");
     }
 
-    [Fact]
+    [UnixFact]
     public async Task RelayForUnregisteredMachine_IsRejected()
     {
         _cluster.StartSshDaemon("ws1", relayMachine: "ws9");
@@ -76,7 +76,7 @@ public sealed class SshTransportTests : IAsyncLifetime
         Assert.Null(Registry.Find("ws9"));
     }
 
-    [Fact]
+    [UnixFact]
     public async Task RelayForOtherMachine_DaemonRefusesConnection()
     {
         // The forced command, not the daemon, determines the machine. The daemon detects the mismatch from hello.
@@ -84,7 +84,7 @@ public sealed class SshTransportTests : IAsyncLifetime
         await AssertNeverConnectsAsync("ws1");
     }
 
-    [Fact]
+    [UnixFact]
     public async Task Relay_SendsHelloForForcedMachine()
     {
         await using RelayConnection relay = RelayConnection.Start(HubSocket, "gpu2");
@@ -93,7 +93,7 @@ public sealed class SshTransportTests : IAsyncLifetime
         Assert.NotNull(Registry.Find("gpu2"));
     }
 
-    [Fact]
+    [UnixFact]
     public async Task Relay_UnregisteredMachine_IsRejected()
     {
         await using RelayConnection relay = RelayConnection.Start(HubSocket, "ws9");
@@ -103,7 +103,7 @@ public sealed class SshTransportTests : IAsyncLifetime
         Assert.Null(Registry.Find("ws9"));
     }
 
-    [Fact]
+    [UnixFact]
     public async Task Relay_OtherProtocolVersion_IsRejected()
     {
         await using RelayConnection relay = RelayConnection.Start(HubSocket, "gpu2");
@@ -113,7 +113,7 @@ public sealed class SshTransportTests : IAsyncLifetime
         Assert.Equal(0, await relay.ExitCode);
     }
 
-    [Theory]
+    [UnixTheory]
     [InlineData("not json")]
     [InlineData("{\"machine\":\"gpu2\"}")]
     public async Task Relay_InvalidPreamble_IsRejected(string preamble)
@@ -125,7 +125,7 @@ public sealed class SshTransportTests : IAsyncLifetime
         Assert.Null(Registry.Find("gpu2"));
     }
 
-    [Fact]
+    [UnixFact]
     public async Task Relay_HubNotRunning_ReportsHubUnavailable()
     {
         await using RelayConnection relay = RelayConnection.Start(Path.Combine(_cluster.HubDataDirectory, "missing.sock"), "gpu2");
@@ -134,7 +134,7 @@ public sealed class SshTransportTests : IAsyncLifetime
         Assert.Equal(1, await relay.ExitCode);
     }
 
-    [Fact]
+    [UnixFact]
     public async Task Relay_InvalidMachine_ExitsWithUsageError()
     {
         await using RelayConnection relay = RelayConnection.Start(HubSocket, "../gpu2");

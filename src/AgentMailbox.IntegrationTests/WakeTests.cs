@@ -30,7 +30,10 @@ public sealed class WakeTests : IAsyncLifetime
     {
         _cluster.StartDaemon("gpu2", wakeDelay: TimeSpan.FromSeconds(1));
         string record = Out("runs");
-        await SetAsync("sh", "-c", "{ echo run; env; echo \"args:$*\"; } >> \"$0\"", record);
+        await SetScriptAsync(
+            record,
+            "{ echo run; env; echo \"args:$*\"; } >> \"$0\"",
+            "Add-Content -LiteralPath $record -Value (@('run') + (Get-ChildItem env: | ForEach-Object { $_.Name + '=' + $_.Value }) + ('args:' + ($args -join ' ')))");
 
         for (int i = 0; i < 3; i++)
         {
@@ -41,7 +44,7 @@ public sealed class WakeTests : IAsyncLifetime
         await Task.Delay(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
 
         string text = await File.ReadAllTextAsync(record, TestContext.Current.CancellationToken);
-        string[] lines = text.Split('\n');
+        string[] lines = text.ReplaceLineEndings("\n").Split('\n');
         Assert.Single(lines, line => line == "run");
         Assert.Contains("MAILBOX_AGENT=codex", lines);
         Assert.Contains("MAILBOX_UNREAD=3", lines);
@@ -59,7 +62,10 @@ public sealed class WakeTests : IAsyncLifetime
     {
         _cluster.StartDaemon("gpu2", wakeDelay: TimeSpan.FromMilliseconds(100));
         string record = Out("runs");
-        await SetAsync("sh", "-c", "echo start >> \"$0\"; sleep 1; echo end >> \"$0\"", record);
+        await SetScriptAsync(
+            record,
+            "echo start >> \"$0\"; sleep 1; echo end >> \"$0\"",
+            "Add-Content -LiteralPath $record -Value 'start'; Start-Sleep -Seconds 1; Add-Content -LiteralPath $record -Value 'end'");
 
         await SendAsync("first");
         await TestCluster.WaitUntilAsync(() => Task.FromResult(File.Exists(record)), "the first run starts");
@@ -84,7 +90,7 @@ public sealed class WakeTests : IAsyncLifetime
             "the failure is logged");
 
         string record = Out("runs");
-        await SetAsync("sh", "-c", "echo run >> \"$0\"", record);
+        await SetScriptAsync(record, "echo run >> \"$0\"", "Add-Content -LiteralPath $record -Value 'run'");
         await SendAsync("second");
         await TestCluster.WaitUntilAsync(() => Task.FromResult(File.Exists(record)), "the new command runs");
     }
@@ -186,6 +192,15 @@ public sealed class WakeTests : IAsyncLifetime
     private string Out(string name) => Path.Combine(_output, name);
 
     private string WakeLog(string agent) => Path.Combine(_cluster.DirectoryOf("gpu2"), "data", "wake", agent + ".log");
+
+    /// <summary>
+    /// Registers a script that appends to <paramref name="record"/>: <paramref name="sh"/> with the path as <c>$0</c> on Unix,
+    /// or <paramref name="powerShell"/> with the path as <c>$record</c> on Windows, which has no <c>sh</c>.
+    /// </summary>
+    private Task SetScriptAsync(string record, string sh, string powerShell) =>
+        OperatingSystem.IsWindows()
+            ? SetAsync("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", $"$record = '{record.Replace("'", "''", StringComparison.Ordinal)}'; {powerShell}")
+            : SetAsync("sh", "-c", sh, record);
 
     private async Task SetAsync(params string[] command)
     {

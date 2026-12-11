@@ -168,7 +168,8 @@ public sealed class AdminApiTests : IAsyncLifetime
         await WaitConnectedAsync("new4");
     }
 
-    [Fact]
+    // The forced command of authorized_keys cannot contain the backslashes of a Windows path.
+    [UnixFact]
     public async Task AddMachine_WithSshKey_ReturnsAuthorizedKeyAndNoToken()
     {
         const string Key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGnTqTdbRzJ0x8u1lK0vN4m7uR3bH0h6b8iQ2yX2F9cP dev@new4";
@@ -179,7 +180,8 @@ public sealed class AdminApiTests : IAsyncLifetime
         Assert.False(added.Json.TryGetProperty("token", out _));
     }
 
-    [Fact]
+    // The forced command of authorized_keys cannot contain the backslashes of a Windows path.
+    [UnixFact]
     public async Task ListMachines_ReportsStateOfRelayLine()
     {
         const string Key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBdj5yXu3BURNWMyHG4adJRZbNMDRH9qTU8s+GJqZBDo a";
