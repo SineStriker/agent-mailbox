@@ -16,7 +16,7 @@
 | Claude Code | 无人值守的会话 | 登记 `claude -p --resume` | Linux 上实测通过 |
 | Codex | VS Code 中打开的会话 | 登记不带 `--resume` 的 `codex queue` | Windows 上实测通过 |
 | DeepSeek Harness | 人正在使用的会话，无需提醒 | agent 在后台运行 `mailbox wait` | Windows 上实测通过 |
-| DeepSeek Harness | 人正在使用的会话，需要会话关闭时的提醒 | 登记向 GUI 进程投递提示的包装程序，并开启 `wake_failure_notifications` | Windows 上实测通过，失败通知未实测 |
+| DeepSeek Harness | 人正在使用的会话，需要会话关闭时的提醒 | 登记向 GUI 进程投递提示的包装程序，并开启 `wake_failure_notifications` | Windows 上实测通过，失败通知已投递但横幅未及时显示 |
 
 ## 3. Claude Code
 
@@ -88,6 +88,7 @@ mailbox wake set --as dsh -- <node> <包装程序> --session <会话编号>
 - 接口的签名密钥由包装程序在运行时从 harness 的存储位置读取，不出现在登记的命令、参数、环境变量与唤醒日志中。
 - GUI 进程不在或投递失败时以非 0 退出码结束，不得以任何方式改为在后台运行 agent。
 - 登记包装程序后不再同时运行后台 `mailbox wait`，否则一条消息唤醒两次。
+- daemon 由负责人在自己的终端中启动，不经由 agent 的会话。测试中由 agent 会话启动的 daemon 随该会话的进程一同退出，期间到达的消息停留在 hub 中，唤醒命令没有执行。
 
 | 会话状态 | 行为 |
 |---|---|
@@ -96,7 +97,8 @@ mailbox wake set --as dsh -- <node> <包装程序> --session <会话编号>
 | GUI 进程已退出 | 包装程序约 150 毫秒内以退出码 1 结束（`fetch failed`），没有启动 agent，消息保持未读 |
 | 重新打开 GUI 进程之后 | 不发生任何唤醒，直到下一条新消息到达。daemon 不重试失败的唤醒，提示也未保存在 harness 中 |
 
-- 与 Codex 的差异：`codex queue` 将提示保存在 Codex 的队列中，会话重新打开后自动处理。DeepSeek Harness 的投递在进程退出时失败，不留下任何记录。因此会话关闭期间到达的消息只能由 `wake_failure_notifications` 的桌面通知提醒负责人，该选项须由负责人在 `mailboxd.toml` 中开启。测试所用的 Windows daemon 构建早于该选项，配置解析时将其作为未知键忽略，因此 Windows 上的失败通知尚未实测。
+- 与 Codex 的差异：`codex queue` 将提示保存在 Codex 的队列中，会话重新打开后自动处理。DeepSeek Harness 的投递在进程退出时失败，不留下任何记录。因此会话关闭期间到达的消息只能由 `wake_failure_notifications` 的桌面通知提醒负责人，该选项须由负责人在 `mailboxd.toml` 中开启。
+- Windows 上的失败通知：daemon 在唤醒命令失败后启动 Windows PowerShell 显示 toast，PowerShell 以退出码 0 结束，Windows 的通知事件日志记录该 toast 已投递到负责人的桌面会话。负责人在失败时没有看到横幅，DeepSeek Harness 重新打开并读取消息之后才出现一条横幅，该横幅的来源尚未确认。同一 toast 由负责人手动执行时横幅正常显示。横幅未及时显示的原因仍在排查，可能与 Windows 的专注助手或自动的请勿打扰规则有关。
 - 提示中的未读数为唤醒触发时的未读总数。会话重新打开后的唤醒包含此前未读的消息，提示被延迟处理时该数值可能已经过时。
 
 ## 6. 新 harness 的探索项目
