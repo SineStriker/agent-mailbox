@@ -139,17 +139,27 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 
 ### 8.1 管理员与公共接口
 
-- **角色**：hub 用户的角色为 `admin`（管理员）或 `user`（普通用户）。hub 创建的第一个用户自动成为管理员；已有数据库升级时，创建时间最早的用户成为管理员。角色只能由 hub 主机上的 `mailbox-hub user role <用户> admin|user` 修改，控制台不提供修改角色的接口。`mailbox-hub user list` 显示角色。
+- **角色**：hub 用户的角色为 `admin`（管理员）或 `user`（普通用户）。hub 创建的第一个用户自动成为管理员，无论该用户由 `mailbox-hub user add` 创建还是在控制台注册；已有数据库升级时，创建时间最早的用户成为管理员。角色只能由 hub 主机上的 `mailbox-hub user role <用户> admin|user` 修改，控制台不提供修改角色的接口。`mailbox-hub user list` 显示角色。
 - **管理员的权限范围**：管理员管理用户、机器、负责关系，并查看全部消息与文件审计记录。管理员身份不授予审核权限：审核项与策略仍然只对负责人可见。管理员需要审核某台机器时，须先将自己设为该机器的负责人，该操作写入 hub 日志。
 - **二次验证**：管理员的每个修改操作都在请求体的 `password` 字段中携带当前用户的密码，hub 校验后才执行，与终端审核命令相同，不依赖会话。密码错误返回 401 与 `unauthorized`，并计入登录失败锁定。
 - **管理员账号的保护**：控制台中，管理员不能删除自己，不能删除其他管理员，也不能重设其他管理员的密码。这些操作只能经由 `mailbox-hub` 命令完成。
 - 非管理员访问 `/api/admin` 下的接口时返回 403 与 `access_denied`。hub 在每个请求时从数据库读取角色，因此 `mailbox-hub user role` 的修改对已登录的会话立即生效。
 - 新建的用户或机器已存在时返回 409 与 `already_exists`；名称、密码长度或公钥格式不符时返回 400 与 `invalid_request`。
+- **注册**：控制台提供注册页 `/register`，注册接口不需要会话，但同样要求请求头 `X-Mailbox-Console`。
+  - hub 没有任何用户时，注册始终可用，注册者成为管理员。
+  - hub 已有用户时，只有管理员打开"允许注册"后才可用，注册者为普通用户。"允许注册"默认不打开。普通用户不负责任何机器，因此在管理员将其设为负责人之前看不到任何机器与消息。
+  - 是否可注册的判断与用户的写入在同一事务中完成。多个并发的首次注册只有一个成为管理员，其余按"允许注册"的设置处理。
+  - 不可注册时返回 403 与 `access_denied`。用户名与密码的规则与新建用户相同。注册成功不创建会话，注册者随后登录。
+  - 每次注册都计算密码哈希，因此 hub 全局每分钟最多受理 10 次注册请求，超过时返回 429 与 `rate_limited`。
+  - hub 首次启动并可经网络访问时，第一个打开注册页的人成为管理员。部署者应在启动后立即注册，或在启动前以 `mailbox-hub user add` 创建管理员。
+- **允许注册**：管理员在 `/admin/users` 中打开或关闭，hub 主机上以 `mailbox-hub registration on|off|status` 完成相同的操作。设置保存在 hub 的数据库中，修改写入 hub 日志。
 
 | 方法与路径 | 内容 | 成功时 |
 |---|---|---|
 | `GET /api/messages` | 可见的消息，新的在前。参数：`machine`（发送方或收件方机器）、`q`（主题、正文与地址中的子串，不区分大小写）、`before`（消息 ID，返回更早的消息）、`limit`（1 至 200，默认 50） | 200，返回摘要列表 |
 | `GET /api/messages/{id}` | 单条可见消息的完整内容与各收件人的状态 | 200 |
+| `GET /api/register` | 是否可注册与 hub 是否尚无用户，不需要会话 | 200，返回 `{"open", "first"}` |
+| `POST /api/register` | `{"name", "password"}`，不需要会话 | 201，返回 `{"admin"}` |
 | `POST /api/password` | `{"password", "new_password"}`，修改当前用户的密码 | 204，该用户的全部会话结束 |
 | `GET /api/machines/{id}/info` | 该机器最近一次上报的信息（agent 资料与最近活动时间、root、daemon 版本与操作系统、上报时间）与授权可见的机器。负责人与管理员可用 | 200 |
 | `PUT /api/machines/{id}/viewers` | `{"viewers": [...]}`，替换授权可见的机器。只有负责人可用 | 200，返回保存后的列表 |
@@ -157,6 +167,8 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `POST /api/admin/users` | `{"name", "new_password", "password"}` | 201 |
 | `POST /api/admin/users/{name}/password` | `{"new_password", "password"}` | 204 |
 | `POST /api/admin/users/{name}/remove` | `{"password"}` | 204 |
+| `GET /api/admin/settings` | hub 的设置，目前只有 `registration`（是否允许注册） | 200，返回 `{"registration"}` |
+| `PUT /api/admin/settings` | `{"registration", "password"}` | 200，返回保存后的设置 |
 | `GET /api/admin/machines` | 全部机器，含在线状态、注册时间、负责人与待审数量 | 200 |
 | `POST /api/admin/machines` | `{"id", "ssh_key", "password"}`，`ssh_key` 可选 | 201，返回 `{"token"}` 或 `{"authorized_key"}`，只返回一次 |
 | `POST /api/admin/machines/{id}/token` | `{"password"}`，签发新 token，旧 token 立即失效，当前连接断开 | 200，返回 `{"token"}` |
@@ -176,7 +188,8 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 
 | 路径 | 内容 |
 |---|---|
-| `/login` | 登录。登录后返回 `next` 参数指定的页面，该参数只接受本站路径 |
+| `/login` | 登录。登录后返回 `next` 参数指定的页面，该参数只接受本站路径。可注册时显示注册页的链接 |
+| `/register` | 注册。hub 尚无用户时说明注册者将成为管理员 |
 | `/` | 当前用户负责的机器、在线状态与待审数量 |
 | `/review` | 审核队列：查看、批准、编辑后批准、驳回。未在编辑或驳回时每 10 秒刷新 |
 | `/policy/<机器>` | 以 JSON 查看与修改该机器的策略 |
@@ -184,7 +197,7 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `/messages` | 可见消息的列表，可按机器与关键词筛选 |
 | `/messages/<ID>` | 单条消息与各收件人的状态 |
 | `/account` | 修改当前用户的密码 |
-| `/admin/users` | 管理员：用户列表、新建、重设密码、删除 |
+| `/admin/users` | 管理员：用户列表、新建、重设密码、删除，以及"允许注册"的开关 |
 | `/admin/machines` | 管理员：机器列表、注册、签发新 token、删除、负责人 |
 | `/admin/audit` | 管理员：文件操作审计记录 |
 
@@ -196,3 +209,4 @@ hub 的所有响应带有以下安全响应头：内容安全策略 `default-src
 2. 密码随审核请求经 hub 连接传输，控制台也以密码登录，因此跨网络部署时 hub 连接与控制台都必须使用 TLS。证书方案见 `docs/Design.md` 第 10 节。
 3. 已确定：hub 位于终止 TLS 的反向代理之后时以 `--allow-http` 运行，会话 cookie 始终带有 `Secure`，hub 不信任 `X-Forwarded-Proto` 等转发头。
 4. 已确定：控制台区分管理员与普通用户，第一个用户为管理员，见 8.1 节。
+5. 已确定：控制台提供注册页，第一个注册者为管理员，此后由管理员决定是否允许注册，默认不允许，见 8.1 节。
