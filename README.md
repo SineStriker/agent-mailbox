@@ -179,3 +179,17 @@ mailbox review reject <item-id> -m "原因"
 负责人也可以在浏览器中打开 hub 的地址，以 hub 用户登录控制台，查看各机器的状态、处理审核队列、修改审核策略与浏览消息。hub 的第一个用户为管理员，可以用 `mailbox-hub user add` 创建，也可以在控制台的注册页创建。hub 首次启动后，第一个打开注册页的人成为管理员，因此可经网络访问的 hub 应在启动后立即注册。此后注册默认不允许，管理员可以在控制台或以 `mailbox-hub registration on|off` 打开或关闭。管理员可以在控制台中管理用户、注册机器、签发新 token 与查看文件审计记录，每个修改操作都需要再次输入密码。管理员身份不包含审核权限，审核仍需成为该机器的负责人。角色以 `mailbox-hub user role <用户> admin|user` 修改。跨网络使用控制台之前必须为 hub 配置 TLS，见 `docs/Review.md` 第 9 节。
 
 控制台与 hub 连接均以 TLS 保护，证书方案见 `docs/Design.md` 第 10 节。浏览器访问使用自签证书的控制台时，需要将该证书导入浏览器或系统的信任库。
+
+### 远程负责人访问控制台
+
+daemon 经由 SSH 连接 hub 时，hub 的 HTTP 端口可以只监听回环地址，例如 `serve --urls http://127.0.0.1:8766`。其他机器上的负责人若在 hub 主机上有自己的登录账号，可以以该账号建立 SSH 隧道，再在本机浏览器中打开 `http://127.0.0.1:8766`：
+
+```bash
+ssh -N -L 8766:127.0.0.1:8766 <负责人的账号>@<hub 主机>
+```
+
+- 隧道必须使用负责人自己的 SSH 身份。daemon 的密钥在 `authorized_keys` 中带有 `restrict`，不能进行端口转发。
+- 隧道由负责人建立，不得交由 agent 建立：agent 持有负责人的 SSH 身份即可登录 hub 主机，违反 `docs/Design.md` 第 3 节的约束。
+- 隧道的本地端口只监听负责人机器的回环地址，不对网络开放。
+- 负责人在 hub 主机上没有账号时，hub 以 HTTPS 将控制台开放到网络，daemon 仍可经由 SSH 连接，见上一段。
+- 审核也可以不使用控制台：`mailbox review` 经由本机 daemon 与 hub 的连接完成，不需要 HTTP。
