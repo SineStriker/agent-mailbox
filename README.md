@@ -63,6 +63,8 @@ npm run build
    ssh_known_hosts = "ssh/known_hosts"
    ```
 
+   hub 不修改 `authorized_keys`。追加之后，以 hub 的系统用户运行 `mailbox-hub machine keys` 检查该文件：每台机器的 relay 行应为 `installed`。同一公钥另有一行没有强制命令时报告 `shell_access`，持有私钥即可登录 hub 主机，必须删除该行。控制台的"全部机器"页面显示同样的状态。
+
 3. agent 使用 `mailbox` 命令收发消息：
 
    ```bash

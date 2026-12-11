@@ -105,6 +105,8 @@ M1（基本收发）与 M2（审核）已实现。M2 分为 M2a（hub 侧审核�
 
 - `hub_url` 为 `ssh://user@host[:port]` 时，daemon 以固定选项调用本机的 `ssh`，连接 hub 主机上运行 hub 的系统用户。`mailbox-hub machine add <id> --ssh-key <公钥>` 输出带有 `restrict` 与强制命令 `mailbox-hub relay` 的 `authorized_keys` 行。relay 将连接转发到 hub 数据目录下权限为 `0600` 的 `hub.sock`，机器 ID 只取自强制命令。WebSocket 与 SSH 两种连接共用同一会话逻辑。详见 `docs/Design.md` 第 10 节。
 - 测试：以脚本代替 `ssh`、直接运行构建的 relay 的端到端测试 12 个（`hub.sock` 权限、SSH 与 WebSocket daemon 互发消息、hub 重启后重连、未注册的机器、强制命令与 `machine_id` 不符、开场行无效、协议版本不符、hub 未运行、非法机器 ID）；`authorized_keys` 行的生成与公钥、路径校验 12 个；daemon 的 SSH 配置、`ssh` 参数与私钥缺失 11 个。缺陷重放：hub 接受未注册的机器、daemon 不检查私钥存在，均被测试发现。
+- `authorized_keys` 检查：以公钥注册机器时 hub 记录公钥的 SHA256 指纹。`mailbox-hub machine keys` 只读地检查 relay 行，报告 `installed`、`missing`、`mismatch`、`unverified`、`orphan`、`other_hub`、`unrestricted` 与 `shell_access`，存在 `installed` 以外的状态时退出码为 1。`machine list` 显示接入方式。控制台"全部机器"页面增加"接入方式"一列。在指纹记录之前以公钥注册的机器报告 `unverified`，重新注册后可以核对。
+- 测试：解析、指纹与各状态的单元测试 20 个，指纹存储与旧数据库迁移 2 个，控制台接口 1 个，前端 2 个。缺陷重放：不检测无强制命令的同一公钥、不检查 `restrict`、缺少 `restrict` 仍判为已安装、忽略数据目录、不比较指纹、不跟踪注册公钥，共 6 项均被测试发现。命令行以临时数据目录手动验证，指纹与 `ssh-keygen -lf` 的输出一致。
 - 实测：在 Docker 多机环境中经由真实的 sshd 验证。以 daemon 的私钥执行远程命令、分配终端、端口转发、远程转发与 sftp 均失败，relay 对远程命令返回 `invalid_request`；以 `gpu2` 的私钥冒充 `lab3` 时，hub 认定其为 `gpu2`。
 - 已知行为：两个 daemon 使用同一私钥时，hub 将二者视为同一台机器，后连接的会话取代先前的会话；`machine_id` 不符的一方断开后重试，双方因此反复互相取代，直到其中一方停止。
 
