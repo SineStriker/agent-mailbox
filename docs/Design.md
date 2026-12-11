@@ -76,7 +76,7 @@ mailbox agent clear [--as <agent>]
 
 | 字段 | 含义 | 限制 | 上报 hub |
 |---|---|---|---|
-| `harness` | 运行 agent 的程序，例如 `claude-code`、`codex`、`tmux` | 1 至 64 个字符，取自 `A-Z a-z 0-9 . _ - /` | 是 |
+| `harness` | 运行 agent 的程序，例如 `claude-code`、`codex`、`tmux` | 1 至 64 个字符，取自 `A-Z a-z 0-9 . _ - / +` | 是 |
 | `harness_version` | harness 的版本 | 同上 | 是 |
 | `model` | 模型名，例如 `claude-opus-5-5` | 同上 | 是 |
 | `description` | 一句话说明 agent 的职责 | 至多 200 个字符，不含控制字符 | 是 |
@@ -92,7 +92,7 @@ mailbox agent clear [--as <agent>]
 
 ### 4.2 机器信息与目录
 
-- **上报**：daemon 在每次连接 hub 后，以及资料、唤醒登记变化时，发送 `machine.info` 帧，内容为各 agent 资料中可上报的字段、各 root 的名称与读写名单（不含本机路径）、daemon 的版本与操作系统。hub 保存每台机器最近一次上报的内容。登记了资料或唤醒命令的 agent 才出现在上报中。
+- **上报**：daemon 在每次连接 hub 后，以及资料、唤醒登记变化时，发送 `machine.info` 帧，内容为各 agent 资料中可上报的字段、各 root 的名称与读写名单（不含本机路径）、daemon 的版本与操作系统。daemon 的版本包含构建时的提交号，形式为 `1.0.0+<提交号的前 12 位>`，以区分同一版本号的不同构建。hub 保存每台机器最近一次上报的内容。登记了资料或唤醒命令的 agent 才出现在上报中。
 - **最近活动时间**：hub 以该 agent 最近一次发出消息或标记已读的时间作为最近活动时间，不由 daemon 上报。该时间能反映人的作息，因此只对该机器的负责人与管理员显示。
 - **目录**：`mailbox agents` 列出本机可见的机器、在线状态、agent 资料，以及各 root 对本机是否可读、可写。
 - **可见范围**：机器 B 能看到机器 A 的信息，当且仅当 A 与 B 为同一台机器、A 与 B 有共同的负责人，或 A 的负责人授权 B 可见。授权是单向的，默认不授权。授权保存在 hub 上，由 A 的负责人在控制台或以 `mailbox-hub machine share` 设置，agent 无法修改。管理员在控制台中可以看到全部机器的信息。
