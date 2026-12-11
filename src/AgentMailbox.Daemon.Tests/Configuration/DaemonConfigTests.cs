@@ -88,6 +88,31 @@ public sealed class DaemonConfigTests : IDisposable
     }
 
     [Fact]
+    public void Load_WindowsNotifier_DefaultsToPowerShellAndAcceptsNotifyIconOnWindowsOnly()
+    {
+        const string Base = """
+            machine_id = "ws1"
+            hub_url = "wss://hub.example.org"
+            token_file = "token"
+
+            """;
+        Assert.Equal(WindowsNotifier.PowerShell, DaemonConfig.Load(Write(Base)).WindowsNotifier);
+        Assert.Equal(WindowsNotifier.PowerShell, DaemonConfig.Load(Write(Base + "windows_notifier = \"powershell\"\n")).WindowsNotifier);
+
+        string notifyIcon = Write(Base + "windows_notifier = \"notify_icon\"\n");
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal(WindowsNotifier.NotifyIcon, DaemonConfig.Load(notifyIcon).WindowsNotifier);
+        }
+        else
+        {
+            Assert.Contains("requires Windows", Assert.Throws<InvalidDataException>(() => DaemonConfig.Load(notifyIcon)).Message, StringComparison.Ordinal);
+        }
+
+        Assert.Throws<InvalidDataException>(() => DaemonConfig.Load(Write(Base + "windows_notifier = \"toast\"\n")));
+    }
+
+    [Fact]
     public void Load_DesignExample_ReadsRootsAndLimits()
     {
         // The file layout of docs/Design.md section 11.2.

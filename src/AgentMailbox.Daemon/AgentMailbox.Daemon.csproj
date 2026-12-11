@@ -5,6 +5,8 @@
     <RootNamespace>AgentMailbox.Daemon</RootNamespace>
     <!-- System.CommandLine ships localized resources that the program does not use. -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- The notification area icon of Windows passes fixed buffers and function pointers to user32 and shell32. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

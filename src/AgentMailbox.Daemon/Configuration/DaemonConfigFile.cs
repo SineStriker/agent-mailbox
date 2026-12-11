@@ -53,6 +53,12 @@ internal sealed class DaemonConfigFile
     public bool? WakeFailureNotifications { get; set; }
 
     /// <summary>
+    /// The method of desktop notifications on Windows: <c>powershell</c> or <c>notify_icon</c>. Optional; default <c>powershell</c>.
+    /// </summary>
+    [TomlPropertyName("windows_notifier")]
+    public string? WindowsNotifier { get; set; }
+
+    /// <summary>
     /// The interval between retries of a failed wake command, in seconds. Optional; no retry if absent.
     /// </summary>
     [TomlPropertyName("wake_retry_seconds")]

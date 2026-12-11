@@ -11,7 +11,8 @@ namespace AgentMailbox.Daemon.Notification;
 /// <remarks>
 /// A notification contains only a count, the machine identifier and, for a wake failure, the agent name, never the
 /// content of a review item or a message. The program and its arguments are fixed by the daemon. Linux uses <c>notify-send</c>, WSL and
-/// Windows use a Windows toast through Windows PowerShell, and macOS uses <c>osascript</c>.
+/// Windows use a Windows toast through Windows PowerShell, and macOS uses <c>osascript</c>. On Windows, a <see cref="NotifyIcon"/>
+/// replaces Windows PowerShell if the configuration selects it.
 /// </remarks>
 internal sealed class DesktopNotifier
 {
@@ -29,12 +30,22 @@ internal sealed class DesktopNotifier
 
     private readonly string _machineId;
     private readonly DaemonLog _log;
+    private readonly NotifyIcon? _icon;
     private int _running;
 
-    public DesktopNotifier(string machineId, DaemonLog log)
+    /// <summary>
+    /// The notification area icon, or <see langword="null"/>. The owner of the notifier disposes the icon.
+    /// </summary>
+    public IDisposable? Icon => _icon;
+
+    /// <param name="machineId">The identifier of this machine.</param>
+    /// <param name="log">The daemon log.</param>
+    /// <param name="icon">The notification area icon that shows the notifications on Windows, or <see langword="null"/> to start a program per notification.</param>
+    public DesktopNotifier(string machineId, DaemonLog log, NotifyIcon? icon = null)
     {
         _machineId = machineId;
         _log = log;
+        _icon = icon;
     }
 
     /// <summary>
@@ -102,6 +113,21 @@ internal sealed class DesktopNotifier
 
     private void ShowText(string text)
     {
+        if (_icon is not null && OperatingSystem.IsWindows())
+        {
+            try
+            {
+                _icon.Show(Title, text);
+                _log.Info("Showed a desktop notification through the notification area icon.");
+            }
+            catch (Win32Exception ex)
+            {
+                _log.Warn($"Could not show a desktop notification: {ex.Message}");
+            }
+
+            return;
+        }
+
         if (Interlocked.Exchange(ref _running, 1) == 1)
         {
             _log.Info("Skipped a desktop notification because another notification is running.");

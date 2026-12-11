@@ -29,6 +29,7 @@ M1（基本收发）、M2（审核）、M3（只读文件操作）、M4（写入
 | 控制台：主页、侧栏导航、深色模式 | 已实现 | `docs/Review.md` 8.2 节 |
 | 控制台：用户资料、角色修改、停用用户、机器详情标签页 | 已实现 | `docs/Review.md` 8.1、8.2 节 |
 | 自动启动的模板（systemd、launchd、任务计划程序） | 暂未完成，模板未实测 | `docs/Autostart.md` |
+| Windows 通知区域图标（`windows_notifier = "notify_icon"`） | 原型，默认关闭，未在 Windows 上实测 | `docs/Design.md` 7.3 节，`docs/WindowsTest.md` J1 |
 
 ## 平台验证
 
@@ -60,7 +61,7 @@ M1（基本收发）、M2（审核）、M3（只读文件操作）、M4（写入
 
 按顺序：
 
-1. daemon 直接发送 Windows 通知，使通知以 Agent Mailbox 的名义显示。
+1. 在 win1 上实测通知区域图标（`docs/WindowsTest.md` J1）与计划任务模板（J2），据结果决定 `windows_notifier` 的默认值。
 2. 消息的全文搜索；文件审计改名为操作审计；消息与审计记录的保留策略与控制台的数据清理页面。
 3. 自动启动的完成：在各平台上实测模板，解决 Windows 上的控制台窗口问题，决定是否以 `AppHostDotNetSearch` 免去 `DOTNET_ROOT`，见 `docs/Autostart.md` 第 7 节。
 

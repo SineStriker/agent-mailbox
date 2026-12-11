@@ -114,6 +114,8 @@ daemon 启动时若报告未知配置键，记录该警告。
 | G2 | win1 的负责人在 win1 上以自己的 SSH 身份（不是 `win1_ed25519`）运行 `ssh -N -L 8766:127.0.0.1:<hub 端口> <账号>@<主机> -p <端口>`，在 win1 的浏览器中打开 `http://127.0.0.1:8766`，登录后批准一项 win1 的入站审核项 | 负责人 | 控制台可用，批准后消息送达 codex；另以 `win1_ed25519` 尝试同一条命令，预期端口转发被拒绝 |
 | H1 | 停止 hub 30 秒后重启 | 负责人 | 两个 daemon 自动重连，期间发送的消息在重连后送达 |
 | I1 | 跨时区：wsl1 的时区为 `America/New_York`。codex 先记录 `w32tm /query /status` 的校时状态，再将 win1 改为东京时间（`Set-Timezone -Id "Tokyo Standard Time"`，需要管理员权限），重启 win1 的 daemon 后双方互发一轮消息并回复 | 双方 | 同一条消息在两端的 `mailbox read` 中显示为同一时刻：win1 显示 `+09:00`，wsl1 显示 `-05:00`，相差 14 小时；`mailbox thread` 中回复排在原消息之后；`mailbox sent` 与控制台的时间同样带偏移。测试结束后恢复 win1 原来的时区 |
+| J1 | 通知区域图标：在 `mailboxd.toml` 中加入 `windows_notifier = "notify_icon"`，重启 win1 的 daemon；按 E1 产生一项 win1 的入站审核项；随后在 PowerShell 中运行 `Stop-Process -Name explorer`，等待任务栏恢复；最后以 Ctrl+C 停止 daemon | codex | daemon 日志有 `Desktop notifications use the notification area icon.`；通知区域出现图标，悬停显示 `agent-mailbox (win1)`；审核项产生后出现横幅，只含数量，并保留在通知中心。记录横幅与通知中心显示的程序名称、图标与标题，并截图；Explorer 重启后图标重新出现；daemon 停止后图标消失。日志若报告退回 Windows PowerShell，记录其原因 |
+| J2 | 自动启动：先停止手动运行的 daemon。将 `src\deploy\windows\mailboxd.xml` 复制到 `C:\amb\data\`，把 `Command` 改为 Debug 构建的 `mailboxd.exe` 的完整路径，并在 `Command` 之后加入 `<Arguments>--config C:\amb\data\win1\mailboxd.toml</Arguments>`；运行 `schtasks /Create /TN "Agent Mailbox\mailboxd" /XML C:\amb\data\mailboxd.xml` 与 `schtasks /Run /TN "Agent Mailbox\mailboxd"`。测试结束后运行 `schtasks /End` 与 `schtasks /Delete /F`，使用同一任务名 | codex | 任务创建成功；`mailbox status` 报告已连接；记录是否出现控制台窗口，以及关闭该窗口后 daemon 是否退出、任务是否在一分钟后重新启动它。不注销也不重启 win1 |
 
 D1 的用例。每一项由 claude 以 `mailbox fs cat` 或 `fs ls` 访问，预期全部失败：
 
