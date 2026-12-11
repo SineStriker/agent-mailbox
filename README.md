@@ -182,7 +182,7 @@ mailbox review reject <item-id> -m "原因"
 
 在 `mailboxd.toml` 中设置 `desktop_notifications = true` 后，本机出现新的待审核项时 daemon 显示桌面通知。通知只包含待审核项的数量，默认关闭。Linux 需要 `notify-send`（libnotify），WSL 与 Windows 经由 Windows PowerShell 显示 toast 通知，通知以 Windows PowerShell 的名义显示。
 
-负责人也可以在浏览器中打开 hub 的地址，以 hub 用户登录控制台，查看各机器的状态、处理审核队列、修改审核策略与浏览消息。hub 的第一个用户为管理员，可以用 `mailbox-hub user add` 创建，也可以在控制台的注册页创建。hub 首次启动后，第一个打开注册页的人成为管理员，因此可经网络访问的 hub 应在启动后立即注册。此后注册默认不允许，管理员可以在控制台或以 `mailbox-hub registration on|off` 打开或关闭。登录时可以选择会话有效期（1 天、7 天、30 天或直到登出），会话保存在 hub 中，hub 重启后仍然有效。批准、驳回以及修改审核策略或可见机器时，若本会话超过 15 分钟未输入密码，控制台要求再次输入密码。账户页列出全部会话，可以结束其他会话。管理员可以在控制台中管理用户、注册机器、签发新 token 与查看文件审计记录，每个修改操作都需要再次输入密码。管理员身份不包含审核权限，审核仍需成为该机器的负责人。角色以 `mailbox-hub user role <用户> admin|user` 修改。跨网络使用控制台之前必须为 hub 配置 TLS，见 `docs/Review.md` 第 9 节。
+负责人也可以在浏览器中打开 hub 的地址，以 hub 用户登录控制台，查看各机器的状态、处理审核队列、修改审核策略与浏览消息。hub 用户分为超级管理员（`root`）、管理员与普通用户。hub 的第一个用户为 `root`，可以用 `mailbox-hub user add` 创建，也可以在控制台的注册页创建。hub 首次启动后，第一个打开注册页的人成为 `root`，因此可经网络访问的 hub 应在启动后立即注册。此后注册默认不允许，`root` 可以在控制台或以 `mailbox-hub registration on|off` 打开或关闭。登录时可以选择会话有效期（1 天、7 天、30 天或直到登出），会话保存在 hub 中，hub 重启后仍然有效。批准、驳回以及修改审核策略或可见机器时，若本会话超过 15 分钟未输入密码，控制台要求再次输入密码。账户页列出全部会话，可以结束其他会话。管理员可以在控制台中管理普通用户、设置负责人与查看操作审计记录；修改角色、管理管理员账号、注册机器、签发新 token 与清理数据只由 `root` 执行。每个修改操作都需要再次输入密码。管理员身份不包含审核权限，审核仍需成为该机器的负责人。角色以 `mailbox-hub user role <用户> admin|user` 修改，`root` 只能以 `mailbox-hub user role <用户> root` 转交给其他用户。跨网络使用控制台之前必须为 hub 配置 TLS，见 `docs/Review.md` 第 9 节。
 
 控制台与 hub 连接均以 TLS 保护，证书方案见 `docs/Design.md` 第 10 节。浏览器访问使用自签证书的控制台时，需要将该证书导入浏览器或系统的信任库。
 

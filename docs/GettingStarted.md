@@ -34,10 +34,10 @@ dotnet publish AgentMailbox.Cli -c Release -o <安装目录>/cli
 
 ## 3. 注册机器
 
-机器由管理员注册，有两种方式：
+机器由 hub 的超级管理员（`root`）注册，有两种方式：
 
-- **token**：管理员在控制台的"全部机器"页注册机器，页面显示一次 token。将 token 保存到本机的 `~/.config/agent-mailbox/token`，权限为 `0600`。hub 只保存其哈希，token 丢失后由管理员重新签发。
-- **SSH**：本机生成一对专用密钥（不要使用用户的默认密钥），将公钥交给管理员，由管理员注册并写入 hub 主机的 `authorized_keys`。该公钥只能启动 relay，无法登录 hub 主机。
+- **token**：`root` 在控制台的"全部机器"页注册机器，页面显示一次 token。将 token 保存到本机的 `~/.config/agent-mailbox/token`，权限为 `0600`。hub 只保存其哈希，token 丢失后由 `root` 重新签发。
+- **SSH**：本机生成一对专用密钥（不要使用用户的默认密钥），将公钥交给 `root`，由 `root` 注册，再由 hub 主机的管理者写入 `authorized_keys`。该公钥只能启动 relay，无法登录 hub 主机。
 
 管理员同时在该机器的负责人中加入组员的账号。成为负责人之后，组员可以在控制台中看到该机器、修改其审核策略并处理其审核项。
 

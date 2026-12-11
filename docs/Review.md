@@ -125,7 +125,7 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `POST /api/confirm` | `{"password"}`，重新确认当前会话的密码 | 204 |
 | `GET /api/sessions` | 当前用户的全部会话，含 `id`、`created_at`、`last_seen`、`expires_at`（永久时省略）、`client` 与 `current` | 200 |
 | `POST /api/sessions/{id}/remove` | 无，结束当前用户的一个会话 | 204 |
-| `GET /api/session` | 当前用户、其显示名称、负责的机器与是否为管理员 | 200 |
+| `GET /api/session` | 当前用户、其显示名称、负责的机器、角色（`role`）与是否为管理员（`admin`，`root` 与 `admin` 均为 true） | 200 |
 | `GET /api/review/items` | 当前用户负责的所有机器的待审项，格式与 `review.response` 的 `entries` 相同 | 200 |
 | `POST /api/review/items/{id}/approve` | 可选 `{"subject", "body"}`，二者均省略时按原内容批准 | 204 |
 | `POST /api/review/items/{id}/reject` | 可选 `{"comment"}` | 204 |
@@ -145,27 +145,34 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 - 与终端审核命令不同，控制台可以处理当前用户负责的所有机器的审核项。
 - 所有 API 响应带有 `Cache-Control: no-store`。请求体不超过 4 MiB。`/api` 下未定义的路径返回 404 与 `not_found`。
 
-### 8.1 管理员与公共接口
+### 8.1 角色与公共接口
 
-- **角色**：hub 用户的角色为 `admin`（管理员）或 `user`（普通用户）。hub 创建的第一个用户自动成为管理员，无论该用户由 `mailbox-hub user add` 创建还是在控制台注册；已有数据库升级时，创建时间最早的用户成为管理员。角色可以由 hub 主机上的 `mailbox-hub user role <用户> admin|user` 修改，也可以由管理员在控制台中修改。控制台中，管理员可以将普通用户设为管理员，也可以将其他管理员降为普通用户，但不能修改自己的角色，因此 hub 始终至少有一个管理员。`mailbox-hub user list` 显示角色。
+- **角色**：hub 用户的角色为 `root`（超级管理员）、`admin`（管理员）或 `user`（普通用户），级别依次降低。下文的"管理员"包括 `root` 与 `admin`，另有说明的除外。
+  - hub 有且只有一个 `root`。hub 创建的第一个用户成为 `root`，无论该用户由 `mailbox-hub user add` 创建还是在控制台注册。已有数据库升级时，创建时间最早的 `admin` 成为 `root`；没有 `admin` 时，创建时间最早的用户成为 `root`。
+  - 控制台中只有 `root` 可以修改角色：将普通用户设为 `admin`，或将 `admin` 降为普通用户。控制台不能将任何用户设为 `root`，也不能修改 `root` 的角色。
+  - `root` 只能在 hub 主机上以 `mailbox-hub user role <用户> root` 转交，原 `root` 同时成为 `admin`。`mailbox-hub user role` 不能将 `root` 直接改为其他角色，`mailbox-hub user remove` 不能删除 `root`，须先转交。
+  - 设计理由：转交 `root` 只在 hub 主机上进行，以 hub 的系统用户身份为前提。若控制台可以转交，`root` 的密码泄露即导致 `root` 的控制权丢失且无法在控制台中收回；需要转交的场合（`root` 遗忘密码、负责人离开）通常也无法使用控制台。
+  - `mailbox-hub user list` 显示角色。
 - **用户资料**：每个用户另有显示名称、分组、备注与启用状态，均不影响权限与审核。
-  - 显示名称：至多 64 个字符，不含控制字符，界面中与用户名一同显示；登录仍使用用户名。为空时界面显示用户名。管理员可以修改任何用户的显示名称，用户可以在 `/console/account` 中修改自己的显示名称。
+  - 显示名称：至多 64 个字符，不含控制字符，界面中与用户名一同显示；登录仍使用用户名。为空时界面显示用户名。管理员可以修改级别低于自己的用户的显示名称，用户可以在 `/console/account` 中修改自己的显示名称。
   - 分组：至多 32 个字符，取自 `a-z 0-9 -`，可以为空，用于在用户列表中标记与筛选。
   - 备注：至多 500 个字符，只对管理员显示。
-  - 启用状态：停用的用户不能登录控制台，不能通过终端审核命令验证身份，其全部控制台会话立即结束；负责关系与历史记录保留，重新启用后恢复。停用的用户登录时得到与密码错误相同的 401，以免泄露账户状态。管理员不能停用自己，也不能停用其他管理员，须先将其降为普通用户。
-- **管理员的权限范围**：管理员管理用户、机器、负责关系，并查看全部消息与操作审计记录。管理员身份不授予审核权限：审核项与策略仍然只对负责人可见。管理员需要审核某台机器时，须先将自己设为该机器的负责人，该操作写入 hub 日志。
+  - 启用状态：停用的用户不能登录控制台，不能通过终端审核命令验证身份，其全部控制台会话立即结束；负责关系与历史记录保留，重新启用后恢复。停用的用户登录时得到与密码错误相同的 401，以免泄露账户状态。停用的规则见下文的"用户的保护"。
+- **管理员的权限范围**：`admin` 管理普通用户与负责关系，并查看全部机器、全部消息与操作审计记录。以下操作只有 `root` 可以执行：修改角色；对 `admin` 账号的修改、重设密码、停用与删除；注册机器、签发新 token 与删除机器；修改"允许注册"；数据页面的全部操作（`/api/admin/data` 下的接口）。`admin` 调用这些接口时返回 403 与 `access_denied`。
+  - 设计理由：参照 new-api 的 Root 与 Admin 的划分。机器的 token 与公钥等同于机器的凭证，清理数据不可撤销，二者只由 `root` 处理。管理员之间不能互相降级或停用，任何一个 `admin` 都不能独占管理权。
+- **审核权限**：管理员身份不授予审核权限：审核项与策略仍然只对负责人可见。管理员需要审核某台机器时，须先将自己设为该机器的负责人，该操作写入 hub 日志。
 - **二次验证**：管理员的每个修改操作都在请求体的 `password` 字段中携带当前用户的密码，hub 校验后才执行，与终端审核命令相同，不依赖会话。密码错误返回 401 与 `unauthorized`，并计入登录失败锁定。
-- **管理员账号的保护**：控制台中，管理员不能删除自己，不能删除、停用其他管理员，也不能重设其他管理员的密码。需要对其他管理员执行这些操作时，先将其降为普通用户。
-- 非管理员访问 `/api/admin` 下的接口时返回 403 与 `access_denied`。hub 在每个请求时从数据库读取角色，因此 `mailbox-hub user role` 的修改对已登录的会话立即生效。
+- **用户的保护**：控制台中，修改资料、重设密码、停用与删除另一个用户时，当前用户的级别必须严格高于该用户，否则返回 403 与 `access_denied`。管理员不能在 `/api/admin` 下停用、删除自己或重设自己的密码；自己的密码与显示名称在 `/console/account` 中修改。因此 `root` 在控制台中不能被修改角色、停用或删除。
+- 普通用户访问 `/api/admin` 下的接口时返回 403 与 `access_denied`。hub 在每个请求时从数据库读取角色，因此 `mailbox-hub user role` 的修改对已登录的会话立即生效。
 - 新建的用户或机器已存在时返回 409 与 `already_exists`；名称、密码长度或公钥格式不符时返回 400 与 `invalid_request`。
 - **注册**：控制台提供注册页 `/register`，注册接口不需要会话，但同样要求请求头 `X-Mailbox-Console`。
-  - hub 没有任何用户时，注册始终可用，注册者成为管理员。
-  - hub 已有用户时，只有管理员打开"允许注册"后才可用，注册者为普通用户。"允许注册"默认不打开。普通用户不负责任何机器，因此在管理员将其设为负责人之前看不到任何机器与消息。
-  - 是否可注册的判断与用户的写入在同一事务中完成。多个并发的首次注册只有一个成为管理员，其余按"允许注册"的设置处理。
+  - hub 没有任何用户时，注册始终可用，注册者成为 `root`。
+  - hub 已有用户时，只有 `root` 打开"允许注册"后才可用，注册者为普通用户。"允许注册"默认不打开。普通用户不负责任何机器，因此在管理员将其设为负责人之前看不到任何机器与消息。
+  - 是否可注册的判断与用户的写入在同一事务中完成。多个并发的首次注册只有一个成为 `root`，其余按"允许注册"的设置处理。
   - 不可注册时返回 403 与 `access_denied`。用户名与密码的规则与新建用户相同。注册成功不创建会话，注册者随后登录。
   - 每次注册都计算密码哈希，因此 hub 全局每分钟最多受理 10 次注册请求，超过时返回 429 与 `rate_limited`。
-  - hub 首次启动并可经网络访问时，第一个打开注册页的人成为管理员。部署者应在启动后立即注册，或在启动前以 `mailbox-hub user add` 创建管理员。
-- **允许注册**：管理员在 `/console/admin/users` 中打开或关闭，hub 主机上以 `mailbox-hub registration on|off|status` 完成相同的操作。设置保存在 hub 的数据库中，修改写入 hub 日志。
+  - hub 首次启动并可经网络访问时，第一个打开注册页的人成为 `root`。部署者应在启动后立即注册，或在启动前以 `mailbox-hub user add` 创建 `root`。
+- **允许注册**：`root` 在 `/console/admin/users` 中打开或关闭，hub 主机上以 `mailbox-hub registration on|off|status` 完成相同的操作。设置保存在 hub 的数据库中，修改写入 hub 日志。
 
 | 方法与路径 | 内容 | 成功时 |
 |---|---|---|
@@ -181,18 +188,18 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `POST /api/admin/users/{name}/password` | `{"new_password", "password"}` | 204 |
 | `POST /api/admin/users/{name}/remove` | `{"password"}` | 204 |
 | `PUT /api/admin/users/{name}` | `{"display_name", "group", "note", "password"}`，替换三项资料 | 200，返回该用户 |
-| `POST /api/admin/users/{name}/role` | `{"role", "password"}`，`role` 为 `admin` 或 `user`。修改自己的角色返回 403 与 `access_denied` | 200，返回该用户 |
-| `POST /api/admin/users/{name}/enabled` | `{"enabled", "password"}`。停用自己或其他管理员返回 403 与 `access_denied` | 200，返回该用户 |
+| `POST /api/admin/users/{name}/role` | `{"role", "password"}`，`role` 为 `admin` 或 `user`。只有 `root` 可用；修改自己的角色返回 403 与 `access_denied` | 200，返回该用户 |
+| `POST /api/admin/users/{name}/enabled` | `{"enabled", "password"}`。停用或启用自己、级别不低于自己的用户返回 403 与 `access_denied` | 200，返回该用户 |
 | `PUT /api/profile` | `{"display_name"}`，修改当前用户的显示名称，不需要密码 | 200，返回 `{"display_name"}` |
 | `GET /api/admin/settings` | hub 的设置，目前只有 `registration`（是否允许注册） | 200，返回 `{"registration"}` |
-| `PUT /api/admin/settings` | `{"registration", "password"}` | 200，返回保存后的设置 |
+| `PUT /api/admin/settings` | `{"registration", "password"}`。只有 `root` 可用 | 200，返回保存后的设置 |
 | `GET /api/admin/machines` | 全部机器，含在线状态、注册时间、负责人、待审数量与 `ssh`。以公钥注册的机器，`ssh` 为其公钥行的状态，取值见 `docs/Design.md` 第 10 节，hub 无法读取 `authorized_keys` 时为 `unknown`；以 token 注册且没有 relay 行的机器省略该字段。一台机器有多项结果时，`ssh` 按 `shell_access`、`unrestricted`、`mismatch`、`missing`、`unverified`、`installed` 的顺序取第一项。`orphan` 与 `other_hub` 不属于任何已注册机器，只由 `mailbox-hub machine keys` 报告 | 200 |
-| `POST /api/admin/machines` | `{"id", "ssh_key", "password"}`，`ssh_key` 可选 | 201，返回 `{"token"}` 或 `{"authorized_key"}`，只返回一次 |
-| `POST /api/admin/machines/{id}/token` | `{"password"}`，签发新 token，旧 token 立即失效，当前连接断开 | 200，返回 `{"token"}` |
-| `POST /api/admin/machines/{id}/remove` | `{"password"}`，删除机器并断开其连接 | 204 |
+| `POST /api/admin/machines` | `{"id", "ssh_key", "password"}`，`ssh_key` 可选。只有 `root` 可用 | 201，返回 `{"token"}` 或 `{"authorized_key"}`，只返回一次 |
+| `POST /api/admin/machines/{id}/token` | `{"password"}`，签发新 token，旧 token 立即失效，当前连接断开。只有 `root` 可用 | 200，返回 `{"token"}` |
+| `POST /api/admin/machines/{id}/remove` | `{"password"}`，删除机器并断开其连接。只有 `root` 可用 | 204 |
 | `POST /api/admin/machines/{id}/owners` | `{"user", "password"}` | 204 |
 | `POST /api/admin/machines/{id}/owners/{user}/remove` | `{"password"}` | 204 |
-| `GET /api/admin/data` | 数据概况：消息数、操作审计记录数、写入请求数、数据库文件的字节数，以及保留设置 | 200，返回 `{"messages", "audit_records", "file_writes", "database_bytes", "message_retention_days", "audit_retention_days"}` |
+| `GET /api/admin/data` | 只有 `root` 可用，`/api/admin/data` 下的其他接口相同。数据概况：消息数、操作审计记录数、写入请求数、数据库文件的字节数，以及保留设置 | 200，返回 `{"messages", "audit_records", "file_writes", "database_bytes", "message_retention_days", "audit_retention_days"}` |
 | `GET /api/admin/data/cleanup` | 参数 `before`（带 UTC 偏移的时刻）。返回早于该时刻、可以清理的记录数，不删除 | 200，返回 `{"messages", "audit_records", "file_writes"}` |
 | `POST /api/admin/data/cleanup` | `{"before", "messages", "audit", "password"}`，`messages` 与 `audit` 为布尔值，选择清理的类别 | 200，返回实际删除的记录数，格式同上 |
 | `PUT /api/admin/data/retention` | `{"message_retention_days", "audit_retention_days", "password"}`，取值为 `null`（不自动清理）或 7 至 3650 | 200，返回数据概况 |
@@ -212,16 +219,16 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 页面分为站点页面与控制台页面两类。
 
 - **顶栏**：所有页面共用。左侧为名称与站点级入口"主页""控制台""关于"；右侧为深色模式开关、语言菜单，以及未登录时的"登录"按钮或已登录时的账户菜单（账户、退出登录）。
-- **左侧栏**：只在控制台页面显示，列出控制台的业务页面，分为"工作区"（概览、审核、消息）与"管理"（用户、全部机器、审计、数据）两组，"管理"组只对管理员显示。审核项旁显示当前用户的待审数量。左侧栏可以折叠，窄屏时默认折叠。
+- **左侧栏**：只在控制台页面显示，列出控制台的业务页面，分为"工作区"（概览、审核、消息）与"管理"（用户、全部机器、审计、数据）两组，"管理"组只对管理员显示，其中"数据"只对 `root` 显示。审核项旁显示当前用户的待审数量。左侧栏可以折叠，窄屏时默认折叠。
 - **深色模式**：首次访问时跟随系统设置，切换后保存在浏览器的 localStorage 中。
 - 控制台页面的旧路径（不带 `/console` 前缀）重定向到新路径。
 
 | 路径 | 内容 |
 |---|---|
-| `/` | 欢迎页，不需要登录：介绍 agent-mailbox 的功能与安全约束。未登录时提供登录入口，可注册时提供注册入口，hub 尚无用户时提示创建第一个管理员；已登录时提供进入控制台的入口 |
+| `/` | 欢迎页，不需要登录：介绍 agent-mailbox 的功能与安全约束。未登录时提供登录入口，可注册时提供注册入口，hub 尚无用户时提示创建 `root`；已登录时提供进入控制台的入口 |
 | `/about` | 关于，不需要登录：项目说明与许可证 |
 | `/login` | 登录。登录后返回 `next` 参数指定的页面，该参数只接受本站路径，默认为 `/console`。可注册时显示注册页的链接 |
-| `/register` | 注册。hub 尚无用户时说明注册者将成为管理员 |
+| `/register` | 注册。hub 尚无用户时说明注册者将成为 `root` |
 | `/console` | 当前用户负责的机器、在线状态与待审数量 |
 | `/console/review` | 审核队列：查看、批准、编辑后批准、驳回。未在编辑或驳回时每 10 秒刷新 |
 | `/console/machines/<机器>?tab=policy` | 以表单查看与修改该机器的策略：出站与入站各一张有序规则表，每条规则以下拉框或输入框设置匹配条件与处理方式，可上移、下移与删除，另有无规则匹配时的默认处理。页面可切换为 JSON 编辑，两种视图编辑同一份策略；无法以表单显示的 JSON 不能切回表单。保存时提交完整的策略 JSON，由 hub 校验 |
@@ -230,9 +237,9 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `/console/messages/<ID>` | 单条消息与各收件人的状态 |
 | `/console/account` | 修改当前用户的显示名称与密码，查看与结束该用户的会话 |
 | `/console/admin/users` | 管理员：用户列表（可按分组与关键词筛选）、新建、编辑资料、修改角色、启用与停用、重设密码、删除，以及"允许注册"的开关 |
-| `/console/admin/machines` | 管理员：机器列表、注册、签发新 token、删除、负责人 |
+| `/console/admin/machines` | 管理员：机器列表与负责人；注册、签发新 token 与删除只对 `root` 显示 |
 | `/console/admin/audit` | 管理员：操作审计记录，可按机器、agent 与操作筛选，分页显示 |
-| `/console/admin/data` | 管理员：数据保留与清理，见 8.4 节 |
+| `/console/admin/data` | `root`：数据保留与清理，见 8.4 节 |
 
 列表页以页码翻页，不使用"加载更多"。每页条数可选 20、50 与 100，默认 20，页码与每页条数保留在页面地址的查询参数中，刷新与后退时保持当前页。用户与机器的接口返回全部记录，由控制台在本地分页；消息与审计记录由 hub 分页。修改筛选条件时回到第一页。
 
@@ -246,13 +253,13 @@ hub 的所有响应带有以下安全响应头：内容安全策略 `default-src
 
 ### 8.4 数据保留与清理
 
-hub 保存的消息与操作审计记录持续增长。管理员可以在 `/console/admin/data` 中手动清理早于某一时刻的记录，也可以设置保留天数，由 hub 自动清理。
+hub 保存的消息与操作审计记录持续增长。`root` 可以在 `/console/admin/data` 中手动清理早于某一时刻的记录，也可以设置保留天数，由 hub 自动清理。
 
 - **可以清理的消息**：提交时间早于截止时刻，每位收件人的状态均为 `delivered`、`read`、`failed` 或 `rejected` 且发送方已收到该状态的回执，并且没有待处理的审核项。仍在排队、审核或等待投递的消息不清理。清理同时删除该消息的收件人状态、副本、审核项与搜索索引。各机器 daemon 中的消息与导出文件不受影响。
 - **可以清理的操作记录**：时间早于截止时刻的操作审计记录，以及状态为 `done`、`rejected` 或 `expired`、结束时间早于截止时刻的写入请求及其审核项。
-- **手动清理**：页面显示数据概况。管理员选择"30 天以前""90 天以前""一年以前"或自定义日期，以及清理的类别，页面先显示将删除的记录数，确认并输入密码后删除。删除不能撤销。
+- **手动清理**：页面显示数据概况。`root` 选择"30 天以前""90 天以前""一年以前"或自定义日期，以及清理的类别，页面先显示将删除的记录数，确认并输入密码后删除。删除不能撤销。
 - **自动清理**：`message_retention_days` 与 `audit_retention_days` 默认为空，即不自动清理。设置后，hub 在启动时以及此后每 6 小时清理早于保留天数的记录。
-- **压缩**：删除记录不缩小数据库文件。管理员可以执行 `VACUUM` 压缩文件，压缩期间 hub 的其他数据库操作等待其完成。
+- **压缩**：删除记录不缩小数据库文件。`root` 可以执行 `VACUUM` 压缩文件，压缩期间 hub 的其他数据库操作等待其完成。
 - 每次清理与压缩写入 hub 日志，记录执行者（自动清理记为 hub）、截止时刻与删除数量。
 
 ## 9. 待定事项
@@ -260,5 +267,5 @@ hub 保存的消息与操作审计记录持续增长。管理员可以在 `/cons
 1. 已实施：出现新审核项时的桌面通知，默认关闭，见 `docs/Design.md` 7.3 节。
 2. 密码随审核请求经 hub 连接传输，控制台也以密码登录，因此跨网络部署时 hub 连接与控制台都必须使用 TLS。证书方案见 `docs/Design.md` 第 10 节。
 3. 已确定：hub 位于终止 TLS 的反向代理之后时以 `--allow-http` 运行，会话 cookie 始终带有 `Secure`，hub 不信任 `X-Forwarded-Proto` 等转发头。
-4. 已确定：控制台区分管理员与普通用户，第一个用户为管理员，见 8.1 节。
-5. 已确定：控制台提供注册页，第一个注册者为管理员，此后由管理员决定是否允许注册，默认不允许，见 8.1 节。
+4. 已确定：控制台区分 `root`、管理员与普通用户，第一个用户为 `root`，见 8.1 节。
+5. 已确定：控制台提供注册页，第一个注册者为 `root`，此后由 `root` 决定是否允许注册，默认不允许，见 8.1 节。
