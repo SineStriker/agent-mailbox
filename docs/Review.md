@@ -153,7 +153,7 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
   - 分组：至多 32 个字符，取自 `a-z 0-9 -`，可以为空，用于在用户列表中标记与筛选。
   - 备注：至多 500 个字符，只对管理员显示。
   - 启用状态：停用的用户不能登录控制台，不能通过终端审核命令验证身份，其全部控制台会话立即结束；负责关系与历史记录保留，重新启用后恢复。停用的用户登录时得到与密码错误相同的 401，以免泄露账户状态。管理员不能停用自己，也不能停用其他管理员，须先将其降为普通用户。
-- **管理员的权限范围**：管理员管理用户、机器、负责关系，并查看全部消息与文件审计记录。管理员身份不授予审核权限：审核项与策略仍然只对负责人可见。管理员需要审核某台机器时，须先将自己设为该机器的负责人，该操作写入 hub 日志。
+- **管理员的权限范围**：管理员管理用户、机器、负责关系，并查看全部消息与操作审计记录。管理员身份不授予审核权限：审核项与策略仍然只对负责人可见。管理员需要审核某台机器时，须先将自己设为该机器的负责人，该操作写入 hub 日志。
 - **二次验证**：管理员的每个修改操作都在请求体的 `password` 字段中携带当前用户的密码，hub 校验后才执行，与终端审核命令相同，不依赖会话。密码错误返回 401 与 `unauthorized`，并计入登录失败锁定。
 - **管理员账号的保护**：控制台中，管理员不能删除自己，不能删除、停用其他管理员，也不能重设其他管理员的密码。需要对其他管理员执行这些操作时，先将其降为普通用户。
 - 非管理员访问 `/api/admin` 下的接口时返回 403 与 `access_denied`。hub 在每个请求时从数据库读取角色，因此 `mailbox-hub user role` 的修改对已登录的会话立即生效。
@@ -192,7 +192,12 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `POST /api/admin/machines/{id}/remove` | `{"password"}`，删除机器并断开其连接 | 204 |
 | `POST /api/admin/machines/{id}/owners` | `{"user", "password"}` | 204 |
 | `POST /api/admin/machines/{id}/owners/{user}/remove` | `{"password"}` | 204 |
-| `GET /api/admin/audit` | 文件操作审计记录，新的在前。参数：`machine`（发起方或目标机器）、`agent`、`operation`、`offset`、`limit`，含义与 `GET /api/messages` 相同 | 200，返回 `{"items", "total"}` |
+| `GET /api/admin/data` | 数据概况：消息数、操作审计记录数、写入请求数、数据库文件的字节数，以及保留设置 | 200，返回 `{"messages", "audit_records", "file_writes", "database_bytes", "message_retention_days", "audit_retention_days"}` |
+| `GET /api/admin/data/cleanup` | 参数 `before`（带 UTC 偏移的时刻）。返回早于该时刻、可以清理的记录数，不删除 | 200，返回 `{"messages", "audit_records", "file_writes"}` |
+| `POST /api/admin/data/cleanup` | `{"before", "messages", "audit", "password"}`，`messages` 与 `audit` 为布尔值，选择清理的类别 | 200，返回实际删除的记录数，格式同上 |
+| `PUT /api/admin/data/retention` | `{"message_retention_days", "audit_retention_days", "password"}`，取值为 `null`（不自动清理）或 7 至 3650 | 200，返回数据概况 |
+| `POST /api/admin/data/vacuum` | `{"password"}`，压缩数据库文件 | 200，返回数据概况 |
+| `GET /api/admin/audit` | 操作审计记录，新的在前。参数：`machine`（发起方或目标机器）、`agent`、`operation`、`offset`、`limit`，含义与 `GET /api/messages` 相同 | 200，返回 `{"items", "total"}` |
 
 - **分页**：消息与审计记录按页读取。`offset` 与 `limit` 指定一页，响应中的 `total` 用于计算页数。两次请求之间到达的新记录排在最前，因此翻页时同一条记录可能在相邻两页各出现一次；控制台不以此为错误。`offset` 为负数或不是整数时返回 400 与 `invalid_request`，超出总数时返回空的 `items`。
 - **消息的可见范围**：普通用户只能看到发送方机器或任一收件方机器由自己负责的消息；管理员可以看到全部消息。不可见的消息返回 404 与 `not_found`。
@@ -207,7 +212,7 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 页面分为站点页面与控制台页面两类。
 
 - **顶栏**：所有页面共用。左侧为名称与站点级入口"主页""控制台""关于"；右侧为深色模式开关、语言菜单，以及未登录时的"登录"按钮或已登录时的账户菜单（账户、退出登录）。
-- **左侧栏**：只在控制台页面显示，列出控制台的业务页面，分为"工作区"（概览、审核、消息）与"管理"（用户、全部机器、审计）两组，"管理"组只对管理员显示。审核项旁显示当前用户的待审数量。左侧栏可以折叠，窄屏时默认折叠。
+- **左侧栏**：只在控制台页面显示，列出控制台的业务页面，分为"工作区"（概览、审核、消息）与"管理"（用户、全部机器、审计、数据）两组，"管理"组只对管理员显示。审核项旁显示当前用户的待审数量。左侧栏可以折叠，窄屏时默认折叠。
 - **深色模式**：首次访问时跟随系统设置，切换后保存在浏览器的 localStorage 中。
 - 控制台页面的旧路径（不带 `/console` 前缀）重定向到新路径。
 
@@ -226,11 +231,29 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `/console/account` | 修改当前用户的显示名称与密码，查看与结束该用户的会话 |
 | `/console/admin/users` | 管理员：用户列表（可按分组与关键词筛选）、新建、编辑资料、修改角色、启用与停用、重设密码、删除，以及"允许注册"的开关 |
 | `/console/admin/machines` | 管理员：机器列表、注册、签发新 token、删除、负责人 |
-| `/console/admin/audit` | 管理员：文件操作审计记录，可按机器、agent 与操作筛选，分页显示 |
+| `/console/admin/audit` | 管理员：操作审计记录，可按机器、agent 与操作筛选，分页显示 |
+| `/console/admin/data` | 管理员：数据保留与清理，见 8.4 节 |
 
 列表页以页码翻页，不使用"加载更多"。每页条数可选 20、50 与 100，默认 20，页码与每页条数保留在页面地址的查询参数中，刷新与后退时保持当前页。用户与机器的接口返回全部记录，由控制台在本地分页；消息与审计记录由 hub 分页。修改筛选条件时回到第一页。
 
 hub 的所有响应带有以下安全响应头：内容安全策略 `default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`，以及 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`。消息正文与主题只作为文本显示。
+
+### 8.3 消息搜索
+
+`GET /api/messages` 的 `text` 参数为子串匹配，ASCII 字母不区分大小写，匹配范围为主题、正文、发件人、收件人与抄送。hub 为每条消息在 FTS5 全文索引中保存上述文本，索引使用 trigram 分词器：不少于 3 个字符的查询经由索引执行，更短的查询逐条扫描索引中的文本，均不读取消息本身。hub 在保存消息时写入索引；没有索引的旧数据库在 hub 启动时补建。
+
+- 设计理由：trigram 索引支持中文等不以空格分词的文本，并保持原有的子串语义，用户不需要学习查询语法。FTS5 包含在 Microsoft.Data.Sqlite 自带的 SQLite 中，不引入新的依赖。
+
+### 8.4 数据保留与清理
+
+hub 保存的消息与操作审计记录持续增长。管理员可以在 `/console/admin/data` 中手动清理早于某一时刻的记录，也可以设置保留天数，由 hub 自动清理。
+
+- **可以清理的消息**：提交时间早于截止时刻，每位收件人的状态均为 `delivered`、`read`、`failed` 或 `rejected`，并且没有待处理的审核项。仍在排队、审核或等待投递的消息不清理。清理同时删除该消息的收件人状态、副本、审核项与搜索索引。各机器 daemon 中的消息与导出文件不受影响。
+- **可以清理的操作记录**：时间早于截止时刻的操作审计记录，以及状态为 `done`、`rejected` 或 `expired`、结束时间早于截止时刻的写入请求及其审核项。
+- **手动清理**：页面显示数据概况。管理员选择"30 天以前""90 天以前""一年以前"或自定义日期，以及清理的类别，页面先显示将删除的记录数，确认并输入密码后删除。删除不能撤销。
+- **自动清理**：`message_retention_days` 与 `audit_retention_days` 默认为空，即不自动清理。设置后，hub 在启动时以及此后每 6 小时清理早于保留天数的记录。
+- **压缩**：删除记录不缩小数据库文件。管理员可以执行 `VACUUM` 压缩文件，压缩期间 hub 的其他数据库操作等待其完成。
+- 每次清理与压缩写入 hub 日志，记录执行者（自动清理记为 hub）、截止时刻与删除数量。
 
 ## 9. 待定事项
 
