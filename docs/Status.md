@@ -29,7 +29,6 @@ M1（基本收发）、M2（审核）、M3（只读文件操作）、M4（写入
 | 控制台：主页、侧栏导航、深色模式 | 已实现 | `docs/Review.md` 8.2 节 |
 | 控制台：用户资料、角色修改、停用用户、机器详情标签页 | 已实现 | `docs/Review.md` 8.1、8.2 节 |
 | 自动启动的模板（systemd、launchd、任务计划程序） | 暂未完成，模板未实测 | `docs/Autostart.md` |
-| Windows 通知区域图标（`windows_notifier = "notify_icon"`） | 原型，默认关闭，未在 Windows 上实测 | `docs/Design.md` 7.3 节，`docs/WindowsTest.md` J1 |
 | 消息的全文搜索（FTS5 trigram 索引） | 已实现 | `docs/Review.md` 8.3 节 |
 | 消息与操作记录的保留策略、手动清理、数据库压缩与控制台的数据页面 | 已实现，自动清理默认关闭 | `docs/Review.md` 8.4 节 |
 
@@ -60,12 +59,6 @@ M1（基本收发）、M2（审核）、M3（只读文件操作）、M4（写入
 - 以 SSH 公钥注册机器的功能在 Windows 上的 hub 中不可用：强制命令不能包含 Windows 路径中的反斜杠。
 
 ## 待办
-
-按顺序：
-
-1. 在 win1 上实测通知区域图标（`docs/WindowsTest.md` J1），据结果决定 `windows_notifier` 的默认值。
-
-其他：
 
 - 自动启动的完成，暂缓：在各平台上实测模板（包括 `docs/WindowsTest.md` J2），解决 Windows 上的控制台窗口问题，决定是否以 `AppHostDotNetSearch` 免去 `DOTNET_ROOT`，见 `docs/Autostart.md` 第 7 节。
 - 使用文档站点（VitePress）与控制台中的链接，暂缓。
