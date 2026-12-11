@@ -338,8 +338,19 @@ internal sealed partial class MailboxCommands
     }
 
     /// <summary>
-    /// Formats <paramref name="time"/> in local time for display.
+    /// Formats <paramref name="time"/> in local time with the UTC offset, for example <c>2026-12-10 17:00 +09:00</c>.
     /// </summary>
-    internal static string Date(DateTimeOffset time) =>
-        time.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+    /// <remarks>
+    /// The offset is shown because agents copy displayed times into messages for machines in other time zones.
+    /// </remarks>
+    /// <param name="time">The time.</param>
+    /// <param name="zone">The time zone of the display. The default is the local time zone.</param>
+    internal static string Date(DateTimeOffset time, TimeZoneInfo? zone = null) =>
+        TimeZoneInfo.ConvertTime(time, zone ?? TimeZoneInfo.Local).ToString("yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Formats <paramref name="time"/> like <see cref="Date"/>, with seconds.
+    /// </summary>
+    internal static string DateWithSeconds(DateTimeOffset time, TimeZoneInfo? zone = null) =>
+        TimeZoneInfo.ConvertTime(time, zone ?? TimeZoneInfo.Local).ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture);
 }

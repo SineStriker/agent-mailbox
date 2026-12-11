@@ -64,7 +64,7 @@ internal sealed partial class MailboxCommands
 
         _out.WriteLine($"command:    {string.Join(' ', command.Arguments.Select(Quote))}");
         _out.WriteLine($"directory:  {command.WorkingDirectory}");
-        _out.WriteLine($"registered: {command.RegisteredAt.ToLocalTime():yyyy-MM-dd HH:mm:ss}");
+        _out.WriteLine($"registered: {DateWithSeconds(command.RegisteredAt)}");
         return 0;
     }
 

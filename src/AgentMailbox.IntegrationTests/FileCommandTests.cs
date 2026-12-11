@@ -57,7 +57,7 @@ public sealed class FileCommandTests : IAsyncLifetime
         string[] lines = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(2, lines.Length);
         Assert.StartsWith("-", lines[0], StringComparison.Ordinal);
-        Assert.Matches(@"^- +44 \d{4}-\d{2}-\d{2} \d{2}:\d{2} src/train\.py$", lines[0]);
+        Assert.Matches(@"^- +44 \d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2} src/train\.py$", lines[0]);
         Assert.EndsWith("src/train.py", lines[0], StringComparison.Ordinal);
     }
 

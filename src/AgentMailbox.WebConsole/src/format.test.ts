@@ -43,8 +43,32 @@ describe('formatTime', () => {
     expect(formatTime('not a time')).toBe('not a time')
   })
 
-  it('formats as YYYY-MM-DD HH:MM', () => {
-    expect(formatTime('2026-03-04T05:06:00Z')).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
+  it('formats as YYYY-MM-DD HH:MM with the UTC offset', () => {
+    expect(formatTime('2026-03-04T05:06:00Z')).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2}$/)
+  })
+
+  it.each([
+    ['Asia/Tokyo', '2026-03-04 14:06 +09:00'],
+    ['America/New_York', '2026-03-04 00:06 -05:00'],
+    ['America/New_York', '2026-07-04 01:06 -04:00', '2026-07-04T05:06:00Z'],
+    ['Asia/Kolkata', '2026-03-04 10:36 +05:30'],
+    ['America/St_Johns', '2026-03-04 01:36 -03:30'],
+    ['UTC', '2026-03-04 05:06 +00:00'],
+  ])('shows the same instant in %s as %s', (zone, expected, iso = '2026-03-04T05:06:00Z') => {
+    // Node applies a change of TZ to later Date calls. The tests run in Node without its type definitions.
+    const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env
+    const previous = env.TZ
+    env.TZ = zone
+    try {
+      expect(formatTime(iso)).toBe(expected)
+    } finally {
+      // Assigning undefined would store the string "undefined".
+      if (previous === undefined) {
+        delete env.TZ
+      } else {
+        env.TZ = previous
+      }
+    }
   })
 })
 

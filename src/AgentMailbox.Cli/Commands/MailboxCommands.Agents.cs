@@ -108,7 +108,7 @@ internal sealed partial class MailboxCommands
         _out.WriteLine($"workdir:         {profile.Workdir ?? "-"}  (not reported)");
         _out.WriteLine($"session:         {profile.Session ?? "-"}  (not reported)");
         _out.WriteLine($"wake:            {(answer.Wake ? "registered" : "none")}");
-        _out.WriteLine($"updated:         {profile.UpdatedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss}");
+        _out.WriteLine($"updated:         {DateWithSeconds(profile.UpdatedAt)}");
         return 0;
     }
 }

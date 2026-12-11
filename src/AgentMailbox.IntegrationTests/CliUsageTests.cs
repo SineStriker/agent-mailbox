@@ -158,4 +158,26 @@ public sealed class CliUsageTests : IAsyncLifetime
         Assert.Equal(0, exitCode);
         Assert.EndsWith("\nfrom stdin", (await ReadAsync("gpu2", "codex", output.ToString().Trim())).TrimEnd(), StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("Asia/Tokyo", "2026-03-04 14:06 +09:00")]
+    [InlineData("America/New_York", "2026-03-04 00:06 -05:00")]
+    [InlineData("Asia/Kolkata", "2026-03-04 10:36 +05:30")]
+    [InlineData("America/St_Johns", "2026-03-04 01:36 -03:30")]
+    public void Date_ShowsSameInstantWithOffsetOfZone(string zone, string expected)
+    {
+        var time = new DateTimeOffset(2026, 3, 4, 5, 6, 0, TimeSpan.Zero);
+
+        Assert.Equal(expected, MailboxCommands.Date(time, TimeZoneInfo.FindSystemTimeZoneById(zone)));
+        Assert.Equal(expected[..16] + ":00" + expected[16..], MailboxCommands.DateWithSeconds(time, TimeZoneInfo.FindSystemTimeZoneById(zone)));
+    }
+
+    [Fact]
+    public void Date_OfTimeWithOtherOffset_IsConvertedToZone()
+    {
+        // A message created in Tokyo and read in New York shows the time of New York.
+        var tokyo = new DateTimeOffset(2026, 3, 4, 14, 6, 0, TimeSpan.FromHours(9));
+
+        Assert.Equal("2026-03-04 00:06 -05:00", MailboxCommands.Date(tokyo, TimeZoneInfo.FindSystemTimeZoneById("America/New_York")));
+    }
 }
