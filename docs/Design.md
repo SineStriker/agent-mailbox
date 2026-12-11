@@ -361,6 +361,15 @@ mailbox wake set --as dsh -- tmux send-keys -t agents:dsh "New mailbox messages 
 - 传输层：帧的内容与顺序与传输方式无关。daemon 与 hub 之间的传输方式由 `hub_url` 的 scheme 选择：`https`、`wss`（以及 loopback 上的 `http`、`ws`）使用 WebSocket，`ssh` 使用 SSH 传输。hub 的路由、审核与文件请求只依赖帧通道，不依赖具体传输。
 - SSH 传输：daemon 以本机的 `ssh` 连接 hub 主机上运行 hub 的专用系统用户（例如 `mailbox`），由 hub 主机的 sshd 完成认证与加密，机器以 SSH 公钥而非 token 认证。
   - 该用户的 `authorized_keys` 中，每台机器的公钥前必须带有 `restrict,command="mailbox-hub relay --machine <机器 ID>"`。`command` 使该公钥只能启动 relay，客户端请求的命令被忽略；`restrict` 关闭端口转发、agent 转发、X11 转发、终端分配与 `~/.ssh/rc`。因此 agent 即使读取到 daemon 的私钥，也只能以该机器的身份收发帧，不能在 hub 主机上执行命令。`mailbox-hub machine add <机器 ID> --ssh-key <公钥文件>` 输出该行，不需要手工编写；输出的行以绝对路径调用 `mailbox-hub`，并以 `--data` 指定 hub 的数据目录，路径以单引号括起，含引号、反斜杠或控制字符的路径被拒绝。以该方式注册的机器不输出 token。sshd 以该用户的登录 shell 执行强制命令，因此该用户需要可用的登录 shell，例如 `/bin/sh`。
+  - **公钥行的检查**：hub 不写入 `authorized_keys`，因为该文件决定谁能登录 hub 主机。以公钥注册机器时，hub 保存公钥的 SHA256 指纹（与 `ssh-keygen -lf` 的输出格式相同），不保存公钥本身。`mailbox-hub machine keys [<机器 ID>] [--file <路径>]` 只读地检查运行该命令的用户的 `~/.ssh/authorized_keys`（或 `--file` 指定的文件），逐项报告以下状态：
+    - `installed`：找到该机器的 relay 行，指纹与注册时一致，带有 `restrict`，`--data` 为当前 hub 的数据目录。
+    - `missing`：该机器以公钥注册，但文件中没有对应的 relay 行。
+    - `mismatch`：有该机器的 relay 行，但公钥指纹与注册时不同。
+    - `orphan`：relay 行所指的机器不存在于当前 hub，例如机器已删除而该行未删除。
+    - `other_hub`：relay 行的 `--data` 指向其他数据目录。
+    - `unrestricted`（危险）：relay 行缺少 `restrict`，该公钥可以进行端口转发或分配终端。
+    - `shell_access`（危险）：某个 relay 行或某台机器注册时的公钥同时出现在没有 `command` 选项的行中。持有私钥的一方可以经该行登录并执行命令，违反第 3 节"机器之间不存在可执行命令的 SSH 或 shell 通道"的约束。
+  - 存在 `installed` 以外的任何状态时，该命令以退出码 1 结束。sshd 的 `AuthorizedKeysFile` 不是默认值时，以 `--file` 指定实际的文件。`mailbox-hub machine list` 在机器 ID 后显示接入方式 `token` 或 `ssh`。
   - `mailbox-hub relay` 是每条 SSH 连接一个的转发进程：从强制命令取得机器 ID，读取 daemon 发送的开场行 `{"protocol":<版本>}`，向 hub 的本机 socket（数据目录下的 `hub.sock`，权限 `0600`）发送 `{"machine":"<机器 ID>","protocol":<版本>}`，之后双向转发字节。relay 不解析帧，不保存状态。daemon 自报的机器 ID 不被接受。
   - hub 启动时删除残留的 `hub.sock` 后重新监听，Windows 上不提供本机 socket。relay 须在 10 秒内发送开场行。hub 从本机 socket 接受连接时，机器不存在或已删除则发送 `unauthorized` 的 `error` 帧后断开，协议版本不符则发送 `unsupported` 的 `error` 帧后断开，否则与 WebSocket 连接相同，先发送 `hello`。relay 无法连接 `hub.sock` 时向 daemon 发送 `hub_unavailable` 的 `error` 帧。daemon 收到 `hello` 中的机器 ID 与 `machine_id` 不符时断开并重试。
   - 帧在 SSH 通道中以 UTF-8 的 JSON 行传输，一行一帧，单帧不超过 4 MiB。保活使用 SSH 的 `ServerAliveInterval`。

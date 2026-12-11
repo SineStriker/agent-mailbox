@@ -169,7 +169,7 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `POST /api/admin/users/{name}/remove` | `{"password"}` | 204 |
 | `GET /api/admin/settings` | hub 的设置，目前只有 `registration`（是否允许注册） | 200，返回 `{"registration"}` |
 | `PUT /api/admin/settings` | `{"registration", "password"}` | 200，返回保存后的设置 |
-| `GET /api/admin/machines` | 全部机器，含在线状态、注册时间、负责人与待审数量 | 200 |
+| `GET /api/admin/machines` | 全部机器，含在线状态、注册时间、负责人、待审数量与 `ssh`。以公钥注册的机器，`ssh` 为其公钥行的状态，取值见 `docs/Design.md` 第 10 节；以 token 注册的机器省略该字段 | 200 |
 | `POST /api/admin/machines` | `{"id", "ssh_key", "password"}`，`ssh_key` 可选 | 201，返回 `{"token"}` 或 `{"authorized_key"}`，只返回一次 |
 | `POST /api/admin/machines/{id}/token` | `{"password"}`，签发新 token，旧 token 立即失效，当前连接断开 | 200，返回 `{"token"}` |
 | `POST /api/admin/machines/{id}/remove` | `{"password"}`，删除机器并断开其连接 | 204 |
