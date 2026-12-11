@@ -1,0 +1,37 @@
+# System unit of mailbox-hub, see docs/Autostart.md.
+# Install: create the system user first, e.g. useradd --system --home-dir /var/lib/agent-mailbox --shell /usr/sbin/nologin mailbox,
+# copy this file to /etc/systemd/system/, adjust the URLs, then run
+#   systemctl daemon-reload
+#   systemctl enable --now mailbox-hub
+# The hub runs as its own system user, so that agents on the same machine cannot modify its database (docs/Design.md section 11.1).
+# For SSH access of daemons the user needs a login shell instead of nologin, see README.md.
+
+[Unit]
+Description=agent-mailbox hub
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=mailbox
+Group=mailbox
+ExecStart=/opt/agent-mailbox/hub/mailbox-hub serve --data /var/lib/agent-mailbox/hub \
+    --urls "https://0.0.0.0:8765;http://127.0.0.1:8766" \
+    --certificate /var/lib/agent-mailbox/hub/tls/hub.crt --key /var/lib/agent-mailbox/hub/tls/hub.key
+# The service user cannot read a runtime in the home directory of another user. Install the runtime system-wide, or set:
+#Environment=DOTNET_ROOT=/opt/dotnet
+Restart=on-failure
+RestartSec=10
+
+# /var/lib/agent-mailbox, owned by the service user and closed to other users.
+StateDirectory=agent-mailbox
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+# The hub reads ~/.ssh/authorized_keys of its user to report the state of relay lines and never writes it.
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

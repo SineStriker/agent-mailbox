@@ -1,0 +1,20 @@
+# User unit of mailboxd, see docs/Autostart.md.
+# Install: copy to ~/.config/systemd/user/, then run
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now mailboxd
+#   loginctl enable-linger <user>   # optional: start at boot instead of at the first login
+# The daemon runs as the logged-in user because it serves the agents of that user and runs their wake commands.
+
+[Unit]
+Description=agent-mailbox daemon
+
+[Service]
+Type=simple
+ExecStart=/opt/agent-mailbox/daemon/mailboxd
+# Required only if the .NET runtime is not installed in a standard location, such as a runtime in ~/.dotnet.
+#Environment=DOTNET_ROOT=%h/.dotnet
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

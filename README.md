@@ -44,7 +44,7 @@ npm run build
    hub_certificate = "hub.crt"   # 自签证书：复制 hub 的证书（不含私钥）到此路径
    ```
 
-   然后运行 `mailboxd`。daemon 的日志同时写到标准错误与 `~/.local/state/agent-mailbox/mailboxd.log`（设置了 `XDG_STATE_HOME` 时位于其下），超过 10 MiB 时轮换为 `mailboxd.log.1`。在 `mailboxd.toml` 中设置 `log_file` 可以指定其他路径。
+   然后运行 `mailboxd`。daemon 的日志同时写到标准错误与 `~/.local/state/agent-mailbox/mailboxd.log`（设置了 `XDG_STATE_HOME` 时位于其下），超过 10 MiB 时轮换为 `mailboxd.log.1`。在 `mailboxd.toml` 中设置 `log_file` 可以指定其他路径。登录时自动启动 daemon 与以系统服务运行 hub 的模板见 `docs/Autostart.md`，该部分暂未完成。
 
    hub 所在机器上的 agent 同样经由本机的 daemon 收发消息。hub 以独立的系统用户运行，该机器的 daemon 以普通方式注册，经由 loopback 连接 hub。hub 同时在 loopback 上以 HTTP 监听，例如 `--urls "https://0.0.0.0:8765;http://127.0.0.1:8766"`，daemon 的配置为：
 
