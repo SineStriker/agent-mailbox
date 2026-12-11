@@ -55,6 +55,7 @@ internal sealed class RequestHandler
             AgentSetRequest r => r.Agent,
             AgentShowRequest r => r.Agent,
             AgentClearRequest r => r.Agent,
+            ThreadRequest r => r.Agent,
             _ => null,
         };
         if (agent is not null && !Identifier.IsValid(agent))
@@ -68,6 +69,7 @@ internal sealed class RequestHandler
             SendRequest r => await SendAsync(r, cancellationToken),
             InboxRequest r => new InboxResponse(_store.Inbox(r.Agent, r.IncludeRead)),
             ReadRequest r => await ReadAsync(r, cancellationToken),
+            ThreadRequest r => await ThreadAsync(r, cancellationToken),
             SentRequest r => new SentResponse(_store.Sent(r.Agent, Math.Clamp(r.Limit, 1, 500))),
             StatusRequest => new StatusResponse(_config.MachineId, _config.HubUri.ToString(), _hub.IsConnected, _store.QueuedCount()),
             ReviewListRequest r => await ReviewListAsync(r, cancellationToken),
@@ -236,6 +238,28 @@ internal sealed class RequestHandler
         }
 
         return new ReadResponse(found.Message);
+    }
+
+    private async Task<LocalResponse> ThreadAsync(ThreadRequest request, CancellationToken cancellationToken)
+    {
+        if (!MessageId.IsValid(request.Id))
+        {
+            return new ErrorResponse(ErrorCodes.InvalidRequest, $"'{request.Id}' is not a message or thread identifier.");
+        }
+
+        string thread = _store.FindThread(request.Id) ?? request.Id;
+        (IReadOnlyList<ThreadEntry> messages, int omitted, IReadOnlyList<string> newlyRead) = _store.Thread(request.Agent, thread, Math.Clamp(request.Limit, 1, 500));
+        if (messages.Count == 0)
+        {
+            return new ErrorResponse(ErrorCodes.NotFound, $"Thread {thread} has no messages in the mailbox of {request.Agent}.");
+        }
+
+        foreach (string messageId in newlyRead)
+        {
+            await _hub.TryReportReadAsync(messageId, request.Agent, cancellationToken);
+        }
+
+        return new ThreadResponse(thread, messages, omitted);
     }
 
     private async Task<LocalResponse> ReviewListAsync(ReviewListRequest request, CancellationToken cancellationToken)

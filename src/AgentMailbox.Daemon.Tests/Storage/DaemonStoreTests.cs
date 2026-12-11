@@ -195,4 +195,34 @@ public sealed class DaemonStoreTests : IDisposable
 
         Assert.Equal([message.Id], reopened.QueuedOutgoing().Select(m => m.Id));
     }
+
+    [Fact]
+    public void Thread_StopsBeforeBodyLimit_AndKeepsNewest()
+    {
+        string thread = MessageId.New();
+        var ids = new List<string>();
+        for (int i = 0; i < 4; i++)
+        {
+            MailMessage message = Message() with { Thread = thread, Body = new string('x', 1024 * 1024) };
+            _store.StoreIncoming(message, ["codex"]);
+            ids.Add(message.Id);
+        }
+
+        (IReadOnlyList<ThreadEntry> messages, int omitted, IReadOnlyList<string> newlyRead) = _store.Thread("codex", thread, 500);
+
+        Assert.Equal(ids[1..], messages.Select(m => m.Message.Id));
+        Assert.Equal(1, omitted);
+        Assert.Equal(3, newlyRead.Count);
+        Assert.Empty(_store.Thread("claude", thread, 500).Messages);
+    }
+
+    [Fact]
+    public void Thread_ReturnsNewestMessage_EvenIfLargerThanLimit()
+    {
+        string thread = MessageId.New();
+        MailMessage message = Message() with { Thread = thread, Body = new string('x', DaemonStore.MaxThreadBodyBytes + 1) };
+        _store.StoreIncoming(message, ["codex"]);
+
+        Assert.Single(_store.Thread("codex", thread, 500).Messages);
+    }
 }

@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 
+using AgentMailbox.Protocol;
 using AgentMailbox.Protocol.Addressing;
 using AgentMailbox.Protocol.Local;
 using AgentMailbox.Protocol.Messages;
@@ -292,6 +294,69 @@ internal sealed partial class DaemonStore : IDisposable
         {
             using SqliteCommand command = Command("SELECT thread FROM messages WHERE id = $id", ("$id", messageId));
             return command.ExecuteScalar() as string;
+        }
+    }
+
+    /// <summary>
+    /// The largest total size of the bodies that <see cref="Thread"/> returns, in UTF-8 bytes. It leaves room
+    /// for the other fields within <see cref="ProtocolConstants.MaxFrameBytes"/>.
+    /// </summary>
+    internal const int MaxThreadBodyBytes = 3 * 1024 * 1024;
+
+    /// <summary>
+    /// Returns the messages of thread <paramref name="thread"/> that <paramref name="agent"/> received or sent, oldest first,
+    /// and marks the returned received messages as read.
+    /// </summary>
+    /// <remarks>
+    /// At most <paramref name="limit"/> of the newest messages are returned, and their bodies together do not exceed
+    /// <see cref="MaxThreadBodyBytes"/>. The newest message is always returned.
+    /// </remarks>
+    /// <returns>The messages, the number of older messages not returned, and the identifiers of the messages that this call marked as read.</returns>
+    public (IReadOnlyList<ThreadEntry> Messages, int Omitted, IReadOnlyList<string> NewlyRead) Thread(string agent, string thread, int limit)
+    {
+        lock (_lock)
+        {
+            using SqliteCommand command = Command(
+                """
+                SELECT m.json, EXISTS (SELECT 1 FROM outgoing o WHERE o.message_id = m.id AND o.agent = $agent),
+                       (SELECT i.read FROM inbox i WHERE i.message_id = m.id AND i.agent = $agent)
+                FROM messages m WHERE m.thread = $thread AND (
+                    EXISTS (SELECT 1 FROM inbox i WHERE i.message_id = m.id AND i.agent = $agent) OR
+                    EXISTS (SELECT 1 FROM outgoing o WHERE o.message_id = m.id AND o.agent = $agent))
+                ORDER BY m.id DESC
+                """,
+                ("$agent", agent), ("$thread", thread));
+            var rows = new List<(MailMessage Message, bool Sent, bool Unread)>();
+            using (SqliteDataReader reader = command.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    rows.Add((DeserializeMessage(reader.GetString(0)), reader.GetInt64(1) != 0, !reader.IsDBNull(2) && reader.GetInt64(2) == 0));
+                }
+            }
+
+            var selected = new List<(MailMessage Message, bool Sent, bool Unread)>();
+            long bytes = 0;
+            foreach ((MailMessage Message, bool Sent, bool Unread) row in rows)
+            {
+                bytes += Encoding.UTF8.GetByteCount(row.Message.Body);
+                if (selected.Count == limit || (selected.Count > 0 && bytes > MaxThreadBodyBytes))
+                {
+                    break;
+                }
+
+                selected.Add(row);
+            }
+
+            var newlyRead = new List<string>();
+            foreach ((MailMessage message, _, bool unread) in selected.Where(r => r.Unread))
+            {
+                Run("UPDATE inbox SET read = 1 WHERE message_id = $id AND agent = $agent AND read = 0", ("$id", message.Id), ("$agent", agent));
+                newlyRead.Add(message.Id);
+            }
+
+            selected.Reverse();
+            return ([.. selected.Select(r => new ThreadEntry(r.Message, r.Sent))], rows.Count - selected.Count, newlyRead);
         }
     }
 

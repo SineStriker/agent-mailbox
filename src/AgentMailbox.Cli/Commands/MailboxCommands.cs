@@ -104,6 +104,31 @@ internal sealed partial class MailboxCommands
     internal Task<int> StatusAsync(LocalClient client, ParseResult parsed, CancellationToken cancellationToken) =>
         ExecuteAsync(client, new StatusRequest(), parsed, cancellationToken);
 
+    internal async Task<int> ThreadAsync(LocalClient client, ParseResult parsed, string agent, CancellationToken cancellationToken)
+    {
+        var request = new ThreadRequest(agent, parsed.GetValue(CliOptions.MessageId)!, parsed.GetValue(CliOptions.Limit));
+        LocalResponse response = await client.SendAsync(request, cancellationToken);
+        if (response is not ThreadResponse thread || parsed.GetValue(CliOptions.Json))
+        {
+            return Print(response, parsed);
+        }
+
+        _out.WriteLine($"Thread {thread.Thread}: {thread.Messages.Count} message{(thread.Messages.Count == 1 ? "" : "s")}");
+        if (thread.Omitted > 0)
+        {
+            _out.WriteLine($"{thread.Omitted} older message{(thread.Omitted == 1 ? " is" : "s are")} omitted. Raise --limit to include more.");
+        }
+
+        foreach (ThreadEntry entry in thread.Messages)
+        {
+            _out.WriteLine();
+            _out.WriteLine($"===== {(entry.Sent ? "sent" : "received")} =====");
+            WriteMessage(_out, entry.Message);
+        }
+
+        return 0;
+    }
+
     internal async Task<int> SendAsync(LocalClient client, ParseResult parsed, string agent, CancellationToken cancellationToken)
     {
         IReadOnlyList<string> to = Recipients(parsed.GetValue(CliOptions.To));

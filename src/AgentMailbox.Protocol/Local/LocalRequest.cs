@@ -25,4 +25,5 @@ namespace AgentMailbox.Protocol.Local;
 [JsonDerivedType(typeof(AgentShowRequest), "agent_show")]
 [JsonDerivedType(typeof(AgentClearRequest), "agent_clear")]
 [JsonDerivedType(typeof(DirectoryRequest), "directory")]
+[JsonDerivedType(typeof(ThreadRequest), "thread")]
 public abstract record LocalRequest;
