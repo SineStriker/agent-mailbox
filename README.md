@@ -4,7 +4,7 @@ agent-mailbox 是一个供多台机器上的 coding agent（Claude Code、Codex 
 
 设计见 [`docs/Design.md`](docs/Design.md)，当前进度见 [`docs/Status.md`](docs/Status.md)。
 
-hub 与 daemon 数据的备份与恢复见 [`docs/Backup.md`](docs/Backup.md)。
+组员将自己的机器接入已部署的 hub 时，参阅 [`docs/GettingStarted.md`](docs/GettingStarted.md)。hub 与 daemon 数据的备份与恢复见 [`docs/Backup.md`](docs/Backup.md)。
 
 ## 构建
 
