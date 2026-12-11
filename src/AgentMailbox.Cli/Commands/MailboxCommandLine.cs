@@ -43,6 +43,12 @@ internal static class MailboxCommandLine
         content. Its output is appended to wake/<agent>.log in the data directory of the daemon.
         Options of mailbox, such as --as, precede '--'. Every word after '--' belongs to the command.
 
+        'wake set --file <file>' reads the command from a JSON object instead, which avoids the quoting
+        rules of the shell: "arguments" is the program and its arguments, "working_directory" is an
+        optional absolute path. The command object of 'wake show --json' has this format. The daemon
+        stores the content, therefore the file may be removed after the registration.
+          {"arguments": ["codex", "queue", "--thread", "<thread-id>", "--message", "..."], "working_directory": "/work"}
+
         Registration steps for the owner, if a step requires information that the agent cannot obtain:
           Claude Code  The session id is the file name, without .jsonl, of the session transcript in
                        ~/.claude/projects/<dir>/, where <dir> is the working directory of the session
@@ -118,7 +124,7 @@ internal static class MailboxCommandLine
         root.Add(Leaf("wait", "Wait until unread messages exist, then print their number", static (c, client, p, agent, ct) => c.WaitAsync(client, p, agent, ct)));
         root.Add(new Command("wake", WakeDescription)
         {
-            Leaf("set", "Register the wake command, replacing a previous one", static (c, client, p, agent, ct) => c.WakeSetAsync(client, p, agent, ct), true, WakeArguments),
+            Leaf("set", "Register the wake command, replacing a previous one", static (c, client, p, agent, ct) => c.WakeSetAsync(client, p, agent, ct), true, WakeCommandFile, WakeArguments),
             Leaf("show", "Show the wake command", static (c, client, p, agent, ct) => c.WakeShowAsync(client, p, agent, ct)),
             Leaf("clear", "Remove the wake command", static (c, client, p, agent, ct) => c.WakeClearAsync(client, p, agent, ct)),
         });

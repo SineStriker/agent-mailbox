@@ -9,14 +9,47 @@ internal sealed partial class MailboxCommands
 {
     internal async Task<int> WakeSetAsync(LocalClient client, ParseResult parsed, string agent, CancellationToken cancellationToken)
     {
-        // Without '--', an option of mailbox such as --as would silently remain outside the registered command.
-        if (!parsed.Tokens.Any(t => t.Type == TokenType.DoubleDash))
+        string[] arguments = parsed.GetValue(CliOptions.WakeArguments) ?? [];
+        bool dashes = parsed.Tokens.Any(t => t.Type == TokenType.DoubleDash);
+        if (parsed.GetValue(CliOptions.WakeCommandFile) is { } file)
         {
-            return UsageError("Separate the wake command with '--', as in: mailbox wake set -- <program> [<arg>...]");
+            if (dashes || arguments.Length > 0)
+            {
+                return UsageError("Use either --file or a command after '--'.");
+            }
+
+            return await WakeSetFromFileAsync(client, parsed, agent, file, cancellationToken);
         }
 
-        string[] arguments = parsed.GetValue(CliOptions.WakeArguments) ?? [];
+        // Without '--', an option of mailbox such as --as would silently remain outside the registered command.
+        if (!dashes || arguments.Length == 0)
+        {
+            return UsageError("Separate the wake command with '--', as in: mailbox wake set -- <program> [<arg>...], or pass --file <file>.");
+        }
+
         var request = new WakeSetRequest(agent, arguments, Directory.GetCurrentDirectory());
+        return PrintWake(await client.SendAsync(request, cancellationToken), parsed, "registered");
+    }
+
+    private async Task<int> WakeSetFromFileAsync(LocalClient client, ParseResult parsed, string agent, string file, CancellationToken cancellationToken)
+    {
+        string json;
+        try
+        {
+            json = file == "-" ? await _in.ReadToEndAsync(cancellationToken) : await File.ReadAllTextAsync(file, cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return UsageError($"Cannot read {file}: {ex.Message}");
+        }
+
+        if (WakeFile.TryParse(json, Directory.GetCurrentDirectory(), out IReadOnlyList<string> arguments, out string workingDirectory) is { } reason)
+        {
+            return UsageError($"{file}: {reason}");
+        }
+
+        // The daemon stores the content, therefore the file may change or disappear after the registration.
+        var request = new WakeSetRequest(agent, arguments, workingDirectory);
         return PrintWake(await client.SendAsync(request, cancellationToken), parsed, "registered");
     }
 

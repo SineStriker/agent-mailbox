@@ -191,7 +191,13 @@ internal static class CliOptions
     public static readonly Argument<string[]> WakeArguments = new("command")
     {
         Description = "The program and its arguments, after '--'",
-        Arity = ArgumentArity.OneOrMore,
+        Arity = ArgumentArity.ZeroOrMore,
+    };
+
+    public static readonly Option<string> WakeCommandFile = new("--file")
+    {
+        Description = "Read the command from a JSON file, or from standard input for -. The format is the command object of 'wake show --json'",
+        HelpName = "file|-",
     };
 
     public static readonly Argument<string[]> ItemIds = CreateItemIds();

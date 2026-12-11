@@ -154,6 +154,63 @@ public sealed class WakeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WakeSetFile_StoresTheContent_AndRoundTripsThroughShowJson()
+    {
+        _cluster.StartDaemon("gpu2");
+        string directory = Path.GetFullPath(_output);
+        string file = Out("wake.json");
+        string[] arguments = ["codex", "queue", "--message", "line one\nline \"two\" it's", "--thread", "019a"];
+        await File.WriteAllTextAsync(file, JsonSerializer.Serialize(new { arguments, working_directory = directory }), TestContext.Current.CancellationToken);
+
+        CliResult set = await _cluster.MailboxAsync("gpu2", "codex", "wake", "set", "--file", file);
+        Assert.Equal(0, set.ExitCode);
+        Assert.Contains($"directory:  {directory}", set.Output, StringComparison.Ordinal);
+
+        // The registration keeps the content, not the path.
+        File.Delete(file);
+        await _cluster.StopDaemonAsync("gpu2");
+        _cluster.StartDaemon("gpu2");
+        CliResult show = await _cluster.MailboxAsync("gpu2", "codex", "--json", "wake", "show");
+        using JsonDocument json = JsonDocument.Parse(show.Output);
+        JsonElement command = json.RootElement.GetProperty("command");
+        Assert.Equal(arguments, command.GetProperty("arguments").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal(directory, command.GetProperty("working_directory").GetString());
+
+        // The command object of 'wake show --json' is a valid file, also on standard input.
+        await _cluster.MailboxAsync("gpu2", "codex", "wake", "clear");
+        CliResult again = await _cluster.MailboxAsync("gpu2", "codex", new StringReader(command.GetRawText()), "wake", "set", "--file", "-");
+        Assert.Equal(0, again.ExitCode);
+        Assert.Contains("--thread 019a", again.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WakeSetFile_UsesCurrentDirectoryIfOmitted_AndRejectsInvalidFiles()
+    {
+        _cluster.StartDaemon("gpu2");
+        string file = Out("wake.json");
+        await File.WriteAllTextAsync(file, "{\"arguments\":[\"true\"]}", TestContext.Current.CancellationToken);
+        CliResult set = await _cluster.MailboxAsync("gpu2", "codex", "wake", "set", "--file", file);
+        Assert.Equal(0, set.ExitCode);
+        Assert.Contains($"directory:  {Directory.GetCurrentDirectory()}", set.Output, StringComparison.Ordinal);
+        await _cluster.MailboxAsync("gpu2", "codex", "wake", "clear");
+
+        CliResult both = await _cluster.MailboxAsync("gpu2", "codex", "wake", "set", "--file", file, "--", "true");
+        Assert.Equal(2, both.ExitCode);
+        Assert.Contains("either --file", both.Error, StringComparison.Ordinal);
+
+        CliResult missing = await _cluster.MailboxAsync("gpu2", "codex", "wake", "set", "--file", Out("missing.json"));
+        Assert.Equal(2, missing.ExitCode);
+        Assert.Contains("Cannot read", missing.Error, StringComparison.Ordinal);
+
+        await File.WriteAllTextAsync(file, "{\"arguments\":[\"true\"],\"shell\":true}", TestContext.Current.CancellationToken);
+        CliResult unknown = await _cluster.MailboxAsync("gpu2", "codex", "wake", "set", "--file", file);
+        Assert.Equal(2, unknown.ExitCode);
+        Assert.Contains("Unknown key \"shell\"", unknown.Error, StringComparison.Ordinal);
+
+        Assert.Contains("No wake command is registered for codex.", (await _cluster.MailboxAsync("gpu2", "codex", "wake", "show")).Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Wait_ReturnsImmediatelyIfUnreadMessagesExist()
     {
         _cluster.StartDaemon("gpu2");

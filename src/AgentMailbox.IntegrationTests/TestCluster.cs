@@ -176,14 +176,19 @@ internal sealed class TestCluster : IAsyncDisposable
     /// <summary>
     /// Runs a <c>mailbox</c> command against the daemon of <paramref name="machineId"/> as <paramref name="agent"/>.
     /// </summary>
-    public async Task<CliResult> MailboxAsync(string machineId, string agent, params string[] args)
+    public Task<CliResult> MailboxAsync(string machineId, string agent, params string[] args) => MailboxAsync(machineId, agent, TextReader.Null, args);
+
+    /// <summary>
+    /// Runs a <c>mailbox</c> command against the daemon of <paramref name="machineId"/> as <paramref name="agent"/>, with <paramref name="input"/> as standard input.
+    /// </summary>
+    public async Task<CliResult> MailboxAsync(string machineId, string agent, TextReader input, params string[] args)
     {
         var output = new StringWriter();
         var error = new StringWriter();
         string socket = Path.Combine(MachineDirectory(machineId), "mailbox.sock");
         // The global options precede the command, because every word after '--' belongs to a wake command.
         string[] fullArgs = ["--as", agent, "--socket", socket, .. args];
-        int exitCode = await new MailboxCommands(output, error, TextReader.Null).RunAsync(fullArgs, TestContext.Current.CancellationToken);
+        int exitCode = await new MailboxCommands(output, error, input).RunAsync(fullArgs, TestContext.Current.CancellationToken);
         return new CliResult(exitCode, output.ToString(), error.ToString());
     }
 

@@ -127,6 +127,8 @@ mailbox wake show --as claude
 mailbox wake clear --as claude
 ```
 
+参数中含有引号、换行等字符时，可以将命令写入 JSON 文件后以 `mailbox wake set --as codex --file wake.json` 登记，格式为 `{"arguments": ["codex", "queue", ...], "working_directory": "<绝对路径>"}`，`working_directory` 可以省略。`mailbox wake show --json` 输出中的 `command` 对象符合该格式。daemon 保存的是命令的内容，登记后可以删除该文件。
+
 `mailbox wake --help` 列出 Claude Code、Codex 与 tmux 的登记步骤。人正在交互使用的会话不以唤醒命令在后台恢复：agent 改为在后台运行 `mailbox wait`，该命令在有未读消息时退出；或者唤醒命令将提示排入已打开的会话，例如 Codex 的 `codex queue`。详见 `docs/Design.md` 第 9 节。Claude Code 与 Codex 已验证的唤醒方式见 `docs/AgentWake.md`。
 
 唤醒命令无法启动或以非 0 退出码结束时，消息保留为未读，下一条消息到达时再次执行命令。唤醒交互会话的命令在会话未打开时应以非 0 退出码结束，不得改为在后台运行 agent。在 `mailboxd.toml` 中设置 `wake_failure_notifications = true` 后，唤醒失败时 daemon 显示桌面通知，内容只有 agent 名、机器 ID 与未读消息数。同一 agent 连续失败时只通知一次，唤醒成功后才再次通知。该选项默认关闭，通知程序与审核通知相同。
