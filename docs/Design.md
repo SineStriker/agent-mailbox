@@ -321,11 +321,18 @@ mailbox fs sync ws1:repo/src/ gpu2:repo/src/ --dry-run
 
 ```sh
 mailbox wake set [--as <agent>] -- <program> [<arg>...]
+mailbox wake set [--as <agent>] --file <file|->
 mailbox wake show [--as <agent>]
 mailbox wake clear [--as <agent>]
 ```
 
 - 每个 agent 至多登记一条唤醒命令，再次登记时替换原有命令。命令为参数序列，原样保存，执行时不经过 shell。工作目录为执行 `wake set` 时的当前目录。
+- `--file` 从 JSON 文件读取命令，`-` 表示标准输入，用于参数中含有引号、换行等难以在命令行中书写的字符的情形。文件为一个对象：`arguments` 为程序与参数组成的非空字符串数组，必需；`working_directory` 为绝对路径，可选，省略时取执行 `wake set` 时的当前目录；`registered_at` 被忽略，其他键被拒绝。文件至多 64 KiB。`mailbox wake show --json` 输出中的 `command` 对象符合该格式，可以保存后修改再登记。CLI 读取文件后发送与 `--` 形式相同的登记请求，daemon 保存命令的内容而非文件路径，因此登记后删除或修改该文件不影响唤醒。
+
+  ```json
+  {"arguments": ["codex", "queue", "--thread", "<thread-id>", "--message", "..."], "working_directory": "C:\\work"}
+  ```
+
 - 登记只能通过本机 socket 完成。hub 与 daemon 之间的协议中没有登记或执行命令的请求。hub 只收到某个 agent 是否登记了唤醒命令，命令的内容不上报，见 4.2 节。
 - 登记保存在 daemon 的数据库中，daemon 重启后仍然有效。
 - 会话编号等参数无法自动取得时，由负责人取得后写入登记的命令。`mailbox wake --help` 规定负责人需要执行的步骤，需要被唤醒的 agent 读取该说明即可完成登记。
@@ -352,7 +359,8 @@ mailbox wake set --as dsh -- tmux send-keys -t agents:dsh "New mailbox messages 
 - **传递的信息**：daemon 只通过环境变量 `MAILBOX_AGENT`（agent 名）与 `MAILBOX_UNREAD`（未读消息数）向命令传递信息，标准输入为空。命令的参数与环境变量中**不包含消息的正文、主题与发件人**，因此发送方只能决定命令的执行时机，不能影响命令的内容。
 - **并发**：同一个 agent 同时至多运行一次唤醒命令。运行期间到达的消息在本次运行结束后合并触发一次。daemon 不限制命令的运行时间。
 - **输出**：命令的标准输出与标准错误写入数据目录下的 `wake/<agent>.log`。每次执行前，该文件超过 1 MiB 时轮换为 `wake/<agent>.log.1`。
-- **失败**：命令无法启动或以非 0 退出码结束时，daemon 记录日志，不重试，下一条消息到达时再次触发。
+- **失败**：命令无法启动或以非 0 退出码结束时，daemon 记录日志，下一条消息到达时再次触发。daemon 的配置项 `wake_retry_seconds` 设置重试间隔，取值为 10 至 86400 秒，默认不重试。设置后，唤醒失败且该 agent 仍有未读消息时，daemon 在该间隔后再次执行命令，直到命令以退出码 0 结束、未读消息数为 0 或唤醒命令被清除。等待重试期间到达的新消息按合并窗口立即触发，不等待重试间隔。重试同样遵守同一 agent 至多运行一次的约束。
+  - 设计理由：唤醒交互会话的命令在会话未打开时以非 0 退出码结束。负责人之后重新打开会话时，若没有新消息到达，已有的未读消息不会触发唤醒。重试使会话重新打开后的一个间隔内得到唤醒。
 - **失败通知**：daemon 的配置项 `wake_failure_notifications = true` 开启唤醒失败的桌面通知，默认关闭。唤醒命令无法启动或以非 0 退出码结束时，daemon 以 7.3 节的通知程序显示一条通知，内容只有 agent 名、机器 ID 与未读消息数，不包含消息的正文、主题与发件人。同一 agent 连续失败时只通知一次，该 agent 的唤醒命令以退出码 0 结束后才再次通知。
   - 设计理由：agent 所在的交互会话可能已经关闭。此时唤醒命令应以非 0 退出码结束，而不是在负责人看不到的后台执行 agent，见 9.1 节。消息保留为未读，通知使负责人得知有消息等待处理。
 - 未登记唤醒命令的 agent 只接收消息，不被唤醒。
