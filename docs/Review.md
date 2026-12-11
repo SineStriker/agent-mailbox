@@ -125,7 +125,7 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `POST /api/confirm` | `{"password"}`，重新确认当前会话的密码 | 204 |
 | `GET /api/sessions` | 当前用户的全部会话，含 `id`、`created_at`、`last_seen`、`expires_at`（永久时省略）、`client` 与 `current` | 200 |
 | `POST /api/sessions/{id}/remove` | 无，结束当前用户的一个会话 | 204 |
-| `GET /api/session` | 当前用户、其负责的机器与是否为管理员 | 200 |
+| `GET /api/session` | 当前用户、其显示名称、负责的机器与是否为管理员 | 200 |
 | `GET /api/review/items` | 当前用户负责的所有机器的待审项，格式与 `review.response` 的 `entries` 相同 | 200 |
 | `POST /api/review/items/{id}/approve` | 可选 `{"subject", "body"}`，二者均省略时按原内容批准 | 204 |
 | `POST /api/review/items/{id}/reject` | 可选 `{"comment"}` | 204 |
@@ -147,10 +147,15 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 
 ### 8.1 管理员与公共接口
 
-- **角色**：hub 用户的角色为 `admin`（管理员）或 `user`（普通用户）。hub 创建的第一个用户自动成为管理员，无论该用户由 `mailbox-hub user add` 创建还是在控制台注册；已有数据库升级时，创建时间最早的用户成为管理员。角色只能由 hub 主机上的 `mailbox-hub user role <用户> admin|user` 修改，控制台不提供修改角色的接口。`mailbox-hub user list` 显示角色。
+- **角色**：hub 用户的角色为 `admin`（管理员）或 `user`（普通用户）。hub 创建的第一个用户自动成为管理员，无论该用户由 `mailbox-hub user add` 创建还是在控制台注册；已有数据库升级时，创建时间最早的用户成为管理员。角色可以由 hub 主机上的 `mailbox-hub user role <用户> admin|user` 修改，也可以由管理员在控制台中修改。控制台中，管理员可以将普通用户设为管理员，也可以将其他管理员降为普通用户，但不能修改自己的角色，因此 hub 始终至少有一个管理员。`mailbox-hub user list` 显示角色。
+- **用户资料**：每个用户另有显示名称、分组、备注与启用状态，均不影响权限与审核。
+  - 显示名称：至多 64 个字符，不含控制字符，界面中与用户名一同显示；登录仍使用用户名。为空时界面显示用户名。管理员可以修改任何用户的显示名称，用户可以在 `/console/account` 中修改自己的显示名称。
+  - 分组：至多 32 个字符，取自 `a-z 0-9 -`，可以为空，用于在用户列表中标记与筛选。
+  - 备注：至多 500 个字符，只对管理员显示。
+  - 启用状态：停用的用户不能登录控制台，不能通过终端审核命令验证身份，其全部控制台会话立即结束；负责关系与历史记录保留，重新启用后恢复。停用的用户登录时得到与密码错误相同的 401，以免泄露账户状态。管理员不能停用自己，也不能停用其他管理员，须先将其降为普通用户。
 - **管理员的权限范围**：管理员管理用户、机器、负责关系，并查看全部消息与文件审计记录。管理员身份不授予审核权限：审核项与策略仍然只对负责人可见。管理员需要审核某台机器时，须先将自己设为该机器的负责人，该操作写入 hub 日志。
 - **二次验证**：管理员的每个修改操作都在请求体的 `password` 字段中携带当前用户的密码，hub 校验后才执行，与终端审核命令相同，不依赖会话。密码错误返回 401 与 `unauthorized`，并计入登录失败锁定。
-- **管理员账号的保护**：控制台中，管理员不能删除自己，不能删除其他管理员，也不能重设其他管理员的密码。这些操作只能经由 `mailbox-hub` 命令完成。
+- **管理员账号的保护**：控制台中，管理员不能删除自己，不能删除、停用其他管理员，也不能重设其他管理员的密码。需要对其他管理员执行这些操作时，先将其降为普通用户。
 - 非管理员访问 `/api/admin` 下的接口时返回 403 与 `access_denied`。hub 在每个请求时从数据库读取角色，因此 `mailbox-hub user role` 的修改对已登录的会话立即生效。
 - 新建的用户或机器已存在时返回 409 与 `already_exists`；名称、密码长度或公钥格式不符时返回 400 与 `invalid_request`。
 - **注册**：控制台提供注册页 `/register`，注册接口不需要会话，但同样要求请求头 `X-Mailbox-Console`。
@@ -171,10 +176,14 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `POST /api/password` | `{"password", "new_password"}`，修改当前用户的密码 | 204，该用户的全部会话结束 |
 | `GET /api/machines/{id}/info` | 该机器最近一次上报的信息（agent 资料与最近活动时间、root、daemon 版本与操作系统、上报时间）与授权可见的机器。负责人与管理员可用 | 200 |
 | `PUT /api/machines/{id}/viewers` | `{"viewers": [...]}`，替换授权可见的机器。只有负责人可用 | 200，返回保存后的列表 |
-| `GET /api/admin/users` | 全部用户，含角色、创建时间与负责的机器 | 200 |
+| `GET /api/admin/users` | 全部用户，含角色、显示名称、分组、备注、启用状态、创建时间与负责的机器 | 200 |
 | `POST /api/admin/users` | `{"name", "new_password", "password"}` | 201 |
 | `POST /api/admin/users/{name}/password` | `{"new_password", "password"}` | 204 |
 | `POST /api/admin/users/{name}/remove` | `{"password"}` | 204 |
+| `PUT /api/admin/users/{name}` | `{"display_name", "group", "note", "password"}`，替换三项资料 | 200，返回该用户 |
+| `POST /api/admin/users/{name}/role` | `{"role", "password"}`，`role` 为 `admin` 或 `user`。修改自己的角色返回 403 与 `access_denied` | 200，返回该用户 |
+| `POST /api/admin/users/{name}/enabled` | `{"enabled", "password"}`。停用自己或其他管理员返回 403 与 `access_denied` | 200，返回该用户 |
+| `PUT /api/profile` | `{"display_name"}`，修改当前用户的显示名称，不需要密码 | 200，返回 `{"display_name"}` |
 | `GET /api/admin/settings` | hub 的设置，目前只有 `registration`（是否允许注册） | 200，返回 `{"registration"}` |
 | `PUT /api/admin/settings` | `{"registration", "password"}` | 200，返回保存后的设置 |
 | `GET /api/admin/machines` | 全部机器，含在线状态、注册时间、负责人、待审数量与 `ssh`。以公钥注册的机器，`ssh` 为其公钥行的状态，取值见 `docs/Design.md` 第 10 节，hub 无法读取 `authorized_keys` 时为 `unknown`；以 token 注册且没有 relay 行的机器省略该字段。一台机器有多项结果时，`ssh` 按 `shell_access`、`unrestricted`、`mismatch`、`missing`、`unverified`、`installed` 的顺序取第一项。`orphan` 与 `other_hub` 不属于任何已注册机器，只由 `mailbox-hub machine keys` 报告 | 200 |
@@ -210,12 +219,12 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `/register` | 注册。hub 尚无用户时说明注册者将成为管理员 |
 | `/console` | 当前用户负责的机器、在线状态与待审数量 |
 | `/console/review` | 审核队列：查看、批准、编辑后批准、驳回。未在编辑或驳回时每 10 秒刷新 |
-| `/console/policy/<机器>` | 以表单查看与修改该机器的策略：出站与入站各一张有序规则表，每条规则以下拉框或输入框设置匹配条件与处理方式，可上移、下移与删除，另有无规则匹配时的默认处理。页面可切换为 JSON 编辑，两种视图编辑同一份策略；无法以表单显示的 JSON 不能切回表单。保存时提交完整的策略 JSON，由 hub 校验 |
-| `/console/machines/<机器>` | 该机器上报的 agent 资料与 root，以及可见范围的授权 |
+| `/console/machines/<机器>?tab=policy` | 以表单查看与修改该机器的策略：出站与入站各一张有序规则表，每条规则以下拉框或输入框设置匹配条件与处理方式，可上移、下移与删除，另有无规则匹配时的默认处理。页面可切换为 JSON 编辑，两种视图编辑同一份策略；无法以表单显示的 JSON 不能切回表单。保存时提交完整的策略 JSON，由 hub 校验 |
+| `/console/machines/<机器>` | 机器详情，分为"资料""审核策略""可见范围"三个标签页，当前标签页保存在 `tab` 查询参数中。"资料"为该机器上报的 agent 资料与 root；"审核策略"见下一行，只对负责人显示；"可见范围"以可增删的列表编辑授权可见的机器，输入时提示已知的机器。概览、全部机器与审核队列中的机器名均链接到此页。`/console/policy/<机器>` 重定向到"审核策略"标签页 |
 | `/console/messages` | 可见消息的列表，可按机器与关键词筛选，分页显示 |
 | `/console/messages/<ID>` | 单条消息与各收件人的状态 |
-| `/console/account` | 修改当前用户的密码，查看与结束该用户的会话 |
-| `/console/admin/users` | 管理员：用户列表、新建、重设密码、删除，以及"允许注册"的开关 |
+| `/console/account` | 修改当前用户的显示名称与密码，查看与结束该用户的会话 |
+| `/console/admin/users` | 管理员：用户列表（可按分组与关键词筛选）、新建、编辑资料、修改角色、启用与停用、重设密码、删除，以及"允许注册"的开关 |
 | `/console/admin/machines` | 管理员：机器列表、注册、签发新 token、删除、负责人 |
 | `/console/admin/audit` | 管理员：文件操作审计记录，可按机器、agent 与操作筛选，分页显示 |
 
