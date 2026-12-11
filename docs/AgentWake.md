@@ -98,7 +98,7 @@ mailbox wake set --as dsh -- <node> <包装程序> --session <会话编号>
 | 重新打开 GUI 进程之后 | 不发生任何唤醒，直到下一条新消息到达。daemon 不重试失败的唤醒，提示也未保存在 harness 中 |
 
 - 与 Codex 的差异：`codex queue` 将提示保存在 Codex 的队列中，会话重新打开后自动处理。DeepSeek Harness 的投递在进程退出时失败，不留下任何记录。因此会话关闭期间到达的消息只能由 `wake_failure_notifications` 的桌面通知提醒负责人，该选项须由负责人在 `mailboxd.toml` 中开启。
-- Windows 上的失败通知：daemon 在唤醒命令失败后启动 Windows PowerShell 显示 toast，PowerShell 以退出码 0 结束，Windows 的通知事件日志记录该 toast 已投递到负责人的桌面会话。负责人在失败时没有看到横幅，DeepSeek Harness 重新打开并读取消息之后才出现一条横幅，该横幅的来源尚未确认。同一 toast 由负责人手动执行时横幅正常显示。横幅未及时显示的原因仍在排查，可能与 Windows 的专注助手或自动的请勿打扰规则有关。
+- Windows 上的失败通知：daemon 在唤醒命令失败后启动 Windows PowerShell 显示 toast，PowerShell 以退出码 0 结束，Windows 的通知事件日志记录该 toast 已投递到负责人的桌面会话。负责人在失败时没有看到横幅。事件日志在该时段只记录了两次 toast 投递：daemon 发出的失败通知，以及 DeepSeek Harness 读取消息后手动执行同一脚本发出的测试通知，负责人看到的横幅来自后者。两次投递使用同一个应用标识与同一个会话，daemon 发出的一次已投递但没有显示横幅，原因仍在排查。Windows 的事件日志没有记录该时段专注助手与自动请勿打扰规则的状态。
 - 提示中的未读数为唤醒触发时的未读总数。会话重新打开后的唤醒包含此前未读的消息，提示被延迟处理时该数值可能已经过时。
 
 ## 6. 新 harness 的探索项目
