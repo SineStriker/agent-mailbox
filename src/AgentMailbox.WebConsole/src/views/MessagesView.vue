@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 import { api, type MessageEntry } from '../api'
 import { errorText, formatTime } from '../format'
+import { valueLabel } from '../i18n'
 
+const { t } = useI18n()
 const messages = ref<MessageEntry[]>([])
 const machine = ref('')
 const text = ref('')
@@ -27,35 +30,41 @@ async function load(append: boolean) {
   }
 }
 
+const statuses = (message: MessageEntry) => [...new Set(message.recipients.map((r) => r.status))]
+
 onMounted(() => load(false))
 </script>
 
 <template>
-  <h1>Messages</h1>
-  <p class="muted">Messages that involve a machine of this user, or all messages for an administrator. Newest first.</p>
-  <form class="actions" @submit.prevent="load(false)">
-    <input v-model="machine" placeholder="Machine" aria-label="Machine" />
-    <input v-model="text" placeholder="Text in subject, body or address" aria-label="Text" />
-    <button type="submit" :disabled="busy">Search</button>
+  <h1 class="page-title">{{ t('messages.title') }}</h1>
+  <p class="hint">{{ t('messages.hint') }}</p>
+  <form class="toolbar" @submit.prevent="load(false)">
+    <el-input v-model="machine" :placeholder="t('common.machine')" :aria-label="t('common.machine')" clearable />
+    <el-input v-model="text" :placeholder="t('messages.text')" :aria-label="t('messages.text')" clearable />
+    <el-button type="primary" native-type="submit" :loading="busy">{{ t('messages.search') }}</el-button>
   </form>
-  <p v-if="error" class="error">{{ error }}</p>
-  <p v-else-if="messages.length === 0 && !busy" class="muted">No messages.</p>
-  <table v-else>
-    <thead>
-      <tr><th>Submitted</th><th>From</th><th>To</th><th>Kind</th><th>Subject</th><th>Status</th></tr>
-    </thead>
-    <tbody>
-      <tr v-for="message in messages" :key="message.id">
-        <td>{{ formatTime(message.submitted_at) }}</td>
-        <td>{{ message.from }}</td>
-        <td>{{ [...message.to, ...(message.cc ?? [])].join(', ') }}</td>
-        <td><span class="tag">{{ message.kind }}</span></td>
-        <td><RouterLink :to="{ name: 'message', params: { id: message.id } }">{{ message.subject }}</RouterLink></td>
-        <td>{{ [...new Set(message.recipients.map((r) => r.status))].join(', ') }}</td>
-      </tr>
-    </tbody>
-  </table>
+  <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon />
+  <el-table v-else v-loading="busy" :data="messages" :empty-text="t('messages.empty')">
+    <el-table-column :label="t('common.submitted')" width="190">
+      <template #default="{ row }">{{ formatTime(row.submitted_at) }}</template>
+    </el-table-column>
+    <el-table-column prop="from" :label="t('common.from')" />
+    <el-table-column :label="t('common.to')">
+      <template #default="{ row }">{{ [...row.to, ...(row.cc ?? [])].join(', ') }}</template>
+    </el-table-column>
+    <el-table-column :label="t('common.kind')" width="100">
+      <template #default="{ row }"><el-tag size="small">{{ valueLabel('kind', row.kind) }}</el-tag></template>
+    </el-table-column>
+    <el-table-column :label="t('common.subject')" min-width="200">
+      <template #default="{ row }">
+        <RouterLink :to="{ name: 'message', params: { id: row.id } }">{{ row.subject }}</RouterLink>
+      </template>
+    </el-table-column>
+    <el-table-column :label="t('common.status')">
+      <template #default="{ row }">{{ statuses(row).map((s) => valueLabel('status', s)).join(', ') }}</template>
+    </el-table-column>
+  </el-table>
   <div v-if="more" class="actions">
-    <button type="button" :disabled="busy" @click="load(true)">Older messages</button>
+    <el-button :loading="busy" @click="load(true)">{{ t('messages.older') }}</el-button>
   </div>
 </template>

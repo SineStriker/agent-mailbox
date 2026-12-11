@@ -1,15 +1,19 @@
 <script setup lang="ts">
+import { ElMessage } from 'element-plus'
 import { onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 import { api, type HubSettings, type UserEntry } from '../api'
 import { errorText, formatTime } from '../format'
+import { valueLabel } from '../i18n'
 import { session } from '../session'
 import AdminPassword from './AdminPassword.vue'
+import { confirmAction } from './confirm'
 
+const { t } = useI18n()
 const users = ref<UserEntry[]>([])
 const password = ref('')
 const error = ref('')
-const notice = ref('')
 const busy = ref(false)
 const newName = ref('')
 const newPassword = ref('')
@@ -26,13 +30,12 @@ async function load() {
   }
 }
 
-async function run(action: () => Promise<void>, done: string) {
+async function run(action: () => Promise<void>, done: () => string) {
   busy.value = true
   error.value = ''
-  notice.value = ''
   try {
     await action()
-    notice.value = done
+    ElMessage.success(done())
     await load()
   } catch (e) {
     error.value = errorText(e)
@@ -47,7 +50,7 @@ function add() {
     await api.addUser(name, newPassword.value, password.value)
     newName.value = ''
     newPassword.value = ''
-  }, `User ${name} added.`)
+  }, () => t('users.added', { name }))
 }
 
 function reset() {
@@ -56,19 +59,19 @@ function reset() {
     await api.resetPassword(name, resetPassword.value, password.value)
     resetting.value = ''
     resetPassword.value = ''
-  }, `Password of ${name} reset. The sessions of ${name} have ended.`)
+  }, () => t('users.resetDone', { name }))
+}
+
+async function remove(name: string) {
+  if (await confirmAction(t('users.removeConfirm', { name }))) {
+    await run(() => api.removeUser(name, password.value), () => t('users.removed', { name }))
+  }
 }
 
 function setRegistration(allowed: boolean) {
   return run(async () => {
     settings.value = await api.setSettings({ registration: allowed }, password.value)
-  }, allowed ? 'Registration is allowed. Registered users are ordinary users without machines.' : 'Registration is not allowed.')
-}
-
-function remove(name: string) {
-  if (window.confirm(`Remove user ${name} and the ownerships of ${name}?`)) {
-    return run(() => api.removeUser(name, password.value), `User ${name} removed.`)
-  }
+  }, () => (allowed ? t('users.allowedNotice') : t('users.disallowedNotice')))
 }
 
 /** Returns whether the console may change the user. Administrators and the current user are changed with mailbox-hub only. */
@@ -78,51 +81,65 @@ onMounted(load)
 </script>
 
 <template>
-  <h1>Users</h1>
-  <p class="muted">Roles are changed on the hub host with <code>mailbox-hub user role</code>. Administrators are changed there as well.</p>
+  <h1 class="page-title">{{ t('users.title') }}</h1>
+  <p class="hint">{{ t('users.rolesHint', { cmd: 'mailbox-hub user role' }) }}</p>
   <AdminPassword v-model="password" />
-  <p v-if="error" class="error">{{ error }}</p>
-  <p v-if="notice" class="notice">{{ notice }}</p>
-  <table>
-    <thead>
-      <tr><th>User</th><th>Role</th><th>Created</th><th>Owns</th><th /></tr>
-    </thead>
-    <tbody>
-      <tr v-for="user in users" :key="user.name">
-        <td>{{ user.name }}</td>
-        <td>{{ user.role }}</td>
-        <td>{{ formatTime(user.created_at) }}</td>
-        <td>{{ user.machines.join(', ') }}</td>
-        <td>
-          <div v-if="changeable(user)" class="actions">
-            <button type="button" :disabled="busy" @click="resetting = user.name">Reset password</button>
-            <button type="button" class="danger" :disabled="busy || password === ''" @click="remove(user.name)">Remove</button>
-          </div>
-        </td>
-      </tr>
-    </tbody>
-  </table>
-  <form v-if="resetting" class="card" @submit.prevent="reset">
-    <h2>Reset the password of {{ resetting }}</h2>
-    <label>New password <input v-model="resetPassword" type="password" autocomplete="new-password" required /></label>
-    <div class="actions">
-      <button type="submit" class="primary" :disabled="busy || password === ''">Reset</button>
-      <button type="button" @click="resetting = ''">Cancel</button>
-    </div>
-  </form>
-  <div v-if="settings" class="card">
-    <h2>Registration</h2>
-    <p>{{ settings.registration ? 'Allowed. Anyone who can open the console can register as an ordinary user.' : 'Not allowed. Users are added on this page or with mailbox-hub user add.' }}</p>
-    <div class="actions">
-      <button type="button" :disabled="busy || password === ''" @click="setRegistration(!settings.registration)">
-        {{ settings.registration ? 'Disallow registration' : 'Allow registration' }}
-      </button>
-    </div>
-  </div>
-  <form class="card" @submit.prevent="add">
-    <h2>Add a user</h2>
-    <label>Name <input v-model="newName" required pattern="[a-z0-9-]{1,32}" /></label>
-    <label>Password <input v-model="newPassword" type="password" autocomplete="new-password" required /></label>
-    <div class="actions"><button type="submit" class="primary" :disabled="busy || password === ''">Add</button></div>
-  </form>
+  <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="stack" />
+  <el-table :data="users">
+    <el-table-column prop="name" :label="t('common.user')" />
+    <el-table-column :label="t('users.role')">
+      <template #default="{ row }">
+        <el-tag size="small" :type="row.role === 'admin' ? 'warning' : 'info'">{{ valueLabel('role', row.role) }}</el-tag>
+      </template>
+    </el-table-column>
+    <el-table-column :label="t('common.created')" width="190">
+      <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
+    </el-table-column>
+    <el-table-column :label="t('users.owns')">
+      <template #default="{ row }">{{ row.machines.join(', ') }}</template>
+    </el-table-column>
+    <el-table-column width="230">
+      <template #default="{ row }">
+        <template v-if="changeable(row)">
+          <el-button size="small" :disabled="busy" @click="resetting = row.name">{{ t('users.resetPassword') }}</el-button>
+          <el-button size="small" type="danger" plain :disabled="busy || password === ''" @click="remove(row.name)">{{ t('common.remove') }}</el-button>
+        </template>
+      </template>
+    </el-table-column>
+  </el-table>
+
+  <el-dialog :model-value="resetting !== ''" :title="t('users.resetTitle', { name: resetting })" width="26rem" @close="resetting = ''">
+    <el-form label-position="top" @submit.prevent="reset">
+      <el-form-item :label="t('users.newPassword')">
+        <el-input v-model="resetPassword" type="password" show-password autocomplete="new-password" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="resetting = ''">{{ t('common.cancel') }}</el-button>
+      <el-button type="primary" :loading="busy" :disabled="password === '' || resetPassword === ''" @click="reset">{{ t('users.reset') }}</el-button>
+    </template>
+  </el-dialog>
+
+  <el-card v-if="settings" shadow="never" class="stack">
+    <template #header>{{ t('users.registration') }}</template>
+    <p class="hint">
+      {{ settings.registration ? t('users.registrationAllowed') : t('users.registrationNotAllowed', { cmd: 'mailbox-hub user add' }) }}
+    </p>
+    <el-button :type="settings.registration ? 'warning' : 'primary'" plain :loading="busy" :disabled="password === ''" @click="setRegistration(!settings.registration)">
+      {{ settings.registration ? t('users.disallow') : t('users.allow') }}
+    </el-button>
+  </el-card>
+
+  <el-card shadow="never" class="stack">
+    <template #header>{{ t('users.addTitle') }}</template>
+    <el-form label-position="top" @submit.prevent="add">
+      <el-form-item :label="t('users.name')">
+        <el-input v-model="newName" required pattern="[a-z0-9\-]{1,32}" :placeholder="t('register.nameRule')" />
+      </el-form-item>
+      <el-form-item :label="t('common.password')">
+        <el-input v-model="newPassword" type="password" show-password autocomplete="new-password" required :placeholder="t('register.passwordRule')" />
+      </el-form-item>
+      <el-button type="primary" native-type="submit" :loading="busy" :disabled="password === ''">{{ t('users.add') }}</el-button>
+    </el-form>
+  </el-card>
 </template>

@@ -1,9 +1,14 @@
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
 
 import { api } from './api'
+import { elementLocale } from './i18n'
+import LocaleSelect from './LocaleSelect.vue'
 import { session, setSession } from './session'
 
+const { t } = useI18n()
+const route = useRoute()
 const router = useRouter()
 
 async function logout() {
@@ -14,26 +19,37 @@ async function logout() {
     await router.push({ name: 'login' })
   }
 }
+
+/** Returns the menu entry of the current page, so that a detail page highlights its section. */
+function activeMenu(path: string): string {
+  const sections = ['/review', '/messages', '/admin/users', '/admin/machines', '/admin/audit', '/account']
+  return sections.find((section) => path.startsWith(section)) ?? '/'
+}
 </script>
 
 <template>
-  <header v-if="session" class="topbar">
-    <strong>Agent Mailbox</strong>
-    <nav>
-      <RouterLink to="/">Overview</RouterLink>
-      <RouterLink to="/review">Review</RouterLink>
-      <RouterLink to="/messages">Messages</RouterLink>
-      <template v-if="session.admin">
-        <RouterLink to="/admin/users">Users</RouterLink>
-        <RouterLink to="/admin/machines">All machines</RouterLink>
-        <RouterLink to="/admin/audit">Audit</RouterLink>
+  <el-config-provider :locale="elementLocale">
+    <header class="layout-header">
+      <span class="brand">{{ t('common.brand') }}</span>
+      <el-menu v-if="session" mode="horizontal" router :default-active="activeMenu(route.path)" :ellipsis="false">
+        <el-menu-item index="/">{{ t('nav.overview') }}</el-menu-item>
+        <el-menu-item index="/review">{{ t('nav.review') }}</el-menu-item>
+        <el-menu-item index="/messages">{{ t('nav.messages') }}</el-menu-item>
+        <template v-if="session.admin">
+          <el-menu-item index="/admin/users">{{ t('nav.users') }}</el-menu-item>
+          <el-menu-item index="/admin/machines">{{ t('nav.allMachines') }}</el-menu-item>
+          <el-menu-item index="/admin/audit">{{ t('nav.audit') }}</el-menu-item>
+        </template>
+      </el-menu>
+      <span v-else class="spacer" />
+      <LocaleSelect />
+      <template v-if="session">
+        <el-button link @click="router.push('/account')">{{ session.user }}</el-button>
+        <el-button size="small" @click="logout">{{ t('nav.logout') }}</el-button>
       </template>
-    </nav>
-    <span class="spacer" />
-    <RouterLink to="/account" class="muted">{{ session.user }}</RouterLink>
-    <button type="button" @click="logout">Log out</button>
-  </header>
-  <main>
-    <RouterView />
-  </main>
+    </header>
+    <main class="layout-main">
+      <RouterView />
+    </main>
+  </el-config-provider>
 </template>

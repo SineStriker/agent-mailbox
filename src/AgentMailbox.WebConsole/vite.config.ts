@@ -11,6 +11,8 @@ export default defineConfig({
   build: {
     outDir: '../AgentMailbox.Hub/wwwroot',
     emptyOutDir: true,
+    // Element Plus and vue-i18n form most of the single bundle; the hub serves it compressed.
+    chunkSizeWarningLimit: 700,
   },
   server: {
     proxy: {

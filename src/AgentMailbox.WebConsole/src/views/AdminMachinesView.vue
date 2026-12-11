@@ -1,15 +1,19 @@
 <script setup lang="ts">
+import { ElMessage } from 'element-plus'
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 import { api, type AdminMachineEntry, type MachineCredential, type UserEntry } from '../api'
 import { errorText, formatTime } from '../format'
+import { valueLabel } from '../i18n'
 import AdminPassword from './AdminPassword.vue'
+import { confirmAction } from './confirm'
 
+const { t } = useI18n()
 const machines = ref<AdminMachineEntry[]>([])
 const users = ref<UserEntry[]>([])
 const password = ref('')
 const error = ref('')
-const notice = ref('')
 const busy = ref(false)
 const newId = ref('')
 const newKey = ref('')
@@ -26,13 +30,12 @@ async function load() {
   }
 }
 
-async function run(action: () => Promise<void>, done: string) {
+async function run(action: () => Promise<void>, done: () => string) {
   busy.value = true
   error.value = ''
-  notice.value = ''
   try {
     await action()
-    notice.value = done
+    ElMessage.success(done())
     await load()
   } catch (e) {
     error.value = errorText(e)
@@ -47,96 +50,109 @@ function add() {
     credential.value = { machine: id, value: await api.addMachine(id, password.value, newKey.value.trim() || undefined) }
     newId.value = ''
     newKey.value = ''
-  }, `Machine ${id} registered.`)
+  }, () => t('machines.registeredNotice', { id }))
 }
 
-function replaceToken(id: string) {
-  if (window.confirm(`Issue a new token for ${id}? The current token stops working and ${id} is disconnected.`)) {
-    return run(async () => {
+async function replaceToken(id: string) {
+  if (await confirmAction(t('machines.tokenConfirm', { id }))) {
+    await run(async () => {
       credential.value = { machine: id, value: await api.replaceToken(id, password.value) }
-    }, `New token issued for ${id}.`)
+    }, () => t('machines.tokenIssued', { id }))
   }
 }
 
-function remove(id: string) {
-  if (window.confirm(`Remove machine ${id}? Its token stops working and it is disconnected.`)) {
-    return run(() => api.removeMachine(id, password.value), `Machine ${id} removed.`)
+async function remove(id: string) {
+  if (await confirmAction(t('machines.removeConfirm', { id }))) {
+    await run(() => api.removeMachine(id, password.value), () => t('machines.removed', { id }))
   }
 }
 
 function addOwner(id: string) {
   const user = ownerChoice.value[id]
   if (user) {
-    return run(() => api.addOwner(id, user, password.value), `${user} now owns ${id}.`)
+    return run(() => api.addOwner(id, user, password.value), () => t('machines.ownerAdded', { user, id }))
   }
 }
 
 function removeOwner(id: string, user: string) {
-  return run(() => api.removeOwner(id, user, password.value), `${user} no longer owns ${id}.`)
+  return run(() => api.removeOwner(id, user, password.value), () => t('machines.ownerRemoved', { user, id }))
 }
 
 onMounted(load)
 </script>
 
 <template>
-  <h1>Machines</h1>
+  <h1 class="page-title">{{ t('machines.title') }}</h1>
   <AdminPassword v-model="password" />
-  <p v-if="error" class="error">{{ error }}</p>
-  <p v-if="notice" class="notice">{{ notice }}</p>
-  <div v-if="credential" class="card">
-    <template v-if="credential.value.token">
-      <h2>Token of {{ credential.machine }}</h2>
-      <p>Store this token in the token file of the daemon of {{ credential.machine }}. The hub keeps only its hash and does not show it again.</p>
-      <pre class="body">{{ credential.value.token }}</pre>
+  <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="stack" />
+
+  <el-dialog
+    :model-value="credential !== null"
+    :title="credential?.value.token ? t('machines.tokenTitle', { id: credential?.machine }) : t('machines.keyTitle', { id: credential?.machine })"
+    width="40rem"
+    :close-on-click-modal="false"
+    @close="credential = null"
+  >
+    <template v-if="credential">
+      <p class="hint">{{ credential.value.token ? t('machines.tokenHint', { id: credential.machine }) : t('machines.keyHint') }}</p>
+      <pre class="body-text mono">{{ credential.value.token ?? credential.value.authorized_key }}</pre>
     </template>
-    <template v-else>
-      <h2>authorized_keys line of {{ credential.machine }}</h2>
-      <p>
-        Append this line to <code>~/.ssh/authorized_keys</code> of the system user that runs the hub. The line restricts the key
-        to <code>mailbox-hub relay</code>. The hub does not modify authorized_keys itself.
-      </p>
-      <pre class="body">{{ credential.value.authorized_key }}</pre>
+    <template #footer>
+      <el-button type="primary" @click="credential = null">{{ t('common.done') }}</el-button>
     </template>
-    <div class="actions"><button type="button" @click="credential = null">Done</button></div>
-  </div>
-  <table>
-    <thead>
-      <tr><th>Machine</th><th>State</th><th>Registered</th><th>Pending reviews</th><th>Owners</th><th /></tr>
-    </thead>
-    <tbody>
-      <tr v-for="machine in machines" :key="machine.id">
-        <td><RouterLink :to="{ name: 'machine', params: { id: machine.id } }">{{ machine.id }}</RouterLink></td>
-        <td :class="machine.online ? 'ok' : 'muted'">{{ machine.online ? 'online' : 'offline' }}</td>
-        <td>{{ formatTime(machine.created_at) }}</td>
-        <td>{{ machine.pending_reviews }}</td>
-        <td>
-          <div v-for="owner in machine.owners" :key="owner">
-            {{ owner }}
-            <button type="button" :disabled="busy || password === ''" :aria-label="`Remove ${owner} as an owner of ${machine.id}`" @click="removeOwner(machine.id, owner)">×</button>
-          </div>
-          <div class="actions">
-            <select v-model="ownerChoice[machine.id]" :aria-label="`New owner of ${machine.id}`">
-              <option v-for="name in userNames.filter((n) => !machine.owners.includes(n))" :key="name" :value="name">{{ name }}</option>
-            </select>
-            <button type="button" :disabled="busy || password === '' || !ownerChoice[machine.id]" @click="addOwner(machine.id)">Add owner</button>
-          </div>
-        </td>
-        <td>
-          <div class="actions">
-            <button type="button" :disabled="busy || password === ''" @click="replaceToken(machine.id)">New token</button>
-            <button type="button" class="danger" :disabled="busy || password === ''" @click="remove(machine.id)">Remove</button>
-          </div>
-        </td>
-      </tr>
-    </tbody>
-  </table>
-  <form class="card" @submit.prevent="add">
-    <h2>Register a machine</h2>
-    <label>Machine ID <input v-model="newId" required pattern="[a-z0-9-]{1,32}" /></label>
-    <label>
-      SSH public key, for the SSH transport. Leave empty for a token.
-      <textarea v-model="newKey" class="mono" rows="3" spellcheck="false" placeholder="ssh-ed25519 AAAA... (the .pub file, never the private key)" />
-    </label>
-    <div class="actions"><button type="submit" class="primary" :disabled="busy || password === ''">Register</button></div>
-  </form>
+  </el-dialog>
+
+  <el-table :data="machines">
+    <el-table-column :label="t('common.machine')">
+      <template #default="{ row }">
+        <RouterLink :to="{ name: 'machine', params: { id: row.id } }">{{ row.id }}</RouterLink>
+      </template>
+    </el-table-column>
+    <el-table-column :label="t('common.state')" width="100">
+      <template #default="{ row }">
+        <el-tag size="small" :type="row.online ? 'success' : 'info'">{{ valueLabel('state', row.online ? 'online' : 'offline') }}</el-tag>
+      </template>
+    </el-table-column>
+    <el-table-column :label="t('machines.registered')" width="190">
+      <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
+    </el-table-column>
+    <el-table-column prop="pending_reviews" :label="t('common.pendingReviews')" width="110" />
+    <el-table-column :label="t('machines.owners')" min-width="260">
+      <template #default="{ row }">
+        <el-tag
+          v-for="owner in row.owners"
+          :key="owner"
+          :closable="!busy && password !== ''"
+          :aria-label="t('machines.removeOwner', { user: owner, id: row.id })"
+          class="owner-tag"
+          @close="removeOwner(row.id, owner)"
+        >{{ owner }}</el-tag>
+        <div class="toolbar owner-add">
+          <el-select v-model="ownerChoice[row.id]" size="small" :placeholder="t('machines.newOwner')" :aria-label="t('machines.newOwner')">
+            <el-option v-for="name in userNames.filter((n) => !row.owners.includes(n))" :key="name" :label="name" :value="name" />
+          </el-select>
+          <el-button size="small" :disabled="busy || password === '' || !ownerChoice[row.id]" @click="addOwner(row.id)">{{ t('machines.addOwner') }}</el-button>
+        </div>
+      </template>
+    </el-table-column>
+    <el-table-column width="230">
+      <template #default="{ row }">
+        <el-button size="small" :disabled="busy || password === ''" @click="replaceToken(row.id)">{{ t('machines.newToken') }}</el-button>
+        <el-button size="small" type="danger" plain :disabled="busy || password === ''" @click="remove(row.id)">{{ t('common.remove') }}</el-button>
+      </template>
+    </el-table-column>
+  </el-table>
+
+  <el-card shadow="never" class="stack">
+    <template #header>{{ t('machines.registerTitle') }}</template>
+    <el-form label-position="top" @submit.prevent="add">
+      <el-form-item :label="t('machines.id')">
+        <el-input v-model="newId" required pattern="[a-z0-9\-]{1,32}" />
+      </el-form-item>
+      <el-form-item :label="t('machines.sshKey')">
+        <el-input v-model="newKey" type="textarea" class="mono" :rows="3" spellcheck="false" :placeholder="t('machines.sshKeyPlaceholder')" />
+      </el-form-item>
+      <el-button type="primary" native-type="submit" :loading="busy" :disabled="password === ''">{{ t('machines.register') }}</el-button>
+    </el-form>
+  </el-card>
 </template>

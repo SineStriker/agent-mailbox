@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
 import { api, type RegistrationStatus } from '../api'
 import { errorText, safeNextPath } from '../format'
 import { setSession } from '../session'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const user = ref(typeof route.query.user === 'string' ? route.query.user : '')
@@ -38,13 +40,29 @@ async function submit() {
 </script>
 
 <template>
-  <form class="card login" @submit.prevent="submit">
-    <h1>Agent Mailbox</h1>
-    <label>User <input v-model="user" autocomplete="username" required /></label>
-    <label>Password <input v-model="password" type="password" autocomplete="current-password" required /></label>
-    <p v-if="error" class="error">{{ error }}</p>
-    <button type="submit" :disabled="busy">Log in</button>
-    <p v-if="registration?.first" class="notice">The hub has no users yet. <RouterLink to="/register">Register</RouterLink> the first user, who becomes the administrator.</p>
-    <p v-else-if="registration?.open" class="muted">No account? <RouterLink to="/register">Register</RouterLink></p>
-  </form>
+  <div class="auth-page">
+    <el-card shadow="never">
+      <template #header>{{ t('login.title') }}</template>
+      <el-alert v-if="registration?.first" type="info" :closable="false" show-icon class="stack">
+        <template #title>
+          {{ t('login.first') }} <RouterLink to="/register">{{ t('login.register') }}</RouterLink>
+        </template>
+      </el-alert>
+      <el-form label-position="top" @submit.prevent="submit">
+        <el-form-item :label="t('common.user')">
+          <el-input v-model="user" autocomplete="username" required />
+        </el-form-item>
+        <el-form-item :label="t('common.password')">
+          <el-input v-model="password" type="password" show-password autocomplete="current-password" required />
+        </el-form-item>
+        <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon />
+        <el-form-item>
+          <el-button type="primary" native-type="submit" :loading="busy" class="full-width">{{ t('login.submit') }}</el-button>
+        </el-form-item>
+      </el-form>
+      <div v-if="registration?.open && !registration.first" class="auth-footer">
+        {{ t('login.noAccount') }} <RouterLink to="/register">{{ t('login.register') }}</RouterLink>
+      </div>
+    </el-card>
+  </div>
 </template>

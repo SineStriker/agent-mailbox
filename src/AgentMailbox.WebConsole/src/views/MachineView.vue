@@ -1,15 +1,18 @@
 <script setup lang="ts">
+import { ElMessage } from 'element-plus'
 import { onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 import { api, type MachineDetails } from '../api'
 import { errorText, formatTime } from '../format'
+import { valueLabel } from '../i18n'
 
 const props = defineProps<{ id: string }>()
 
+const { t } = useI18n()
 const details = ref<MachineDetails | null>(null)
 const viewers = ref('')
 const error = ref('')
-const notice = ref('')
 const busy = ref(false)
 
 async function load() {
@@ -24,12 +27,11 @@ async function load() {
 async function save() {
   busy.value = true
   error.value = ''
-  notice.value = ''
   try {
     const list = viewers.value.split(/[\s,]+/).filter((v) => v !== '')
     const saved = await api.setViewers(props.id, list)
     viewers.value = saved.join(', ')
-    notice.value = saved.length === 0 ? 'No other machine may see this machine.' : `Saved. ${saved.join(', ')} may see this machine.`
+    ElMessage.success(saved.length === 0 ? t('machine.noViewers') : t('machine.viewersSaved', { list: saved.join(', ') }))
   } catch (e) {
     error.value = errorText(e)
   } finally {
@@ -37,69 +39,74 @@ async function save() {
   }
 }
 
-const list = (machines: string[]) => (machines.length === 0 ? '-' : machines.join(', '))
+const list = (machines: string[]) => (machines.length === 0 ? t('common.none') : machines.join(', '))
 
 onMounted(load)
 </script>
 
 <template>
-  <h1>Machine {{ id }}</h1>
-  <p v-if="error" class="error">{{ error }}</p>
+  <h1 class="page-title">{{ t('machine.title', { id }) }}</h1>
+  <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="stack" />
   <template v-if="details">
-    <div class="card">
-      <dl>
-        <dt>State</dt><dd :class="details.online ? 'ok' : 'muted'">{{ details.online ? 'online' : 'offline' }}</dd>
-        <dt>Reported</dt><dd>{{ details.reported_at ? formatTime(details.reported_at) : 'never' }}</dd>
-        <template v-if="details.daemon_version"><dt>Daemon</dt><dd>{{ details.daemon_version }} ({{ details.os }})</dd></template>
-      </dl>
-    </div>
+    <el-descriptions :column="3" border size="small">
+      <el-descriptions-item :label="t('common.state')">
+        <el-tag :type="details.online ? 'success' : 'info'">{{ valueLabel('state', details.online ? 'online' : 'offline') }}</el-tag>
+      </el-descriptions-item>
+      <el-descriptions-item :label="t('machine.reported')">{{ details.reported_at ? formatTime(details.reported_at) : t('common.never') }}</el-descriptions-item>
+      <el-descriptions-item :label="t('machine.daemon')">
+        <template v-if="details.daemon_version">{{ details.daemon_version }} ({{ details.os }})</template>
+        <template v-else>{{ t('common.none') }}</template>
+      </el-descriptions-item>
+    </el-descriptions>
 
-    <h2>Agents</h2>
-    <p class="muted">Each agent writes its own profile with <code>mailbox agent set</code>. The profile is shown only and never affects review or file access.</p>
-    <p v-if="details.agents.length === 0" class="muted">No agent has a profile or a wake command.</p>
-    <table v-else>
-      <thead>
-        <tr><th>Agent</th><th>Harness</th><th>Model</th><th>Description</th><th>Wake</th><th>Last active</th></tr>
-      </thead>
-      <tbody>
-        <tr v-for="agent in details.agents" :key="agent.name">
-          <td>{{ agent.name }}@{{ details.id }}</td>
-          <td>{{ agent.harness ?? '-' }} {{ agent.harness_version ?? '' }}</td>
-          <td>{{ agent.model ?? '-' }}</td>
-          <td>{{ agent.description ?? '' }}</td>
-          <td>{{ agent.wake ? 'registered' : '-' }}</td>
-          <td>{{ agent.last_active ? formatTime(agent.last_active) : '-' }}</td>
-        </tr>
-      </tbody>
-    </table>
+    <h2 class="section-title">{{ t('machine.agents') }}</h2>
+    <p class="hint">{{ t('machine.agentsHint', { cmd: 'mailbox agent set' }) }}</p>
+    <el-table :data="details.agents" :empty-text="t('machine.noAgents')">
+      <el-table-column :label="t('common.agent')">
+        <template #default="{ row }">{{ row.name }}@{{ details.id }}</template>
+      </el-table-column>
+      <el-table-column :label="t('machine.harness')">
+        <template #default="{ row }">{{ row.harness ?? t('common.none') }} {{ row.harness_version ?? '' }}</template>
+      </el-table-column>
+      <el-table-column :label="t('machine.model')">
+        <template #default="{ row }">{{ row.model ?? t('common.none') }}</template>
+      </el-table-column>
+      <el-table-column prop="description" :label="t('machine.description')" min-width="200" />
+      <el-table-column :label="t('machine.wake')" width="100">
+        <template #default="{ row }">{{ row.wake ? t('machine.wakeRegistered') : t('common.none') }}</template>
+      </el-table-column>
+      <el-table-column :label="t('machine.lastActive')" width="190">
+        <template #default="{ row }">{{ row.last_active ? formatTime(row.last_active) : t('common.none') }}</template>
+      </el-table-column>
+    </el-table>
 
-    <h2>Roots</h2>
-    <p class="muted">As configured on {{ details.id }}. The local paths are not reported.</p>
-    <p v-if="details.roots.length === 0" class="muted">No roots.</p>
-    <table v-else>
-      <thead>
-        <tr><th>Root</th><th>Read</th><th>Write</th><th>Delete</th></tr>
-      </thead>
-      <tbody>
-        <tr v-for="root in details.roots" :key="root.name">
-          <td class="mono">{{ details.id }}:{{ root.name }}</td>
-          <td>{{ list(root.read) }}</td>
-          <td>{{ list(root.write) }}</td>
-          <td>{{ root.allow_remove ? 'allowed' : '-' }}</td>
-        </tr>
-      </tbody>
-    </table>
+    <h2 class="section-title">{{ t('machine.roots') }}</h2>
+    <p class="hint">{{ t('machine.rootsHint', { id: details.id }) }}</p>
+    <el-table :data="details.roots" :empty-text="t('machine.noRoots')">
+      <el-table-column :label="t('machine.root')">
+        <template #default="{ row }"><span class="mono">{{ details.id }}:{{ row.name }}</span></template>
+      </el-table-column>
+      <el-table-column :label="t('machine.read')">
+        <template #default="{ row }">{{ list(row.read) }}</template>
+      </el-table-column>
+      <el-table-column :label="t('machine.write')">
+        <template #default="{ row }">{{ list(row.write) }}</template>
+      </el-table-column>
+      <el-table-column :label="t('machine.delete')" width="100">
+        <template #default="{ row }">{{ row.allow_remove ? t('machine.deleteAllowed') : t('common.none') }}</template>
+      </el-table-column>
+    </el-table>
 
-    <h2>Visibility</h2>
-    <p class="muted">
-      Machines with a common owner always see each other. The machines listed here may also see the agents and roots of
-      {{ details.id }} in <code>mailbox agents</code>. The grant is one-way and does not restrict messages or file requests.
-    </p>
-    <form v-if="details.owner" class="card" @submit.prevent="save">
-      <label>Machines that may see {{ details.id }}, separated by commas <input v-model="viewers" class="mono" placeholder="ws1, lab3" /></label>
-      <p v-if="notice" class="notice">{{ notice }}</p>
-      <div class="actions"><button type="submit" class="primary" :disabled="busy">Save</button></div>
-    </form>
-    <p v-else>{{ list(details.viewers) }} <span class="muted">Only the owners of {{ details.id }} change this list.</span></p>
+    <h2 class="section-title">{{ t('machine.visibility') }}</h2>
+    <p class="hint">{{ t('machine.visibilityHint', { id: details.id, cmd: 'mailbox agents' }) }}</p>
+    <el-card v-if="details.owner" shadow="never">
+      <el-form label-position="top" @submit.prevent="save">
+        <el-form-item :label="t('machine.viewers', { id: details.id })">
+          <el-input v-model="viewers" class="mono" placeholder="ws1, lab3" />
+        </el-form-item>
+        <el-button type="primary" native-type="submit" :loading="busy">{{ t('common.save') }}</el-button>
+      </el-form>
+    </el-card>
+    <p v-else>{{ list(details.viewers) }} <span class="secondary">{{ t('machine.ownersOnly', { id: details.id }) }}</span></p>
   </template>
 </template>

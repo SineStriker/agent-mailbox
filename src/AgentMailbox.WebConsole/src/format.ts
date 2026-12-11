@@ -1,4 +1,5 @@
-import type { MailMessage, MessageEdit } from './api'
+import { ApiError, type MailMessage, type MessageEdit } from './api'
+import { i18n } from './i18n'
 
 /**
  * Formats an ISO 8601 time in local time with the UTC offset, as YYYY-MM-DD HH:MM +HH:MM. The offset is shown
@@ -32,9 +33,19 @@ export function editOf(message: MailMessage, subject: string, body: string): Mes
   return edit.subject === undefined && edit.body === undefined ? undefined : edit
 }
 
-/** Returns a description of an error for display. */
+/**
+ * Returns a description of an error for display. In a language other than English, an error of the hub with
+ * a known code is translated, and the English detail of the hub follows in parentheses.
+ */
 export function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  const detail = error instanceof Error ? error.message : String(error)
+  if (error instanceof ApiError && i18n.global.locale.value !== 'en') {
+    const key = `errors.${error.code}`
+    if (i18n.global.te(key)) {
+      return `${i18n.global.t(key)}（${detail}）`
+    }
+  }
+  return detail
 }
 
 /**

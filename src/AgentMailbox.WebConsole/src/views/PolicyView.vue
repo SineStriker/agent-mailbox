@@ -1,15 +1,17 @@
 <script setup lang="ts">
+import { ElMessage } from 'element-plus'
 import { onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 import { api } from '../api'
 import { errorText } from '../format'
 
 const props = defineProps<{ machine: string }>()
 
+const { t } = useI18n()
 const text = ref('')
 const saved = ref('')
 const error = ref('')
-const notice = ref('')
 const busy = ref(false)
 
 onMounted(async () => {
@@ -24,11 +26,10 @@ onMounted(async () => {
 async function save() {
   busy.value = true
   error.value = ''
-  notice.value = ''
   try {
     saved.value = await api.setPolicy(props.machine, text.value)
     text.value = saved.value
-    notice.value = 'Saved.'
+    ElMessage.success(t('policy.saved'))
   } catch (e) {
     error.value = errorText(e)
   } finally {
@@ -38,16 +39,12 @@ async function save() {
 </script>
 
 <template>
-  <h1>Review policy of {{ machine }}</h1>
-  <p class="muted">
-    The policy has an outbound and an inbound part. Each part has a default of <code>auto</code> or <code>review</code>
-    and ordered rules; the first matching rule applies. See docs/Review.md section 3.
-  </p>
-  <textarea v-model="text" class="mono" rows="24" spellcheck="false" />
-  <p v-if="error" class="error">{{ error }}</p>
-  <p v-if="notice" class="notice">{{ notice }}</p>
+  <h1 class="page-title">{{ t('policy.title', { machine }) }}</h1>
+  <p class="hint">{{ t('policy.hint') }}</p>
+  <el-input v-model="text" type="textarea" class="mono" :rows="24" spellcheck="false" />
+  <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="stack" />
   <div class="actions">
-    <button type="button" class="primary" :disabled="busy || text === saved" @click="save">Save</button>
-    <button type="button" :disabled="busy || text === saved" @click="text = saved">Discard changes</button>
+    <el-button type="primary" :loading="busy" :disabled="text === saved" @click="save">{{ t('common.save') }}</el-button>
+    <el-button :disabled="busy || text === saved" @click="text = saved">{{ t('policy.discard') }}</el-button>
   </div>
 </template>
