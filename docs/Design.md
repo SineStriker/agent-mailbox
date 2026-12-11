@@ -449,6 +449,10 @@ max_req_per_min = 600
 
 审核策略不在本机配置中，见 7.2 节。
 
+### 11.3 自动启动
+
+daemon 以用户身份在登录时启动：Linux 上为 systemd 用户单元，macOS 上为 LaunchAgent，Windows 上为登录时触发的计划任务。daemon 不作为系统服务运行，因为唤醒命令与桌面通知必须在该用户的桌面会话中运行。hub 以系统服务运行，使用独立的系统用户。程序文件安装在 root 拥有的目录中。安装布局与模板见 `docs/Autostart.md`。
+
 ## 12. 技术选型
 
 - **语言**：C#，目标框架 .NET 10（LTS）。
