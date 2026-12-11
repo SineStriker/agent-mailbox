@@ -1,10 +1,13 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
+import ConsoleLayout from './layouts/ConsoleLayout.vue'
 import { loadSession } from './session'
+import AboutView from './views/AboutView.vue'
 import AccountView from './views/AccountView.vue'
 import AdminAuditView from './views/AdminAuditView.vue'
 import AdminMachinesView from './views/AdminMachinesView.vue'
 import AdminUsersView from './views/AdminUsersView.vue'
+import HomeView from './views/HomeView.vue'
 import LoginView from './views/LoginView.vue'
 import MachineView from './views/MachineView.vue'
 import MessagesView from './views/MessagesView.vue'
@@ -14,21 +17,33 @@ import PolicyView from './views/PolicyView.vue'
 import RegisterView from './views/RegisterView.vue'
 import ReviewView from './views/ReviewView.vue'
 
+/** The console paths before the /console prefix, redirected so that bookmarks keep working. */
+export const legacyPaths = ['/review', '/policy/:machine', '/machines/:id', '/messages', '/messages/:id', '/account', '/admin/users', '/admin/machines', '/admin/audit']
+
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
+    { path: '/', name: 'home', component: HomeView, meta: { public: true } },
+    { path: '/about', name: 'about', component: AboutView, meta: { public: true } },
     { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
     { path: '/register', name: 'register', component: RegisterView, meta: { public: true } },
-    { path: '/', name: 'overview', component: OverviewView },
-    { path: '/review', name: 'review', component: ReviewView },
-    { path: '/policy/:machine', name: 'policy', component: PolicyView, props: true },
-    { path: '/machines/:id', name: 'machine', component: MachineView, props: true },
-    { path: '/messages', name: 'messages', component: MessagesView },
-    { path: '/messages/:id', name: 'message', component: MessageView, props: true },
-    { path: '/account', name: 'account', component: AccountView },
-    { path: '/admin/users', name: 'admin-users', component: AdminUsersView, meta: { admin: true } },
-    { path: '/admin/machines', name: 'admin-machines', component: AdminMachinesView, meta: { admin: true } },
-    { path: '/admin/audit', name: 'admin-audit', component: AdminAuditView, meta: { admin: true } },
+    {
+      path: '/console',
+      component: ConsoleLayout,
+      children: [
+        { path: '', name: 'overview', component: OverviewView },
+        { path: 'review', name: 'review', component: ReviewView },
+        { path: 'policy/:machine', name: 'policy', component: PolicyView, props: true },
+        { path: 'machines/:id', name: 'machine', component: MachineView, props: true },
+        { path: 'messages', name: 'messages', component: MessagesView },
+        { path: 'messages/:id', name: 'message', component: MessageView, props: true },
+        { path: 'account', name: 'account', component: AccountView },
+        { path: 'admin/users', name: 'admin-users', component: AdminUsersView, meta: { admin: true } },
+        { path: 'admin/machines', name: 'admin-machines', component: AdminMachinesView, meta: { admin: true } },
+        { path: 'admin/audit', name: 'admin-audit', component: AdminAuditView, meta: { admin: true } },
+      ],
+    },
+    ...legacyPaths.map((path) => ({ path, redirect: (to: { fullPath: string }) => '/console' + to.fullPath })),
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

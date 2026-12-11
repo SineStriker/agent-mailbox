@@ -53,7 +53,7 @@ export function errorText(error: unknown): string {
  * login link cannot redirect to another site.
  */
 export function safeNextPath(next: unknown): string {
-  return typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') ? next : '/'
+  return typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') && !next.includes('\\') ? next : '/console'
 }
 
 /**

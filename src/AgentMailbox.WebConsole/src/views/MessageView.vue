@@ -23,7 +23,7 @@ onMounted(async () => {
 
 <template>
   <el-breadcrumb separator="/" class="stack">
-    <el-breadcrumb-item :to="{ path: '/messages' }">{{ t('message.back') }}</el-breadcrumb-item>
+    <el-breadcrumb-item :to="{ name: 'messages' }">{{ t('message.back') }}</el-breadcrumb-item>
     <el-breadcrumb-item v-if="message">{{ message.subject }}</el-breadcrumb-item>
   </el-breadcrumb>
   <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="stack" />

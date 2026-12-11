@@ -38,7 +38,7 @@ onMounted(async () => {
     </el-table-column>
     <el-table-column :label="t('common.pendingReviews')">
       <template #default="{ row }">
-        <RouterLink v-if="row.pending_reviews > 0" to="/review"><el-badge :value="row.pending_reviews" type="warning" /></RouterLink>
+        <RouterLink v-if="row.pending_reviews > 0" to="/console/review"><el-badge :value="row.pending_reviews" type="warning" /></RouterLink>
         <span v-else>0</span>
       </template>
     </el-table-column>

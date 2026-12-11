@@ -1,4 +1,5 @@
 import 'element-plus/dist/index.css'
+import 'element-plus/theme-chalk/dark/css-vars.css'
 import './style.css'
 
 import {
@@ -12,6 +13,9 @@ import {
   ElDescriptions,
   ElDescriptionsItem,
   ElDialog,
+  ElDropdown,
+  ElDropdownItem,
+  ElDropdownMenu,
   ElEmpty,
   ElForm,
   ElFormItem,
@@ -19,6 +23,7 @@ import {
   ElLoading,
   ElMenu,
   ElMenuItem,
+  ElMenuItemGroup,
   ElOption,
   ElPagination,
   ElSelect,
@@ -33,6 +38,7 @@ import App from './App.vue'
 import { i18n, setLocale } from './i18n'
 import { router } from './router'
 import { setSession } from './session'
+import { applyTheme, theme } from './theme'
 import { confirmPassword } from './views/confirm'
 
 api.onConfirmationRequired = confirmPassword
@@ -42,8 +48,9 @@ api.onUnauthorized = () => {
   void router.push({ name: 'login', query: { next: router.currentRoute.value.fullPath } })
 }
 
-// Sets the lang attribute of the page to the detected language.
+// Sets the lang attribute of the page to the detected language, and the class of the detected theme.
 setLocale(i18n.global.locale.value)
+applyTheme(theme.value)
 
 // Only the components that the console uses are registered, so that the bundle omits the others.
 const components = [
@@ -57,6 +64,9 @@ const components = [
   ElDescriptions,
   ElDescriptionsItem,
   ElDialog,
+  ElDropdown,
+  ElDropdownItem,
+  ElDropdownMenu,
   ElEmpty,
   ElForm,
   ElFormItem,
@@ -64,6 +74,7 @@ const components = [
   ElLoading,
   ElMenu,
   ElMenuItem,
+  ElMenuItemGroup,
   ElOption,
   ElPagination,
   ElSelect,

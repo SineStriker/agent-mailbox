@@ -80,7 +80,7 @@ describe('safeNextPath', () => {
   it.each(['//evil.example', '/\\evil.example', 'https://evil.example', 'javascript:alert(1)', '', undefined, ['/review'], 42])(
     'rejects %s',
     (next) => {
-      expect(safeNextPath(next)).toBe('/')
+      expect(safeNextPath(next)).toBe('/console')
     },
   )
 })
