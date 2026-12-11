@@ -46,6 +46,12 @@ internal static partial class ConsoleEndpoints
     /// </summary>
     public const string CsrfError = "csrf";
 
+    /// <summary>
+    /// The error code of a sensitive action in a session whose password was not entered within
+    /// <see cref="ConsoleSessionStore.ConfirmationWindow"/>, see <c>docs/Review.md</c> section 8.1.
+    /// </summary>
+    public const string ConfirmationError = "confirmation_required";
+
     private const string SessionItem = "console.session";
     private const string TokenItem = "console.token";
 
@@ -62,6 +68,9 @@ internal static partial class ConsoleEndpoints
         RouteGroupBuilder session = api.MapGroup("");
         session.AddEndpointFilter(RequireSessionAsync);
         session.MapPost("/logout", Logout);
+        session.MapPost("/confirm", ConfirmAsync);
+        session.MapGet("/sessions", ListSessions);
+        session.MapPost("/sessions/{id}/remove", RemoveSession);
         session.MapGet("/session", GetSession);
         session.MapGet("/review/items", ListItems);
         session.MapPost("/review/items/{id}/approve", ApproveAsync);
@@ -105,18 +114,30 @@ internal static partial class ConsoleEndpoints
             return Error(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthorized, "Not logged in, or the session has ended.");
         }
 
+        // The cookie of a session without an end is renewed, because browsers cap the lifetime of a cookie.
+        if (session.ExpiresAt is null)
+        {
+            AppendSessionCookie(http, token, session);
+        }
+
         http.Items[SessionItem] = session;
         http.Items[TokenItem] = token;
         return await next(context);
     }
 
     private static async Task<IResult> LoginAsync(HttpContext http, PasswordAuthenticator authenticator, ConsoleSessionStore sessions,
-        HubStore store, HubOptions options, ILoggerFactory loggers)
+        HubStore store, ILoggerFactory loggers)
     {
         (LoginRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.LoginRequest);
         if (request is null)
         {
             return invalid!;
+        }
+
+        string lifetime = request.Lifetime ?? ConsoleSessionStore.DefaultLifetime;
+        if (!ConsoleSessionStore.IsLifetime(lifetime))
+        {
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "lifetime must be 1d, 7d, 30d or never.");
         }
 
         ILogger logger = loggers.CreateLogger(typeof(ConsoleEndpoints));
@@ -132,24 +153,75 @@ internal static partial class ConsoleEndpoints
                 return Error(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthorized, "Wrong user name or password.");
         }
 
-        string? token = sessions.Create(request.User);
-        if (token is null)
+        if (sessions.Create(request.User, lifetime, http.Request.Headers.UserAgent.ToString()) is not { } created)
         {
             return Error(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthorized, "Wrong user name or password.");
         }
 
+        AppendSessionCookie(http, created.Token, created.Session);
+        logger.LogInformation("Console login of {User} for {Lifetime}", request.User, lifetime);
+        return Results.Json(new SessionInfo(request.User, store.OwnedMachines(request.User), store.FindRole(request.User) == UserRole.Admin), ConsoleJsonContext.Default.SessionInfo);
+    }
+
+    /// <summary>
+    /// Sets the session cookie, which expires with the session, or after <see cref="ConsoleSessionStore.PermanentCookieLifetime"/> for a session without an end.
+    /// </summary>
+    private static void AppendSessionCookie(HttpContext http, string token, ConsoleSession session)
+    {
+        DateTimeOffset expires = session.ExpiresAt
+            ?? http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow() + ConsoleSessionStore.PermanentCookieLifetime;
         http.Response.Cookies.Append(SessionCookie, token, new CookieOptions
         {
             HttpOnly = true,
             SameSite = SameSiteMode.Strict,
             // With --allow-http, a reverse proxy in front of the hub provides TLS, therefore the browser
             // reaches the console over https although the hub receives http. No forwarded header is trusted.
-            Secure = http.Request.IsHttps || options.AllowHttp,
+            Secure = http.Request.IsHttps || http.RequestServices.GetRequiredService<HubOptions>().AllowHttp,
             Path = "/",
+            Expires = expires,
         });
-        logger.LogInformation("Console login of {User}", request.User);
-        return Results.Json(new SessionInfo(request.User, store.OwnedMachines(request.User), store.FindRole(request.User) == UserRole.Admin), ConsoleJsonContext.Default.SessionInfo);
     }
+
+    private static async Task<IResult> ConfirmAsync(HttpContext http, ConsoleSessionStore sessions, PasswordAuthenticator authenticator)
+    {
+        (ConfirmRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.ConfirmRequest);
+        if (request is null)
+        {
+            return invalid!;
+        }
+
+        if (Confirm(http, authenticator, request.Password) is { } denied)
+        {
+            return denied;
+        }
+
+        sessions.Confirm(Session(http));
+        return Results.NoContent();
+    }
+
+    /// <summary>
+    /// Returns the error response of a sensitive action if the password was not entered in the session within
+    /// <see cref="ConsoleSessionStore.ConfirmationWindow"/>, or <see langword="null"/> if the action may proceed.
+    /// </summary>
+    private static IResult? RequireConfirmation(HttpContext http) =>
+        http.RequestServices.GetRequiredService<ConsoleSessionStore>().IsConfirmed(Session(http))
+            ? null
+            : Error(StatusCodes.Status403Forbidden, ConfirmationError,
+                $"Enter the password again: it was last entered more than {ConsoleSessionStore.ConfirmationWindow.TotalMinutes:0} minutes ago in this session.");
+
+    private static IResult ListSessions(HttpContext http, ConsoleSessionStore sessions)
+    {
+        ConsoleSession current = Session(http);
+        IReadOnlyList<SessionEntry> entries = sessions.List(current.User)
+            .Select(session => new SessionEntry(session.Id, session.CreatedAt, session.LastSeen, session.ExpiresAt, session.Client, session.Key == current.Key))
+            .ToList();
+        return Results.Json(entries, ConsoleJsonContext.Default.IReadOnlyListSessionEntry);
+    }
+
+    private static IResult RemoveSession(HttpContext http, string id, ConsoleSessionStore sessions) =>
+        sessions.RemoveById(User(http), id)
+            ? Results.NoContent()
+            : Error(StatusCodes.Status404NotFound, ErrorCodes.NotFound, $"Session {id} does not exist.");
 
     private static IResult Logout(HttpContext http, ConsoleSessionStore sessions)
     {
@@ -169,6 +241,11 @@ internal static partial class ConsoleEndpoints
 
     private static async Task<IResult> ApproveAsync(HttpContext http, string id, ReviewService review)
     {
+        if (RequireConfirmation(http) is { } unconfirmed)
+        {
+            return unconfirmed;
+        }
+
         (ApproveRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.ApproveRequest, new ApproveRequest());
         if (request is null)
         {
@@ -181,6 +258,11 @@ internal static partial class ConsoleEndpoints
 
     private static async Task<IResult> RejectAsync(HttpContext http, string id, ReviewService review)
     {
+        if (RequireConfirmation(http) is { } unconfirmed)
+        {
+            return unconfirmed;
+        }
+
         (RejectRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.RejectRequest, new RejectRequest());
         if (request is null)
         {
@@ -220,6 +302,11 @@ internal static partial class ConsoleEndpoints
             return MachineNotFound(id);
         }
 
+        if (RequireConfirmation(http) is { } unconfirmed)
+        {
+            return unconfirmed;
+        }
+
         string text;
         try
         {
@@ -254,7 +341,9 @@ internal static partial class ConsoleEndpoints
     private static bool Owns(HttpContext http, HubStore store, string machine) =>
         Identifier.IsValid(machine) && store.OwnedMachines(User(http)).Contains(machine, StringComparer.Ordinal);
 
-    private static string User(HttpContext http) => ((ConsoleSession)http.Items[SessionItem]!).User;
+    private static ConsoleSession Session(HttpContext http) => (ConsoleSession)http.Items[SessionItem]!;
+
+    private static string User(HttpContext http) => Session(http).User;
 
     private static IResult ToResult(ReviewResult result, string id) => result.Outcome switch
     {

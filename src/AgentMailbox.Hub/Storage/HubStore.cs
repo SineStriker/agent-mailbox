@@ -154,6 +154,16 @@ internal sealed partial class HubStore : IDisposable
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS console_sessions (
+                token_sha256 TEXT PRIMARY KEY,
+                user TEXT NOT NULL,
+                password_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                expires_at TEXT,
+                last_seen TEXT NOT NULL,
+                confirmed_at TEXT NOT NULL,
+                client TEXT NOT NULL
+            );
             """);
 
         // A write that was being executed when the hub stopped has an unknown outcome. It is executed

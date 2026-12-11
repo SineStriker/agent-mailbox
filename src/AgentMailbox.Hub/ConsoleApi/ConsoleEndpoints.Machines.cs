@@ -45,6 +45,11 @@ internal static partial class ConsoleEndpoints
             return MachineNotFound(id);
         }
 
+        if (RequireConfirmation(http) is { } unconfirmed)
+        {
+            return unconfirmed;
+        }
+
         (ViewersRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.ViewersRequest);
         if (request is null)
         {

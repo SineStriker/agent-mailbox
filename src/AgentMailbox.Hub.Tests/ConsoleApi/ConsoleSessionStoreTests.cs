@@ -27,7 +27,7 @@ public sealed class ConsoleSessionStoreTests : IDisposable
         Directory.Delete(_dir, recursive: true);
     }
 
-    private string Login() => _sessions.Create("alice") ?? throw new InvalidOperationException("No session.");
+    private string Login(string lifetime = "1d") => _sessions.Create("alice", lifetime)?.Token ?? throw new InvalidOperationException("No session.");
 
     [Fact]
     public void Find_ReturnsTheSessionOfTheToken()
@@ -55,42 +55,121 @@ public sealed class ConsoleSessionStoreTests : IDisposable
         Assert.Null(_sessions.Create("nobody"));
     }
 
-    [Fact]
-    public void Find_AfterIdleTimeout_ReturnsNull()
+    [Theory]
+    [InlineData("1d", 1)]
+    [InlineData("7d", 7)]
+    [InlineData("30d", 30)]
+    public void Find_EndsAfterChosenLifetimeAndNotBefore(string lifetime, int days)
     {
-        string token = Login();
-        _time.Advance(ConsoleSessionStore.IdleTimeout);
+        string token = Login(lifetime);
 
+        // Without requests in between: the lifetime does not depend on activity.
+        _time.Advance(TimeSpan.FromDays(days) - TimeSpan.FromSeconds(1));
+        Assert.NotNull(_sessions.Find(token));
+        _time.Advance(TimeSpan.FromSeconds(1));
         Assert.Null(_sessions.Find(token));
     }
 
     [Fact]
-    public void Find_RequestsExtendTheIdleTimeout()
+    public void Find_PermanentSession_DoesNotEnd()
     {
-        string token = Login();
-        for (int i = 0; i < 3; i++)
+        string token = Login("never");
+
+        _time.Advance(TimeSpan.FromDays(3650));
+
+        Assert.Null(_sessions.Find(token)!.ExpiresAt);
+    }
+
+    [Fact]
+    public void Create_UnknownLifetime_Throws()
+    {
+        Assert.Throws<ArgumentException>(() => _sessions.Create("alice", "1y"));
+        Assert.False(ConsoleSessionStore.IsLifetime("1y"));
+    }
+
+    [Fact]
+    public void Session_SurvivesRestartAndDatabaseHoldsNoToken()
+    {
+        string token = Login("7d");
+
+        using (var reopened = new HubStore(Path.Combine(_dir, "hub.db")))
         {
-            _time.Advance(ConsoleSessionStore.IdleTimeout - TimeSpan.FromSeconds(1));
-            Assert.NotNull(_sessions.Find(token));
+            Assert.Equal("alice", new ConsoleSessionStore(reopened, _time).Find(token)?.User);
+        }
+
+        // The database file and its journal hold the hash of the token, never the token.
+        foreach (string file in Directory.GetFiles(_dir))
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream, System.Text.Encoding.Latin1);
+            Assert.DoesNotContain(token, reader.ReadToEnd(), StringComparison.Ordinal);
         }
     }
 
     [Fact]
-    public void Find_AfterMaxLifetime_ReturnsNullDespiteActivity()
+    public void IsConfirmed_ForFifteenMinutesAfterLoginOrConfirmation()
     {
-        string token = Login();
-        TimeSpan step = ConsoleSessionStore.IdleTimeout - TimeSpan.FromMinutes(1);
-        TimeSpan elapsed = TimeSpan.Zero;
-        while (elapsed + step < ConsoleSessionStore.MaxLifetime)
-        {
-            _time.Advance(step);
-            elapsed += step;
-            Assert.NotNull(_sessions.Find(token));
-        }
+        string token = Login("never");
+        Assert.True(_sessions.IsConfirmed(_sessions.Find(token)!));
 
-        _time.Advance(ConsoleSessionStore.MaxLifetime - elapsed);
+        _time.Advance(ConsoleSessionStore.ConfirmationWindow - TimeSpan.FromSeconds(1));
+        Assert.True(_sessions.IsConfirmed(_sessions.Find(token)!));
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.False(_sessions.IsConfirmed(_sessions.Find(token)!));
 
-        Assert.Null(_sessions.Find(token));
+        _sessions.Confirm(_sessions.Find(token)!);
+        Assert.True(_sessions.IsConfirmed(_sessions.Find(token)!));
+    }
+
+    [Fact]
+    public void Confirm_AppliesOnlyToItsSession()
+    {
+        string first = Login("never");
+        string second = Login("never");
+        _time.Advance(ConsoleSessionStore.ConfirmationWindow);
+
+        _sessions.Confirm(_sessions.Find(first)!);
+
+        Assert.True(_sessions.IsConfirmed(_sessions.Find(first)!));
+        Assert.False(_sessions.IsConfirmed(_sessions.Find(second)!));
+    }
+
+    [Fact]
+    public void List_AndRemoveById_AffectOnlyTheUser()
+    {
+        Assert.True(_store.AddUser("bob", PasswordHasher.Hash("password-b", 1_000)));
+        string alice = Login();
+        string bob = _sessions.Create("bob")!.Value.Token;
+        string bobId = _sessions.Find(bob)!.Id;
+
+        Assert.Single(_sessions.List("alice"));
+        Assert.False(_sessions.RemoveById("alice", bobId));
+        Assert.NotNull(_sessions.Find(bob));
+
+        Assert.True(_sessions.RemoveById("alice", _sessions.Find(alice)!.Id));
+        Assert.Null(_sessions.Find(alice));
+        Assert.Equal(ConsoleSessionStore.IdLength, bobId.Length);
+    }
+
+    [Fact]
+    public void List_OmitsExpiredSessions()
+    {
+        Login("1d");
+        Login("7d");
+        _time.Advance(TimeSpan.FromDays(2));
+
+        Assert.Single(_sessions.List("alice"));
+    }
+
+    [Fact]
+    public void Create_KeepsTruncatedClientWithoutControlCharacters()
+    {
+        string client = "Browser\n" + new string('x', 500);
+
+        ConsoleSession session = _sessions.Create("alice", "1d", client)!.Value.Session;
+
+        Assert.Equal(ConsoleSessionStore.MaxClientLength, session.Client.Length);
+        Assert.DoesNotContain('\n', session.Client);
     }
 
     [Fact]

@@ -19,6 +19,7 @@ namespace AgentMailbox.Hub.ConsoleApi;
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(LoginRequest))]
 [JsonSerializable(typeof(SessionInfo))]
+[JsonSerializable(typeof(IReadOnlyList<SessionEntry>))]
 [JsonSerializable(typeof(ApiError))]
 [JsonSerializable(typeof(ApproveRequest))]
 [JsonSerializable(typeof(RejectRequest))]
