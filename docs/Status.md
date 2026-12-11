@@ -64,11 +64,11 @@ M1（基本收发）、M2（审核）、M3（只读文件操作）、M4（写入
 按顺序：
 
 1. 在 win1 上实测通知区域图标（`docs/WindowsTest.md` J1）与计划任务模板（J2），据结果决定 `windows_notifier` 的默认值。
-2. 控制台中加入指向使用文档（VitePress）的链接。
-3. 自动启动的完成：在各平台上实测模板，解决 Windows 上的控制台窗口问题，决定是否以 `AppHostDotNetSearch` 免去 `DOTNET_ROOT`，见 `docs/Autostart.md` 第 7 节。
+2. 自动启动的完成：在各平台上实测模板，解决 Windows 上的控制台窗口问题，决定是否以 `AppHostDotNetSearch` 免去 `DOTNET_ROOT`，见 `docs/Autostart.md` 第 7 节。
 
 其他：
 
+- 使用文档站点（VitePress）与控制台中的链接，暂缓。
 - 在 Linux arm64、macOS arm64 与 Windows 上运行文件系统测试。
 
 ## 消息文件导出
