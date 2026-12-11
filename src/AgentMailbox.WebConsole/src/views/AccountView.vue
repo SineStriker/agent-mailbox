@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
-import { api } from '../api'
-import { errorText } from '../format'
+import { api, type SessionEntry } from '../api'
+import { errorText, formatTime } from '../format'
 import { valueLabel } from '../i18n'
 import { session, setSession } from '../session'
 
@@ -15,6 +16,29 @@ const next = ref('')
 const repeat = ref('')
 const error = ref('')
 const busy = ref(false)
+const sessions = ref<SessionEntry[]>([])
+const sessionError = ref('')
+
+async function loadSessions() {
+  try {
+    sessions.value = await api.sessions()
+    sessionError.value = ''
+  } catch (e) {
+    sessionError.value = errorText(e)
+  }
+}
+
+onMounted(loadSessions)
+
+async function endSession(id: string) {
+  try {
+    await api.removeSession(id)
+    ElMessage.success(t('account.sessionEnded'))
+  } catch (e) {
+    ElMessage.error(errorText(e))
+  }
+  await loadSessions()
+}
 
 async function change() {
   error.value = ''
@@ -59,5 +83,32 @@ async function change() {
       <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="stack" />
       <el-button type="primary" native-type="submit" :loading="busy">{{ t('account.change') }}</el-button>
     </el-form>
+  </el-card>
+  <el-card shadow="never" class="account-sessions">
+    <template #header>{{ t('account.sessions') }}</template>
+    <p class="hint">{{ t('account.sessionsHint') }}</p>
+    <el-alert v-if="sessionError" type="error" :title="sessionError" :closable="false" show-icon class="stack" />
+    <el-table :data="sessions">
+      <el-table-column :label="t('account.client')" min-width="260">
+        <template #default="{ row }">
+          <span class="session-client">{{ row.client || '-' }}</span>
+          <el-tag v-if="row.current" size="small" type="success" class="session-current">{{ t('account.thisSession') }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column :label="t('account.loggedIn')" width="190">
+        <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
+      </el-table-column>
+      <el-table-column :label="t('account.lastSeen')" width="190">
+        <template #default="{ row }">{{ formatTime(row.last_seen) }}</template>
+      </el-table-column>
+      <el-table-column :label="t('account.expires')" width="190">
+        <template #default="{ row }">{{ row.expires_at ? formatTime(row.expires_at) : t('account.never') }}</template>
+      </el-table-column>
+      <el-table-column width="110">
+        <template #default="{ row }">
+          <el-button v-if="!row.current" size="small" type="danger" plain @click="endSession(row.id)">{{ t('account.endSession') }}</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
   </el-card>
 </template>

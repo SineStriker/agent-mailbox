@@ -3,8 +3,10 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
-import { api, type RegistrationStatus } from '../api'
+import { api, sessionLifetimes, type RegistrationStatus, type SessionLifetime } from '../api'
 import { errorText, safeNextPath } from '../format'
+import { valueLabel } from '../i18n'
+import { storedLifetime, storeLifetime } from '../lifetime'
 import { setSession } from '../session'
 
 const { t } = useI18n()
@@ -12,6 +14,7 @@ const route = useRoute()
 const router = useRouter()
 const user = ref(typeof route.query.user === 'string' ? route.query.user : '')
 const password = ref('')
+const lifetime = ref<SessionLifetime>(storedLifetime())
 const error = ref('')
 const busy = ref(false)
 const registration = ref<RegistrationStatus | null>(null)
@@ -28,7 +31,8 @@ async function submit() {
   busy.value = true
   error.value = ''
   try {
-    setSession(await api.login(user.value, password.value))
+    setSession(await api.login(user.value, password.value, lifetime.value))
+    storeLifetime(lifetime.value)
     password.value = ''
     await router.replace(safeNextPath(route.query.next))
   } catch (e) {
@@ -54,6 +58,11 @@ async function submit() {
         </el-form-item>
         <el-form-item :label="t('common.password')">
           <el-input v-model="password" type="password" show-password autocomplete="current-password" required />
+        </el-form-item>
+        <el-form-item :label="t('login.lifetime')">
+          <el-select v-model="lifetime" class="full-width">
+            <el-option v-for="option in sessionLifetimes" :key="option" :label="valueLabel('lifetime', option)" :value="option" />
+          </el-select>
         </el-form-item>
         <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon />
         <el-form-item>

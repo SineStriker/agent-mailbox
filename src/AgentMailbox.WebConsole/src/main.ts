@@ -32,6 +32,9 @@ import App from './App.vue'
 import { i18n, setLocale } from './i18n'
 import { router } from './router'
 import { setSession } from './session'
+import { confirmPassword } from './views/confirm'
+
+api.onConfirmationRequired = confirmPassword
 
 api.onUnauthorized = () => {
   setSession(null)

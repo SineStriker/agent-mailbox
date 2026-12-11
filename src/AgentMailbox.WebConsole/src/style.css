@@ -208,3 +208,15 @@ code {
 .policy-default {
   width: 180px;
 }
+
+.account-sessions {
+  margin-top: 1rem;
+}
+
+.session-client {
+  word-break: break-all;
+}
+
+.session-current {
+  margin-left: 8px;
+}

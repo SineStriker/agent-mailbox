@@ -129,6 +129,65 @@ describe('ConsoleApi', () => {
     expect(onUnauthorized).not.toHaveBeenCalled()
   })
 
+  it('sends the chosen session lifetime with the login', async () => {
+    const { api, calls } = client(json({ user: 'alice', machines: [], admin: false }), json({ user: 'alice', machines: [], admin: false }))
+
+    await api.login('alice', 'pw', 'never')
+    await api.login('alice', 'pw')
+
+    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ user: 'alice', password: 'pw', lifetime: 'never' })
+    expect(JSON.parse(calls[1]?.init.body as string)).toEqual({ user: 'alice', password: 'pw' })
+  })
+
+  it('asks for the password and retries a sensitive action once', async () => {
+    const required = () => json({ code: 'confirmation_required', detail: 'Enter the password again.' }, 403)
+    const { api, calls } = client(required(), new Response(null, { status: 204 }))
+    const onConfirmationRequired = vi.fn(async () => true)
+    api.onConfirmationRequired = onConfirmationRequired
+
+    await api.approve('01JF3ZABCDEFGHJKMNPQRSTVWX')
+
+    expect(onConfirmationRequired).toHaveBeenCalledOnce()
+    expect(calls.map((call) => call.path)).toEqual(['/api/review/items/01JF3ZABCDEFGHJKMNPQRSTVWX/approve', '/api/review/items/01JF3ZABCDEFGHJKMNPQRSTVWX/approve'])
+  })
+
+  it('does not retry if the confirmation is canceled or required again', async () => {
+    const required = () => json({ code: 'confirmation_required', detail: 'Enter the password again.' }, 403)
+    const canceled = client(required())
+    canceled.api.onConfirmationRequired = async () => false
+    await expect(canceled.api.reject('01JF3ZABCDEFGHJKMNPQRSTVWX', '')).rejects.toMatchObject({ code: 'confirmation_required' })
+    expect(canceled.calls).toHaveLength(1)
+
+    const repeated = client(required(), required())
+    const onConfirmationRequired = vi.fn(async () => true)
+    repeated.api.onConfirmationRequired = onConfirmationRequired
+    await expect(repeated.api.reject('01JF3ZABCDEFGHJKMNPQRSTVWX', '')).rejects.toMatchObject({ code: 'confirmation_required' })
+    expect(onConfirmationRequired).toHaveBeenCalledOnce()
+    expect(repeated.calls).toHaveLength(2)
+  })
+
+  it('does not report a wrong confirmation password as an ended session', async () => {
+    const { api, calls } = client(json({ code: 'unauthorized', detail: 'Wrong password.' }, 401))
+    const onUnauthorized = vi.fn()
+    api.onUnauthorized = onUnauthorized
+
+    await expect(api.confirm('wrong')).rejects.toMatchObject({ code: 'unauthorized' })
+    expect(onUnauthorized).not.toHaveBeenCalled()
+    expect(calls[0]?.path).toBe('/api/confirm')
+  })
+
+  it('lists and ends sessions', async () => {
+    const { api, calls } = client(json([]), new Response(null, { status: 204 }))
+
+    await api.sessions()
+    await api.removeSession('0123456789abcdef')
+
+    expect(calls.map((call) => [call.init.method, call.path])).toEqual([
+      ['GET', '/api/sessions'],
+      ['POST', '/api/sessions/0123456789abcdef/remove'],
+    ])
+  })
+
   it('does not report a failed login as an ended session', async () => {
     const { api } = client(json({ code: 'unauthorized', detail: 'Wrong user name or password.' }, 401))
     const onUnauthorized = vi.fn()

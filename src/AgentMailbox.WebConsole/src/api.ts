@@ -159,6 +159,25 @@ export interface MessageEdit {
   body?: string
 }
 
+/** The lifetimes that a login may choose, see docs/Review.md section 8.1. */
+export const sessionLifetimes = ['1d', '7d', '30d', 'never'] as const
+
+export type SessionLifetime = (typeof sessionLifetimes)[number]
+
+/** The error code of a sensitive action whose password was not entered within the last 15 minutes. */
+export const confirmationRequired = 'confirmation_required'
+
+/** A login session of the current user. */
+export interface SessionEntry {
+  id: string
+  created_at: string
+  last_seen: string
+  /** Absent for a session without an end. */
+  expires_at?: string
+  client: string
+  current: boolean
+}
+
 /** An error response of the API, or a network failure with the code `network`. */
 export class ApiError extends Error {
   constructor(
@@ -179,10 +198,31 @@ export class ConsoleApi {
   /** Called when a request fails because the session has ended. */
   onUnauthorized: (() => void) | undefined
 
+  /**
+   * Called when a sensitive action requires the password again. Resolves to true after the password was
+   * confirmed with confirm(), in which case the request is sent once more.
+   */
+  onConfirmationRequired: (() => Promise<boolean>) | undefined
+
   constructor(private readonly fetchImpl: Fetch = (input, init) => fetch(input, init)) {}
 
-  login(user: string, password: string): Promise<SessionInfo> {
-    return this.request<SessionInfo>('POST', '/api/login', { user, password }, false)
+  login(user: string, password: string, lifetime?: SessionLifetime): Promise<SessionInfo> {
+    const body = lifetime === undefined ? { user, password } : { user, password, lifetime }
+    return this.request<SessionInfo>('POST', '/api/login', body, false)
+  }
+
+  /** Confirms the password in the current session, which allows sensitive actions for 15 minutes. */
+  confirm(password: string): Promise<void> {
+    // A wrong password returns 401, which does not mean that the session has ended.
+    return this.request<void>('POST', '/api/confirm', { password }, false, false)
+  }
+
+  sessions(): Promise<SessionEntry[]> {
+    return this.request<SessionEntry[]>('GET', '/api/sessions')
+  }
+
+  removeSession(id: string): Promise<void> {
+    return this.request<void>('POST', `/api/sessions/${encodeURIComponent(id)}/remove`)
   }
 
   registration(): Promise<RegistrationStatus> {
@@ -317,7 +357,7 @@ export class ConsoleApi {
    * Sends a request and returns the parsed JSON body, or undefined for 204.
    * A string body is sent as is. Any other body is serialized as JSON.
    */
-  private async request<T>(method: string, path: string, body?: unknown, reportUnauthorized = true): Promise<T> {
+  private async request<T>(method: string, path: string, body?: unknown, reportUnauthorized = true, confirmAndRetry = true): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' }
     if (method !== 'GET') {
       headers[csrfHeader] = '1'
@@ -360,6 +400,11 @@ export class ConsoleApi {
 
     if (response.status === 401 && reportUnauthorized) {
       this.onUnauthorized?.()
+    }
+    if (response.status === 403 && code === confirmationRequired && confirmAndRetry && this.onConfirmationRequired) {
+      if (await this.onConfirmationRequired()) {
+        return this.request<T>(method, path, body, reportUnauthorized, false)
+      }
     }
     throw new ApiError(response.status, code, detail)
   }
