@@ -60,7 +60,7 @@ mailbox wake set --as codex -- codex queue --thread <会话编号> --message "[a
 - **不得使用 `--resume`。** 该选项要求命令自行恢复会话。会话关闭时，恢复可能使提示在负责人看不到的情况下被处理，与第 1 节的约束冲突。派发提示不需要该选项，结论来自 Codex 的源码分析与上表的测试。
 - 会话关闭时命令同样以退出码 0 结束，因此 `wake_failure_notifications` 不发出通知。负责人在重新打开会话时得知待处理的消息。
 - 实测环境为 `codex-cli 0.177.0-alpha.2.1`，测试与源码分析由 Windows 机器上的 Codex 完成，负责人确认了测试结果。据该分析，队列服务每 10 秒检查一次队列，本机未复核该数值。
-- `codex exec resume`（`docs/Design.md` 9.1 节的登记示例）在后台另起非交互进程，与人正在使用的 IDE 会话分离，未实测。
+- `codex exec resume` 在后台另起非交互进程，与人正在使用的 IDE 会话分离，未实测，不采用。
 
 ## 5. 新 harness 的探索项目
 

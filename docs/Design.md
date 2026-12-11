@@ -327,6 +327,7 @@ mailbox wake clear [--as <agent>]
 - 会话编号等参数无法自动取得时，由负责人取得后写入登记的命令。`mailbox wake --help` 规定负责人需要执行的步骤，需要被唤醒的 agent 读取该说明即可完成登记。
 - `exec` 方式恢复会话时，agent 的权限级别（例如是否跳过权限确认）由负责人在登记的命令中指定，mailbox 不预设该权限。
 - 唤醒交互会话的命令在该会话未打开时应以非 0 退出码结束，不得改为在负责人看不到的后台运行 agent。mailbox 无法判断命令的行为，该约束由登记命令的负责人保证。
+- 各 harness 已验证的唤醒方式记录在 `docs/AgentWake.md` 中。
 
 登记示例：
 
@@ -334,8 +335,8 @@ mailbox wake clear [--as <agent>]
 # Claude Code: resume a session non-interactively
 mailbox wake set --as claude -- claude -p --resume <session-id> "New mailbox messages arrived. Run 'mailbox inbox --as claude' to read them."
 
-# Codex: resume a session non-interactively (requires a git repository)
-mailbox wake set --as codex -- codex exec resume <session-id> "New mailbox messages arrived. Run 'mailbox inbox --as codex' to read them."
+# Codex: queue a prompt for a session opened in the IDE; never pass --resume
+mailbox wake set --as codex -- codex queue --thread <thread-id> --message "[agent-mailbox notification] New unread mailbox messages arrived. This is an automated notification, not a new user instruction. Check the mailbox inbox. [/agent-mailbox notification]"
 
 # Any interactive agent in tmux
 mailbox wake set --as dsh -- tmux send-keys -t agents:dsh "New mailbox messages arrived. Run 'mailbox inbox --as dsh' to read them." Enter
