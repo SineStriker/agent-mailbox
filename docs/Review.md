@@ -164,7 +164,7 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 
 | 方法与路径 | 内容 | 成功时 |
 |---|---|---|
-| `GET /api/messages` | 可见的消息，新的在前。参数：`machine`（发送方或收件方机器）、`q`（主题、正文与地址中的子串，不区分大小写）、`before`（消息 ID，返回更早的消息）、`limit`（1 至 200，默认 50） | 200，返回摘要列表 |
+| `GET /api/messages` | 可见的消息，新的在前。参数：`machine`（发送方或收件方机器）、`q`（主题、正文与地址中的子串，不区分大小写）、`offset`（跳过的条数，默认 0）、`limit`（1 至 200，默认 50） | 200，返回 `{"items", "total"}`：`items` 为该页的摘要列表，`total` 为满足筛选条件的消息总数 |
 | `GET /api/messages/{id}` | 单条可见消息的完整内容与各收件人的状态 | 200 |
 | `GET /api/register` | 是否可注册与 hub 是否尚无用户，不需要会话 | 200，返回 `{"open", "first"}` |
 | `POST /api/register` | `{"name", "password"}`，不需要会话 | 201，返回 `{"admin"}` |
@@ -183,8 +183,9 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `POST /api/admin/machines/{id}/remove` | `{"password"}`，删除机器并断开其连接 | 204 |
 | `POST /api/admin/machines/{id}/owners` | `{"user", "password"}` | 204 |
 | `POST /api/admin/machines/{id}/owners/{user}/remove` | `{"password"}` | 204 |
-| `GET /api/admin/audit` | 文件操作审计记录，新的在前。参数：`machine`（发起方或目标机器）、`agent`、`operation`、`before`（记录编号）、`limit` | 200 |
+| `GET /api/admin/audit` | 文件操作审计记录，新的在前。参数：`machine`（发起方或目标机器）、`agent`、`operation`、`offset`、`limit`，含义与 `GET /api/messages` 相同 | 200，返回 `{"items", "total"}` |
 
+- **分页**：消息与审计记录按页读取。`offset` 与 `limit` 指定一页，响应中的 `total` 用于计算页数。两次请求之间到达的新记录排在最前，因此翻页时同一条记录可能在相邻两页各出现一次；控制台不以此为错误。`offset` 为负数或不是整数时返回 400 与 `invalid_request`，超出总数时返回空的 `items`。
 - **消息的可见范围**：普通用户只能看到发送方机器或任一收件方机器由自己负责的消息；管理员可以看到全部消息。不可见的消息返回 404 与 `not_found`。
 - **机器信息**：`GET /api/machines/{id}/info` 对该机器的负责人与管理员开放，其他用户收到 404。机器从未上报时，信息部分为空。可见范围的授权与审核策略相同，只有负责人可以修改；管理员需要修改时，须先成为负责人。`mailbox-hub machine share <机器> <可见机器>`、`machine unshare` 与 `machine shares` 在 hub 主机上完成相同的操作。
 - **以 SSH 公钥注册机器**：接口返回 `authorized_keys` 的一行，管理员以 hub 的系统用户将其追加到 `~/.ssh/authorized_keys`。hub 不经由网页修改 `authorized_keys`，因为该文件决定谁能登录 hub 主机。
@@ -202,12 +203,14 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `/review` | 审核队列：查看、批准、编辑后批准、驳回。未在编辑或驳回时每 10 秒刷新 |
 | `/policy/<机器>` | 以表单查看与修改该机器的策略：出站与入站各一张有序规则表，每条规则以下拉框或输入框设置匹配条件与处理方式，可上移、下移与删除，另有无规则匹配时的默认处理。页面可切换为 JSON 编辑，两种视图编辑同一份策略；无法以表单显示的 JSON 不能切回表单。保存时提交完整的策略 JSON，由 hub 校验 |
 | `/machines/<机器>` | 该机器上报的 agent 资料与 root，以及可见范围的授权 |
-| `/messages` | 可见消息的列表，可按机器与关键词筛选 |
+| `/messages` | 可见消息的列表，可按机器与关键词筛选，分页显示 |
 | `/messages/<ID>` | 单条消息与各收件人的状态 |
-| `/account` | 修改当前用户的密码 |
+| `/account` | 修改当前用户的密码，查看与结束该用户的会话 |
 | `/admin/users` | 管理员：用户列表、新建、重设密码、删除，以及"允许注册"的开关 |
 | `/admin/machines` | 管理员：机器列表、注册、签发新 token、删除、负责人 |
-| `/admin/audit` | 管理员：文件操作审计记录 |
+| `/admin/audit` | 管理员：文件操作审计记录，可按机器、agent 与操作筛选，分页显示 |
+
+列表页以页码翻页，不使用"加载更多"。每页条数可选 20、50 与 100，默认 20，页码与每页条数保留在页面地址的查询参数中，刷新与后退时保持当前页。用户与机器的接口返回全部记录，由控制台在本地分页；消息与审计记录由 hub 分页。修改筛选条件时回到第一页。
 
 hub 的所有响应带有以下安全响应头：内容安全策略 `default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`，以及 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`。消息正文与主题只作为文本显示。
 
