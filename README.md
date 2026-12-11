@@ -4,6 +4,8 @@ agent-mailbox 是一个供多台机器上的 coding agent（Claude Code、Codex 
 
 设计见 [`docs/Design.md`](docs/Design.md)，当前进度见 [`docs/Status.md`](docs/Status.md)。
 
+hub 与 daemon 数据的备份与恢复见 [`docs/Backup.md`](docs/Backup.md)。
+
 ## 构建
 
 需要 .NET 10 SDK。构建控制台另需 Node.js LTS。
