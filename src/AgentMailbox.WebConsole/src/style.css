@@ -1255,3 +1255,45 @@ a.chip-link:hover {
 .console-main .el-card__body > .el-form {
   max-width: 32rem;
 }
+
+/* Statistics: a row of tiles with a label and a large number. */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--panel-radius);
+  background: var(--el-bg-color);
+}
+
+.stat-label {
+  color: var(--el-text-color-secondary);
+  font-size: 0.85rem;
+}
+
+.stat-value {
+  font-size: 1.6rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.data-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  margin-bottom: 0.9rem;
+}
+
+.data-label {
+  min-width: 6rem;
+  font-weight: 500;
+}

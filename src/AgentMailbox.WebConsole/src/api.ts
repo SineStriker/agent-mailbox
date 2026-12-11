@@ -159,6 +159,25 @@ export interface AuditEntry {
   write_id?: string
 }
 
+/** The response of GET /api/admin/data, see docs/Review.md section 8.4. */
+export interface DataSummary {
+  messages: number
+  audit_records: number
+  file_writes: number
+  database_bytes: number
+  /** Absent if messages are not removed automatically. */
+  message_retention_days?: number
+  /** Absent if operation records are not removed automatically. */
+  audit_retention_days?: number
+}
+
+/** The numbers of records that a cleanup removes or removed. */
+export interface CleanupCounts {
+  messages: number
+  audit_records: number
+  file_writes: number
+}
+
 export interface AuditQuery {
   machine?: string
   agent?: string
@@ -349,6 +368,32 @@ export class ConsoleApi {
   /** Changes the display name of the current user. */
   setDisplayName(displayName: string): Promise<{ display_name: string }> {
     return this.request<{ display_name: string }>('PUT', '/api/profile', { display_name: displayName })
+  }
+
+  dataSummary(): Promise<DataSummary> {
+    return this.request<DataSummary>('GET', '/api/admin/data')
+  }
+
+  /** Returns the numbers of records that a cleanup before the time would remove. */
+  previewCleanup(before: string): Promise<CleanupCounts> {
+    return this.request<CleanupCounts>('GET', '/api/admin/data/cleanup' + queryString({ before }))
+  }
+
+  cleanup(before: string, messages: boolean, audit: boolean, password: string): Promise<CleanupCounts> {
+    return this.request<CleanupCounts>('POST', '/api/admin/data/cleanup', { before, messages, audit, password })
+  }
+
+  /** Replaces the retention settings. null disables the automatic cleanup of a category. */
+  setRetention(messageDays: number | null, auditDays: number | null, password: string): Promise<DataSummary> {
+    return this.request<DataSummary>('PUT', '/api/admin/data/retention', {
+      message_retention_days: messageDays,
+      audit_retention_days: auditDays,
+      password,
+    })
+  }
+
+  vacuum(password: string): Promise<DataSummary> {
+    return this.request<DataSummary>('POST', '/api/admin/data/vacuum', { password })
   }
 
   settings(): Promise<HubSettings> {

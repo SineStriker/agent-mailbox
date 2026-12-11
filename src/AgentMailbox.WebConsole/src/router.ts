@@ -5,6 +5,7 @@ import { loadSession } from './session'
 import AboutView from './views/AboutView.vue'
 import AccountView from './views/AccountView.vue'
 import AdminAuditView from './views/AdminAuditView.vue'
+import AdminDataView from './views/AdminDataView.vue'
 import AdminMachinesView from './views/AdminMachinesView.vue'
 import AdminUsersView from './views/AdminUsersView.vue'
 import HomeView from './views/HomeView.vue'
@@ -41,6 +42,7 @@ export const router = createRouter({
         { path: 'admin/users', name: 'admin-users', component: AdminUsersView, meta: { admin: true } },
         { path: 'admin/machines', name: 'admin-machines', component: AdminMachinesView, meta: { admin: true } },
         { path: 'admin/audit', name: 'admin-audit', component: AdminAuditView, meta: { admin: true } },
+        { path: 'admin/data', name: 'admin-data', component: AdminDataView, meta: { admin: true } },
       ],
     },
     ...legacyPaths.map((path) => ({ path, redirect: (to: { fullPath: string }) => '/console' + to.fullPath })),

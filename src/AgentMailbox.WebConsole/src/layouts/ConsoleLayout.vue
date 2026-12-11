@@ -15,8 +15,10 @@ const collapsed = ref(globalThis.window?.matchMedia?.('(max-width: 768px)').matc
 
 /** Returns the menu entry of the current page, so that a detail page highlights its section. */
 function activeMenu(path: string): string {
-  const sections = ['/console/review', '/console/messages', '/console/admin/users', '/console/admin/machines', '/console/admin/audit']
-  return sections.find((section) => path.startsWith(section)) ?? '/console'
+  const sections = ['/console/review', '/console/messages', '/console/admin/users', '/console/admin/machines', '/console/admin/audit', '/console/admin/data']
+  // A machine page belongs to the overview; a page without a menu entry, such as the account, highlights none.
+  const overview = path === '/console' || path.startsWith('/console/machines/') ? '/console' : ''
+  return sections.find((section) => path.startsWith(section)) ?? overview
 }
 
 // The number changes after review actions and on other machines; navigation and a timer keep it current.
@@ -62,6 +64,10 @@ onUnmounted(() => clearInterval(timer))
           <el-menu-item index="/console/admin/audit">
             <AppIcon name="audit" />
             <template #title>{{ t('nav.audit') }}</template>
+          </el-menu-item>
+          <el-menu-item index="/console/admin/data">
+            <AppIcon name="database" />
+            <template #title>{{ t('nav.data') }}</template>
           </el-menu-item>
         </el-menu-item-group>
       </el-menu>
