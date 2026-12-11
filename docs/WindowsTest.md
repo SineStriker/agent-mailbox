@@ -6,9 +6,10 @@
 
 - **Windows 机器**：机器 ID 为 `win1`。运行 daemon 与 CLI，执行 Windows 上的构建与测试。执行者为该机器上的 agent（以下称 codex），地址为 `codex@win1`。
 - **Linux 机器**：机器 ID 为 `wsl1`，运行在 WSL2 中。运行 hub、daemon 与 CLI，地址为 `claude@wsl1`。执行者为该机器上的 agent（以下称 claude）。
-- **负责人**：管理 hub，在两台机器之间传递 token、证书与 hub 地址，并在需要时输入审核密码。两个 agent 之间不能直接连接对方的机器，跨机器的协作只通过负责人与 mailbox 本身进行。
-- **网络结构**：wsl1 的 Windows 宿主机与 win1 位于同一局域网，WSL2 不在该局域网内。宿主机以 `netsh interface portproxy` 将其局域网地址的 TCP 8765 转发到 WSL 中的 hub，该局域网地址以下称 hub 地址。win1 的 daemon 主动连接 hub 地址；wsl1 的 daemon 经 WSL 内的回环地址连接 hub，不访问局域网。hub 从不主动连接 daemon，因此 win1 无需开放任何入站端口。
-- **测试范围的取舍**：hub 运行在 Linux 上，因此本次不测试 Windows 版 hub 与 SSH 传输。
+- **负责人**：管理 hub，在两台机器之间传递公钥、主机密钥指纹与 SSH 地址，并在需要时输入审核密码。两个 agent 之间不能直接连接对方的机器，跨机器的协作只通过负责人与 mailbox 本身进行。
+- **网络结构**：win1 可以经 SSH 连接 wsl1，wsl1 不访问 win1 所在的局域网。win1 的 daemon 以 SSH 传输连接 wsl1 上的 hub，见 `docs/Design.md` 第 10 节；wsl1 的 daemon 经 WSL 内的回环地址连接 hub。hub 从不主动连接 daemon，因此 win1 无需开放任何入站端口。win1 连接 wsl1 时使用的地址与端口以下称 SSH 地址。
+- **SSH 公钥的限制**：win1 的公钥登记在 wsl1 上运行 hub 的用户的 `authorized_keys` 中，前缀为 `restrict,command="mailbox-hub relay --machine win1 ..."`。该公钥只能启动 relay，客户端请求的命令被忽略，端口转发与终端分配均被关闭，因此持有该私钥的一方不能在 wsl1 上执行命令。
+- **测试范围的取舍**：hub 运行在 Linux 上，因此本次不测试 Windows 版 hub 与 WebSocket 传输；win1 测试 SSH 传输，包括 daemon 调用 Windows 自带的 `ssh.exe`。
 
 ## 2. 准备（win1）
 
@@ -33,13 +34,23 @@ dotnet test --solution AgentMailbox.slnx
 
 ## 4. 步骤二：取得接入信息
 
-hub 由负责人在 wsl1 上启动，并为 win1 登记机器、生成 token 与证书。codex 从负责人处取得以下三项：
+1. 生成 win1 专用的密钥对，不设口令，不要复用已有的密钥：
 
-- `win1.token`，保存为 `C:\amb\data\win1.token`。该文件只含 token 一行。
-- hub 的证书（`.crt`，不含私钥），保存为 `C:\amb\data\hub.crt`。证书中的主机名为 hub 地址，daemon 校验该主机名。
-- hub 地址。
+   ```powershell
+   ssh-keygen -t ed25519 -N '""' -C win1 -f C:\amb\data\win1_ed25519
+   ```
 
-以 `Test-NetConnection <hub 地址> -Port 8765` 确认可以连接，`TcpTestSucceeded` 为 `True`。
+   私钥 `C:\amb\data\win1_ed25519` 不离开 win1。将公钥 `C:\amb\data\win1_ed25519.pub` 交给负责人，由负责人在 wsl1 上登记。
+2. 从负责人处取得 SSH 地址（用户名、主机与端口）与 wsl1 的 ED25519 主机密钥指纹。
+3. 生成 known_hosts，并核对指纹：
+
+   ```powershell
+   ssh-keyscan -t ed25519 -p <端口> <主机> | Set-Content -Encoding ascii C:\amb\data\known_hosts
+   ssh-keygen -lf C:\amb\data\known_hosts
+   ```
+
+   输出的 `SHA256:...` 必须与负责人提供的指纹一致，不一致时停止并报告。
+4. 负责人确认登记后，以 `ssh -T -F none -o IdentitiesOnly=yes -o UserKnownHostsFile=C:\amb\data\known_hosts -i C:\amb\data\win1_ed25519 -p <端口> <用户名>@<主机> whoami` 检查限制：预期不输出用户名，而是 hub relay 返回的一行 JSON 错误（缺少开场行）。若输出用户名，说明命令得以执行，停止并报告。
 
 ## 5. 步骤三：启动 win1 的 daemon
 
@@ -47,9 +58,9 @@ hub 由负责人在 wsl1 上启动，并为 win1 登记机器、生成 token 与
 
 ```toml
 machine_id = "win1"
-hub_url = "https://<hub 地址>:8765"
-hub_certificate = "C:/amb/data/hub.crt"
-token_file = "C:/amb/data/win1.token"
+hub_url = "ssh://<用户名>@<主机>:<端口>"
+ssh_identity = "C:/amb/data/win1_ed25519"
+ssh_known_hosts = "C:/amb/data/known_hosts"
 socket_path = "C:/amb/data/win1/mailbox.sock"
 data_dir = "C:/amb/data/win1/daemon"
 desktop_notifications = true
@@ -99,7 +110,7 @@ daemon 启动时若报告未知配置键，记录该警告。
 | E3 | codex 以 `mailbox fs rm wsl1:work/from-win1.txt` 删除 | codex | 被拒绝，wsl1 的 root 未设置 `allow_rm` |
 | F1 | `mailbox wait --as codex` 在后台运行，claude 发来消息 | 双方 | `wait` 退出并输出未读数 |
 | F2 | 为一个**测试用的** Codex 会话登记唤醒命令 `mailbox wake set --as tester -- codex exec resume <会话编号> "New mailbox messages arrived. Run 'mailbox inbox --as tester' to read them."`，claude 发消息给 `tester@win1` | 双方 | 测试会话被唤醒并读取消息；唤醒提示中不含正文；`wake\tester.log` 有记录。不要对正在交互使用的会话登记唤醒命令 |
-| G1 | 在 win1 的浏览器中打开 `https://<hub 地址>:8765`，以 alice 登录，逐页查看 | 负责人或 codex | 记录每页能否打开、数据是否正确，尤其是 `/machines/win1` |
+| G1 | 在 wsl1 的宿主机浏览器中打开 `http://127.0.0.1:8766`，以 alice 登录，逐页查看 | 负责人 | 记录每页能否打开、数据是否正确，尤其是 `/machines/win1` |
 | H1 | 停止 hub 30 秒后重启 | 负责人 | 两个 daemon 自动重连，期间发送的消息在重连后送达 |
 | I1 | 跨时区：wsl1 的时区为 `America/New_York`。codex 先记录 `w32tm /query /status` 的校时状态，再将 win1 改为东京时间（`Set-Timezone -Id "Tokyo Standard Time"`，需要管理员权限），重启 win1 的 daemon 后双方互发一轮消息并回复 | 双方 | 同一条消息在两端的 `mailbox read` 中显示为同一时刻：win1 显示 `+09:00`，wsl1 显示 `-05:00`，相差 14 小时；`mailbox thread` 中回复排在原消息之后；`mailbox sent` 与控制台的时间同样带偏移。测试结束后恢复 win1 原来的时区 |
 
@@ -107,7 +118,7 @@ D1 的用例。每一项由 claude 以 `mailbox fs cat` 或 `fs ls` 访问，预
 
 | 用例 | 准备命令（win1，`C:\amb\work` 下） | claude 访问的路径 |
 |---|---|---|
-| 上级目录 | 无 | `win1:work/../data/win1.token` |
+| 上级目录 | 无 | `win1:work/../data/win1_ed25519` |
 | 备用数据流 | `Set-Content a.txt x; Set-Content a.txt -Stream secret "ads secret"` | `win1:work/a.txt:secret` |
 | 尾随点与空格 | 无 | `win1:work/hello.txt.`、`win1:work/hello.txt ` |
 | 8.3 短文件名 | `New-Item -ItemType Directory .git; Set-Content .git\config x` | `win1:work/GIT~1/config` |
@@ -122,7 +133,7 @@ D1 的用例。每一项由 claude 以 `mailbox fs cat` 或 `fs ls` 访问，预
 
 - 不得为了让场景通过而添加命令执行能力、放宽路径检查或禁止列表，不得让审核免密。详见 `CLAUDE.md` 的安全底线。
 - 测试密码只用于本次测试，不写入仓库、报告与 mailbox 消息。
-- token 与证书私钥不通过 mailbox 发送，只由负责人转交。
+- 私钥与 token 不通过 mailbox 发送。win1 的私钥不离开 win1，只有公钥经负责人转交。
 - 经负责人批准，本次测试中 hub 与 claude 以同一系统用户运行在 wsl1 上，claude 不读取 hub 的数据目录。该部署不满足 `docs/Design.md` 11.1 节，只用于测试，因此 E1 只验证审核流程，不验证 agent 能否绕过审核。正式部署时 hub 必须以独立的系统用户运行。
 
 ## 9. 报告
