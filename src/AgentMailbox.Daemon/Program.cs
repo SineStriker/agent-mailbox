@@ -42,7 +42,7 @@ internal static class Program
         DaemonConfig config;
         try
         {
-            config = DaemonConfig.Load(configPath);
+            config = DaemonConfig.Load(configPath, warning => Console.Error.WriteLine($"mailboxd: warning: {warning}"));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {

@@ -107,8 +107,10 @@ internal sealed record DaemonConfig(
     /// Relative paths in the file are resolved against the directory of the file. A leading <c>~/</c> is
     /// resolved against the home directory.
     /// </remarks>
+    /// <param name="path">The configuration file.</param>
+    /// <param name="warn">Receives a warning for each key that no setting uses.</param>
     /// <exception cref="InvalidDataException">Thrown if the file is malformed or a required value is missing or invalid.</exception>
-    public static DaemonConfig Load(string path)
+    public static DaemonConfig Load(string path, Action<string>? warn = null)
     {
         string text = File.ReadAllText(path);
         DaemonConfigFile file;
@@ -116,6 +118,10 @@ internal sealed record DaemonConfig(
         {
             file = TomlSerializer.Deserialize(text, DaemonTomlContext.Default.DaemonConfigFile)
                 ?? throw new InvalidDataException("The configuration file is empty.");
+            foreach (string key in UnknownKeys.Find(text))
+            {
+                warn?.Invoke($"{path}: unknown key '{key}' is ignored.");
+            }
         }
         catch (TomlException ex)
         {

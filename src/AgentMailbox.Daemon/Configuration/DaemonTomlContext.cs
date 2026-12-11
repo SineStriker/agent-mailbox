@@ -8,4 +8,5 @@ namespace AgentMailbox.Daemon.Configuration;
 [TomlSerializable(typeof(DaemonConfigFile))]
 [TomlSerializable(typeof(RootConfigFile))]
 [TomlSerializable(typeof(LimitsConfigFile))]
+[TomlSerializable(typeof(Tomlyn.Model.TomlTable))]
 internal sealed partial class DaemonTomlContext : TomlSerializerContext;

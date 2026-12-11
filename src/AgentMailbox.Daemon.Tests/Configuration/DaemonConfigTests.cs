@@ -291,4 +291,61 @@ public sealed class DaemonConfigTests : IDisposable
         InvalidDataException ex = Assert.Throws<InvalidDataException>(() => DaemonConfig.Load(path));
         Assert.Contains("hub_certificate", ex.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Load_WarnsAboutUnknownKeys_AndStillLoads()
+    {
+        string path = Write("""
+            machine_id = "ws1"
+            hub_url = "https://hub.example.org:8765"
+            token_file = "token"
+            socket = "/tmp/misspelled.sock"
+
+            [limits]
+            max_file_bytes = 1000
+            max_fle_bytes = 2000
+
+            [[root]]
+            name = "repo"
+            path = "."
+            read = ["*"]
+
+            [[root]]
+            name = "docs"
+            path = "."
+            pth = "/elsewhere"
+            """);
+        var warnings = new List<string>();
+
+        DaemonConfig config = DaemonConfig.Load(path, warnings.Add);
+
+        Assert.Equal("ws1", config.MachineId);
+        Assert.Equal(
+            [$"{path}: unknown key 'socket' is ignored.", $"{path}: unknown key 'limits.max_fle_bytes' is ignored.", $"{path}: unknown key 'root[2].pth' is ignored."],
+            warnings);
+    }
+
+    [Fact]
+    public void Load_WithKnownKeysOnly_DoesNotWarn()
+    {
+        string path = Write("""
+            machine_id = "ws1"
+            hub_url = "https://hub.example.org:8765"
+            token_file = "token"
+            socket_path = "/tmp/m.sock"
+
+            [[root]]
+            name = "repo"
+            path = "."
+            read = ["*"]
+            write = []
+            deny_extra = ["*.key"]
+            allow_rm = true
+            """);
+        var warnings = new List<string>();
+
+        DaemonConfig.Load(path, warnings.Add);
+
+        Assert.Empty(warnings);
+    }
 }
