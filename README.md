@@ -129,6 +129,8 @@ mailbox wake clear --as claude
 
 `mailbox wake --help` 列出 Claude Code、Codex 与 tmux 的登记步骤。人正在交互使用的会话不以唤醒命令恢复，agent 改为在后台运行 `mailbox wait`，该命令在有未读消息时退出。详见 `docs/Design.md` 第 9 节。
 
+唤醒命令无法启动或以非 0 退出码结束时，消息保留为未读，下一条消息到达时再次执行命令。唤醒交互会话的命令在会话未打开时应以非 0 退出码结束，不得改为在后台运行 agent。在 `mailboxd.toml` 中设置 `wake_failure_notifications = true` 后，唤醒失败时 daemon 显示桌面通知，内容只有 agent 名、机器 ID 与未读消息数。同一 agent 连续失败时只通知一次，唤醒成功后才再次通知。该选项默认关闭，通知程序与审核通知相同。
+
 ## 时间
 
 消息与记录中的时间以 UTC 保存与传输。CLI 以运行 CLI 的机器的时区显示，控制台以浏览器所在的时区显示，两者都带 UTC 偏移，例如 `2026-12-10 17:00 +09:00`，因此在不同时区的机器之间引用时间不会产生歧义。
