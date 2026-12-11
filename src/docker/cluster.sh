@@ -289,6 +289,50 @@ EOF
     check "the hub refuses plaintext on a non-loopback address" test "$status" -ne 0 -a "$status" -ne 124
 }
 
+scenario_directory() {
+    local out
+    mbx gpu2 codex agent set --harness codex --model gpt-x --description "Runs GPU benchmarks" \
+        --workdir /home/dev/secret-workdir --session secret-session >/dev/null || return 1
+    mbx lab3 dsh agent set --model ds-x --description "Runs lab jobs" >/dev/null || return 1
+    wait_until "ws1 sees the profile of codex@gpu2" 30 bash -c "docker exec -u dev amb-ws1 mailbox --as claude agents | grep 'codex@gpu2  \[codex, gpt-x\]' >/dev/null" || return 1
+    check "ws1 may read and write gpu2:work" contains "$(mbx ws1 claude agents)" "root gpu2:work  (read, write)" || return 1
+    check "the hub stores no workdir or session" bash -c "! docker exec amb-hub grep -raE 'secret-workdir|secret-session|/home/dev/work' $HUB_DATA" || return 1
+
+    # lab3 moves to bob, who shares no machine with alice. lab3 is then hidden until bob grants it.
+    printf '%s\n' bob-password1 | hubx mailbox-hub --data "$HUB_DATA" user add bob >/dev/null
+    hubx mailbox-hub --data "$HUB_DATA" owner add lab3 bob >/dev/null
+    hubx mailbox-hub --data "$HUB_DATA" owner remove lab3 alice >/dev/null
+    out=$(mbx ws1 claude agents)
+    check "ws1 does not see lab3 without a grant" lacks "$out" "lab3" &&
+        hubx mailbox-hub --data "$HUB_DATA" machine share lab3 ws1 >/dev/null &&
+        out=$(mbx ws1 claude agents) &&
+        check "ws1 sees dsh@lab3 after the grant" contains "$out" "dsh@lab3  \\[ds-x\\]" &&
+        check "ws1 sees its access to lab3:work" contains "$out" "root lab3:work  (read, write)" &&
+        check "the grant is one-way" lacks "$(mbx lab3 dsh agents)" "ws1"
+    local result=$?
+
+    hubx mailbox-hub --data "$HUB_DATA" machine unshare lab3 ws1 >/dev/null
+    hubx mailbox-hub --data "$HUB_DATA" owner add lab3 alice >/dev/null
+    hubx mailbox-hub --data "$HUB_DATA" user remove bob >/dev/null
+    return $result
+}
+
+scenario_thread() {
+    local task all private out
+    task=$(mbx ws1 claude send --to codex@gpu2 --cc dsh@lab3 --subject "thread over wss and ssh" --body "task body" | sed -n 1p)
+    wait_until "lab3 receives the task" 30 inbox_has lab3 dsh "$task" || return 1
+    all=$(mbx lab3 dsh reply "$task" --all --body "dsh to all" | sed -n 1p)
+    wait_until "gpu2 receives the reply of lab3" 30 inbox_has gpu2 codex "$all" || return 1
+    private=$(mbx gpu2 codex reply "$all" --body "codex to dsh only" | sed -n 1p)
+    wait_until "lab3 receives the private reply" 30 inbox_has lab3 dsh "$private" || return 1
+    wait_until "ws1 receives the reply of lab3" 30 inbox_has ws1 claude "$all" || return 1
+
+    out=$(mbx ws1 claude thread "$all")
+    check "ws1 sees 2 messages of the thread" contains "$out" "Thread $task: 2 messages" || return 1
+    check "ws1 does not see the private reply" lacks "$out" "codex to dsh only" || return 1
+    check "lab3 sees 3 messages of the thread" contains "$(mbx lab3 dsh thread "$task")" "Thread $task: 3 messages"
+}
+
 scenario_hub_restart() {
     local id
     stop_hub
@@ -303,7 +347,7 @@ scenario_hub_restart() {
     wait_until "lab3 receives a message after the restart" 30 inbox_has lab3 dsh "$id"
 }
 
-readonly SCENARIOS=(messages remote_read reviewed_write write_approved_while_offline ssh_key_restrictions plaintext_rejected network_outage hub_restart)
+readonly SCENARIOS=(messages directory thread remote_read reviewed_write write_approved_while_offline ssh_key_restrictions plaintext_rejected network_outage hub_restart)
 
 run_tests() {
     local failed=0 s

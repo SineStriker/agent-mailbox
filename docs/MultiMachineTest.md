@@ -2,7 +2,7 @@
 
 本文说明以 Docker 在一台机器上模拟多台机器的测试环境。脚本位于 `src/docker/`。
 
-状态：2026-12-10 在 Docker 28.0.4 中从零运行，8 个场景全部通过。
+状态：2026-12-11 在 Docker 28.0.4 中从零运行，10 个场景全部通过，协议版本 6。
 
 ## 1. 组成
 
@@ -37,6 +37,8 @@ src/docker/cluster.sh all     # 依次执行 up、test 与 down；有场景失�
 | 场景 | 内容 |
 |---|---|
 | `messages` | WSS 与 SSH 之间、SSH 与 SSH 之间的消息收发与回复，正文不变 |
+| `directory` | agent 资料经 WSS 与 SSH 上报，hub 的数据目录中没有工作目录、会话编号与 root 路径；lab3 临时改由另一用户负责后，ws1 看不到 lab3，`machine share` 授权后看到其 agent 与 root 权限，lab3 仍看不到 ws1；结束时恢复负责关系 |
+| `thread` | 跨 WSS 与 SSH 的线程中，ws1 的 `mailbox thread` 只包含 ws1 收发的 2 条消息，不包含 gpu2 与 lab3 之间的回复，lab3 看到 3 条 |
 | `remote_read` | 远程读取；`..`、未配置的 root 与符号链接被拒绝；目标未授权写入的机器被直接拒绝，不进入审核 |
 | `reviewed_write` | 写入被扣留；审核前文件不存在；错误密码与经由管道输入的密码被拒绝；批准后写入执行 |
 | `write_approved_while_offline` | 出站审核期间目标 daemon 停止；批准后目标重新连接时写入执行 |

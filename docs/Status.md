@@ -116,7 +116,7 @@ M1（基本收发）与 M2（审核）已实现。M2 分为 M2a（hub 侧审核�
 
 ## 多机测试环境与同机部署
 
-- `src/docker/cluster.sh` 以 Docker 启动 hub 与三台机器并执行 8 个场景，说明见 `docs/MultiMachineTest.md`。从零运行一次，8 个场景全部通过。
+- `src/docker/cluster.sh` 以 Docker 启动 hub 与三台机器并执行 10 个场景，说明见 `docs/MultiMachineTest.md`。协议版本 6 下从零运行，10 个场景全部通过。新增的 `directory` 场景首次运行时，检查用的模式 `[ds-x]` 被 grep 视为字符集而失败，程序输出正确；转义后通过。
 - 同机部署采用 loopback WebSocket，不实现新的传输方式，取舍见 `docs/claude/SameMachineTransport.md`。README 补充了同机部署的配置示例；hub 同时监听 HTTPS 与 loopback HTTP 已以构建的程序实测。
 
 ## 控制台管理员已实现
