@@ -114,7 +114,7 @@ public sealed class SshHubConnectorTests : IDisposable
             machine_id = "ws1"
             hub_url = "ssh://mailbox@hub"
             ssh_identity = "missing"
-            ssh_command = "{Path.Combine(_dir, "must-not-run")}"
+            ssh_command = '{Path.Combine(_dir, "must-not-run")}'
             """);
 
         InvalidDataException ex = await Assert.ThrowsAsync<InvalidDataException>(() => new SshHubConnector(config, DaemonLog.Null).ConnectAsync(TestContext.Current.CancellationToken));

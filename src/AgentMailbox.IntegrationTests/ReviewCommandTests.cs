@@ -141,7 +141,7 @@ public sealed class ReviewCommandTests : IAsyncLifetime
         Assert.Equal(0, edit.ExitCode);
         await WaitForInboxAsync("codex", "Run half the benchmark");
         CliResult read = await _cluster.MailboxAsync("gpu2", "codex", "read", id);
-        Assert.EndsWith("Use the first half of the dataset.", read.Output.TrimEnd('\n'), StringComparison.Ordinal);
+        Assert.EndsWith("Use the first half of the dataset.", read.Output.TrimEnd('\r', '\n'), StringComparison.Ordinal);
         Assert.Equal(1, terminal.Prompts);
     }
 

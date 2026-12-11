@@ -77,7 +77,7 @@ public sealed class DaemonConfigTests : IDisposable
         Assert.Equal(new Uri("wss://hub.example.org/ws"), config.HubUri);
         Assert.Equal(20_000_000, config.Limits.MaxFileBytes);
         RootOptions root = Assert.Single(config.RootOptions);
-        Assert.Equal(("repo", "/home/u/projects/foo"), (root.Name, root.Path));
+        Assert.Equal(("repo", Path.GetFullPath("/home/u/projects/foo", _dir)), (root.Name, root.Path));
         Assert.Equal(["*"], root.Read);
         Assert.Equal(["ws1"], root.Write);
         Assert.True(root.AllowRemove);

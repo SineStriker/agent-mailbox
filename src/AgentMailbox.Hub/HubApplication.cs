@@ -50,7 +50,8 @@ internal static class HubApplication
 
         configureLogging?.Invoke(builder.Logging);
         builder.Services.AddSingleton(options);
-        builder.Services.AddSingleton(new HubStore(options.DatabasePath));
+        // The container must own the database connection to dispose it when the hub shuts down.
+        builder.Services.AddSingleton(_ => new HubStore(options.DatabasePath));
         builder.Services.AddSingleton<ConnectionRegistry>();
         builder.Services.AddSingleton<Dispatcher>();
         builder.Services.AddSingleton<PolicyEvaluator>();

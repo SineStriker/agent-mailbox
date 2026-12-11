@@ -62,8 +62,10 @@ public sealed class RootSetTests : IDisposable
     public void Create_LinkedPath_ResolvesOnce()
     {
         string link = Path.Combine(_tree.Base, "link");
-        File.CreateSymbolicLink(link, _tree.RootPath);
+        Directory.CreateSymbolicLink(link, _tree.RootPath);
         FileRoot root = _tree.Root(link);
-        Assert.Equal(_tree.RootPath, root.ResolvedPath);
+        // On Windows the resolved path is the final path of the directory handle, which carries the \\?\ prefix.
+        string expected = OperatingSystem.IsWindows() ? @"\\?\" + _tree.RootPath : _tree.RootPath;
+        Assert.Equal(expected, root.ResolvedPath);
     }
 }

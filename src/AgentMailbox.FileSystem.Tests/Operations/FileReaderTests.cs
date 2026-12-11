@@ -117,10 +117,10 @@ public sealed class FileReaderTests : IDisposable
     {
         _tree.Write("file.txt", "original root");
         string link = Path.Combine(_tree.Base, "link");
-        File.CreateSymbolicLink(link, _tree.RootPath);
+        Directory.CreateSymbolicLink(link, _tree.RootPath);
         FileReader reader = Reader(rootPath: link);
-        File.Delete(link);
-        File.CreateSymbolicLink(link, _tree.OutsidePath);
+        Directory.Delete(link);
+        Directory.CreateSymbolicLink(link, _tree.OutsidePath);
         Assert.Equal("original root", Encoding.UTF8.GetString(reader.Read(P("file.txt"), 0, 100).Data));
         Assert.Equal(FileSystemErrorCode.NotFound, CodeOf(() => reader.Read(P("secret.txt"), 0, 100)));
     }

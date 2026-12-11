@@ -52,7 +52,7 @@ public sealed class FileWriteCommandTests : IAsyncLifetime
 
     private Task<CliResult> Fs(params string[] args) => _cluster.MailboxAsync("ws1", "claude", ["fs", .. args]);
 
-    private static string[] Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    private static string[] Lines(string text) => text.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
 
     [Fact]
     public async Task Write_CreatesThenReplacesWithHashCheck()

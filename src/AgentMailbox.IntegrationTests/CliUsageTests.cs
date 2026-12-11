@@ -160,16 +160,17 @@ public sealed class CliUsageTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("Asia/Tokyo", "2026-03-04 14:06 +09:00")]
-    [InlineData("America/New_York", "2026-03-04 00:06 -05:00")]
-    [InlineData("Asia/Kolkata", "2026-03-04 10:36 +05:30")]
-    [InlineData("America/St_Johns", "2026-03-04 01:36 -03:30")]
-    public void Date_ShowsSameInstantWithOffsetOfZone(string zone, string expected)
+    [InlineData("Asia/Tokyo", "Tokyo Standard Time", "2026-03-04 14:06 +09:00")]
+    [InlineData("America/New_York", "Eastern Standard Time", "2026-03-04 00:06 -05:00")]
+    [InlineData("Asia/Kolkata", "India Standard Time", "2026-03-04 10:36 +05:30")]
+    [InlineData("America/St_Johns", "Newfoundland Standard Time", "2026-03-04 01:36 -03:30")]
+    public void Date_ShowsSameInstantWithOffsetOfZone(string unixZone, string windowsZone, string expected)
     {
         var time = new DateTimeOffset(2026, 3, 4, 5, 6, 0, TimeSpan.Zero);
 
-        Assert.Equal(expected, MailboxCommands.Date(time, TimeZoneInfo.FindSystemTimeZoneById(zone)));
-        Assert.Equal(expected[..16] + ":00" + expected[16..], MailboxCommands.DateWithSeconds(time, TimeZoneInfo.FindSystemTimeZoneById(zone)));
+        TimeZoneInfo zone = TimeZoneInfo.FindSystemTimeZoneById(OperatingSystem.IsWindows() ? windowsZone : unixZone);
+        Assert.Equal(expected, MailboxCommands.Date(time, zone));
+        Assert.Equal(expected[..16] + ":00" + expected[16..], MailboxCommands.DateWithSeconds(time, zone));
     }
 
     [Fact]
@@ -178,6 +179,7 @@ public sealed class CliUsageTests : IAsyncLifetime
         // A message created in Tokyo and read in New York shows the time of New York.
         var tokyo = new DateTimeOffset(2026, 3, 4, 14, 6, 0, TimeSpan.FromHours(9));
 
-        Assert.Equal("2026-03-04 00:06 -05:00", MailboxCommands.Date(tokyo, TimeZoneInfo.FindSystemTimeZoneById("America/New_York")));
+        TimeZoneInfo zone = TimeZoneInfo.FindSystemTimeZoneById(OperatingSystem.IsWindows() ? "Eastern Standard Time" : "America/New_York");
+        Assert.Equal("2026-03-04 00:06 -05:00", MailboxCommands.Date(tokyo, zone));
     }
 }

@@ -47,14 +47,14 @@ public sealed class FileCommandTests : IAsyncLifetime
     {
         CliResult result = await Fs("ls", "gpu2:repo");
         Assert.Equal(0, result.ExitCode);
-        Assert.Equal(["README.md", "out@", "src/"], result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        Assert.Equal(["README.md", "out@", "src/"], result.Output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
     }
 
     [Fact]
     public async Task LsLong_ShowsKindAndSize()
     {
         CliResult result = await Fs("ls", "gpu2:repo/src", "-l");
-        string[] lines = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        string[] lines = result.Output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(2, lines.Length);
         Assert.StartsWith("-", lines[0], StringComparison.Ordinal);
         Assert.Matches(@"^- +44 \d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2} src/train\.py$", lines[0]);
@@ -66,8 +66,8 @@ public sealed class FileCommandTests : IAsyncLifetime
     {
         CliResult all = await Fs("tree", "gpu2:repo");
         CliResult top = await Fs("tree", "gpu2:repo", "--depth", "1");
-        Assert.Equal(["README.md", "out@", "src/", "src/train.py", "src/util.txt"], all.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries));
-        Assert.Equal(3, top.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
+        Assert.Equal(["README.md", "out@", "src/", "src/train.py", "src/util.txt"], all.Output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        Assert.Equal(3, top.Output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Length);
     }
 
     [Fact]
@@ -83,7 +83,7 @@ public sealed class FileCommandTests : IAsyncLifetime
     public async Task Cat_WholeFileAndLineRange()
     {
         Assert.Equal("import torch\n\ndef load_data():\n    return 1\n", (await Fs("cat", "gpu2:repo/src/train.py")).Output);
-        Assert.Equal("def load_data():\n    return 1\n", (await Fs("cat", "gpu2:repo/src/train.py", "--lines", "3-")).Output);
+        Assert.Equal("def load_data():\n    return 1\n".ReplaceLineEndings(Environment.NewLine), (await Fs("cat", "gpu2:repo/src/train.py", "--lines", "3-")).Output);
         Assert.Equal("     3\tdef load_data():\n", (await Fs("cat", "gpu2:repo/src/train.py", "--lines", "3", "-n")).Output.ReplaceLineEndings("\n"));
     }
 
