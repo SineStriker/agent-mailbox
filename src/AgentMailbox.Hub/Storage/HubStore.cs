@@ -216,6 +216,8 @@ internal sealed partial class HubStore : IDisposable
                 WHERE r.status = 'submitted';
             UPDATE recipients SET status = 'routed' WHERE status = 'submitted';
             """);
+
+        OpenSearchIndex();
     }
 
     /// <summary>
@@ -498,6 +500,8 @@ internal sealed partial class HubStore : IDisposable
             Run("INSERT INTO recipients (message_id, recipient, machine, status, notified_status, updated_at) VALUES ($id, $recipient, $machine, $status, 'submitted', $now)",
                 ("$id", message.Id), ("$recipient", recipient.ToString()), ("$machine", recipient.Machine), ("$status", status), ("$now", now));
         }
+
+        IndexMessage(message.Id, message);
     }
 
     private static string SerializeMessage(MailMessage message) =>

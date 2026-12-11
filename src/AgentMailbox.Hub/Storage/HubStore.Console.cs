@@ -127,47 +127,28 @@ internal sealed partial class HubStore
             parameters.Add(("$machine", machine));
         }
 
+        if (text is not null)
+        {
+            (string condition, (string Name, string? Value) parameter) = TextCondition(text);
+            conditions.Add(condition);
+            parameters.Add(parameter);
+        }
+
         string where = conditions.Count == 0 ? "" : "WHERE " + string.Join(" AND ", conditions);
         lock (_lock)
         {
+            int total = Count($"SELECT COUNT(*) FROM messages m {where}", parameters);
+            using SqliteCommand page = Command(
+                $"SELECT m.id, m.json, m.submitted_at FROM messages m {where} ORDER BY m.id DESC LIMIT $limit OFFSET $offset",
+                [.. parameters, ("$limit", Invariant(limit)), ("$offset", Invariant(offset))]);
+            using SqliteDataReader rows = page.ExecuteReader();
             var messages = new List<StoredMessage>();
-            if (text is null)
+            while (rows.Read())
             {
-                int total = Count($"SELECT COUNT(*) FROM messages m {where}", parameters);
-                using SqliteCommand page = Command(
-                    $"SELECT m.id, m.json, m.submitted_at FROM messages m {where} ORDER BY m.id DESC LIMIT $limit OFFSET $offset",
-                    [.. parameters, ("$limit", Invariant(limit)), ("$offset", Invariant(offset))]);
-                using SqliteDataReader rows = page.ExecuteReader();
-                while (rows.Read())
-                {
-                    messages.Add(new StoredMessage(DeserializeMessage(rows.GetString(1)), ParseTime(rows.GetString(2)), ReadRecipients(rows.GetString(0))));
-                }
-
-                return (messages, total);
+                messages.Add(new StoredMessage(DeserializeMessage(rows.GetString(1)), ParseTime(rows.GetString(2)), ReadRecipients(rows.GetString(0))));
             }
 
-            // The text filter runs on the deserialized message, because the stored JSON escapes non-ASCII characters.
-            // Counting the matches therefore reads every message that passes the other filters.
-            using SqliteCommand command = Command($"SELECT m.id, m.json, m.submitted_at FROM messages m {where} ORDER BY m.id DESC", [.. parameters]);
-            using SqliteDataReader reader = command.ExecuteReader();
-            int matches = 0;
-            while (reader.Read())
-            {
-                MailMessage message = DeserializeMessage(reader.GetString(1));
-                if (!Matches(message, text))
-                {
-                    continue;
-                }
-
-                if (matches >= offset && messages.Count < limit)
-                {
-                    messages.Add(new StoredMessage(message, ParseTime(reader.GetString(2)), ReadRecipients(reader.GetString(0))));
-                }
-
-                matches++;
-            }
-
-            return (messages, matches);
+            return (messages, total);
         }
     }
 
@@ -271,12 +252,6 @@ internal sealed partial class HubStore
 
         return recipients;
     }
-
-    private static bool Matches(MailMessage message, string text) =>
-        message.Subject.Contains(text, StringComparison.OrdinalIgnoreCase)
-        || message.Body.Contains(text, StringComparison.OrdinalIgnoreCase)
-        || message.From.ToString().Contains(text, StringComparison.OrdinalIgnoreCase)
-        || message.To.Concat(message.Cc).Any(address => address.ToString().Contains(text, StringComparison.OrdinalIgnoreCase));
 
     private static DateTimeOffset ParseTime(string text) => DateTimeOffset.Parse(text, CultureInfo.InvariantCulture);
 }
