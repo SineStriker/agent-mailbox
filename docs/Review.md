@@ -120,8 +120,11 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 
 | 方法与路径 | 内容 | 成功时 |
 |---|---|---|
-| `POST /api/login` | `{"user", "password"}` | 200，返回 `{"user", "machines", "admin"}` 并设置会话 cookie |
+| `POST /api/login` | `{"user", "password", "lifetime"}`，`lifetime` 为 `1d`、`7d`、`30d` 或 `never`，省略时为 `1d` | 200，返回 `{"user", "machines", "admin"}` 并设置会话 cookie |
 | `POST /api/logout` | 无 | 204 |
+| `POST /api/confirm` | `{"password"}`，重新确认当前会话的密码 | 204 |
+| `GET /api/sessions` | 当前用户的全部会话，含 `id`、`created_at`、`last_seen`、`expires_at`（永久时省略）、`client` 与 `current` | 200 |
+| `POST /api/sessions/{id}/remove` | 无，结束当前用户的一个会话 | 204 |
 | `GET /api/session` | 当前用户、其负责的机器与是否为管理员 | 200 |
 | `GET /api/review/items` | 当前用户负责的所有机器的待审项，格式与 `review.response` 的 `entries` 相同 | 200 |
 | `POST /api/review/items/{id}/approve` | 可选 `{"subject", "body"}`，二者均省略时按原内容批准 | 204 |
@@ -130,7 +133,12 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `GET /api/machines/{id}/policy` | 该机器的策略；未设置时返回全部为 `auto` 的策略 | 200 |
 | `PUT /api/machines/{id}/policy` | 完整的策略 JSON，规则与 `mailbox-hub policy set` 相同 | 200，返回规范化后的策略 |
 
-- **会话**：登录成功后，hub 生成 32 字节随机令牌，经名为 `mailbox_session` 的 cookie 下发，属性为 `HttpOnly`、`SameSite=Strict`、`Path=/`，请求经 HTTPS 到达时另加 `Secure`。hub 只在内存中保存令牌的 SHA-256 哈希。会话在以下情况结束：闲置 15 分钟、登录满 12 小时、登出、hub 重启、该用户的密码被修改或用户被删除。后两项在每个请求时检查，因为管理命令在另一个进程中执行。
+- **会话**：登录成功后，hub 生成 32 字节随机令牌，经名为 `mailbox_session` 的 cookie 下发，属性为 `HttpOnly`、`SameSite=Strict`、`Path=/`，请求经 HTTPS 到达时另加 `Secure`。hub 在数据库中保存令牌的 SHA-256 哈希、用户、登录时的密码哈希、登录时间、有效期、最近一次请求的时间、最近一次确认密码的时间与浏览器的 User-Agent（截断为 200 个字符），不保存令牌本身，hub 重启后会话仍然有效。
+  - **有效期**：登录时由用户选择 1 天、7 天、30 天或永久，自登录时起计算，不因闲置而结束。登录页在浏览器的 localStorage 中记住上次的选择。cookie 的有效期与会话相同，永久会话的 cookie 有效期为 400 天，每次请求时续期。
+  - 会话在以下情况结束：有效期届满、登出、在账户页结束该会话、该用户的密码被修改或用户被删除。后两项在每个请求时检查，因为管理命令在另一个进程中执行。
+  - **敏感操作的确认**：批准、驳回、修改策略与修改可见机器之前，hub 检查当前会话最近一次确认密码的时间。超过 15 分钟时返回 403 与 `confirmation_required`，控制台随即要求输入密码，经 `POST /api/confirm` 确认后重试该操作。登录本身算作一次确认。确认失败计入登录失败锁定。管理员操作仍在请求体中携带密码，不使用该确认。
+  - 设计理由：会话 cookie 保存在浏览器中，与 agent 位于同一系统用户时可能被 agent 读取。长期会话只用于查看；能够放行消息或改变审核规则的操作仍要求最近 15 分钟内输入过密码，以满足 `docs/Design.md` 7.3 节"不提供审核免密"的要求。15 分钟的确认窗口只存在于 hub 的数据库中，浏览器不保存密码。
+  - **会话列表**：账户页列出当前用户的全部会话，可以结束其中任何一个。会话的 `id` 为令牌哈希的前 16 个十六进制字符，不能用于登录。
 - **跨站请求伪造**：`GET` 以外的请求必须带有请求头 `X-Mailbox-Console`，否则返回 403 与 `csrf`，登录请求同样如此。跨站页面添加自定义请求头需要经过 CORS 预检，而 hub 不批准任何预检，因此该检查不依赖 cookie 的 `SameSite` 属性。
 - **登录失败锁定**与终端审核命令共用一套计数，见第 2 节。错误码为 `unauthorized`（401）与 `rate_limited`（429）。
 - **负责人校验**：审核项与策略只对负责人可见。不存在、不属于该用户的机器与审核项一律返回 404 与 `not_found`。已被处理的审核项返回 409 与 `already_decided`；编辑违反限制、请求体格式错误或含有未知字段时返回 400 与 `invalid_request`。编辑请求只接受 `subject` 与 `body`，含有其他字段的请求被拒绝。
