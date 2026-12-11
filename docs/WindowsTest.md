@@ -40,7 +40,7 @@ dotnet test --solution AgentMailbox.slnx
    ssh-keygen -t ed25519 -N '""' -C win1 -f C:\amb\data\win1_ed25519
    ```
 
-   私钥 `C:\amb\data\win1_ed25519` 不离开 win1。将公钥 `C:\amb\data\win1_ed25519.pub` 交给负责人，由负责人在 wsl1 上登记。
+   私钥 `C:\amb\data\win1_ed25519` 不离开 win1。将公钥 `C:\amb\data\win1_ed25519.pub` 交给负责人，由负责人在 wsl1 上登记，并以 `mailbox-hub machine keys win1` 确认该行的状态为 `installed`。
 2. 从负责人处取得 SSH 地址（用户名、主机与端口）与 wsl1 的 ED25519 主机密钥指纹。
 3. 生成 known_hosts，并核对指纹：
 
@@ -101,7 +101,7 @@ daemon 启动时若报告未知配置键，记录该警告。
 |---|---|---|---|
 | A1 | `mailbox reply` 回复 `wsl1 online`，正文含中文与 emoji | codex | claude 收到，正文不变 |
 | A2 | claude 发来任务并抄送 `dsh@win1`；`dsh` 回复所有人；codex 单独回复 `dsh` | 双方 | `mailbox thread` 中 claude 看到 2 条，不含 codex 给 dsh 的回复 |
-| B1 | `mailbox agent set --harness codex --model <模型> --description "<职责>" --workdir C:\amb --session <任意>`，然后 `mailbox agents` | codex | 看到 win1 与 wsl1（共同负责人 alice）；claude 的 `mailbox agents` 中不出现 `C:\amb` 与会话编号 |
+| B1 | `mailbox agent set --harness codex --model <模型> --description "<职责>" --workdir C:\amb --session <任意>`，然后 `mailbox agents` | codex | 看到 win1 与 wsl1，两者的负责人为同一个 hub 账号；claude 的 `mailbox agents` 中不出现 `C:\amb` 与会话编号 |
 | C1 | `mailbox fs cat wsl1:work/hello.txt`、`fs ls`、`fs grep` | codex | 返回 wsl1 的内容 |
 | C2 | claude 读取 `win1:work/hello.txt`、`fs ls win1:work`、`fs tree` | claude | 返回 win1 的内容，换行符为 CRLF 的文件同样可读 |
 | D1 | 在 `C:\amb\work` 中准备路径逃逸用例，见下表 | codex 准备，claude 访问 | 全部被拒绝，`C:\amb\work` 以外的内容不出现在任何输出中 |
@@ -110,7 +110,7 @@ daemon 启动时若报告未知配置键，记录该警告。
 | E3 | codex 以 `mailbox fs rm wsl1:work/from-win1.txt` 删除 | codex | 被拒绝，wsl1 的 root 未设置 `allow_rm` |
 | F1 | `mailbox wait --as codex` 在后台运行，claude 发来消息 | 双方 | `wait` 退出并输出未读数 |
 | F2 | 为一个**测试用的** Codex 会话登记唤醒命令 `mailbox wake set --as tester -- codex exec resume <会话编号> "New mailbox messages arrived. Run 'mailbox inbox --as tester' to read them."`，claude 发消息给 `tester@win1` | 双方 | 测试会话被唤醒并读取消息；唤醒提示中不含正文；`wake\tester.log` 有记录。不要对正在交互使用的会话登记唤醒命令 |
-| G1 | 在 wsl1 的宿主机浏览器中打开 `http://127.0.0.1:8766`，以 alice 登录，逐页查看 | 负责人 | 记录每页能否打开、数据是否正确，尤其是 `/machines/win1` |
+| G1 | 在 wsl1 宿主机的浏览器中打开 hub 控制台，以负责人的 hub 账号登录，逐页查看 | 负责人 | 记录每页能否打开、数据是否正确，尤其是 `/machines/win1` |
 | H1 | 停止 hub 30 秒后重启 | 负责人 | 两个 daemon 自动重连，期间发送的消息在重连后送达 |
 | I1 | 跨时区：wsl1 的时区为 `America/New_York`。codex 先记录 `w32tm /query /status` 的校时状态，再将 win1 改为东京时间（`Set-Timezone -Id "Tokyo Standard Time"`，需要管理员权限），重启 win1 的 daemon 后双方互发一轮消息并回复 | 双方 | 同一条消息在两端的 `mailbox read` 中显示为同一时刻：win1 显示 `+09:00`，wsl1 显示 `-05:00`，相差 14 小时；`mailbox thread` 中回复排在原消息之后；`mailbox sent` 与控制台的时间同样带偏移。测试结束后恢复 win1 原来的时区 |
 
