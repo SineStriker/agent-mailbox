@@ -37,7 +37,7 @@ M1（基本收发）、M2（审核）、M3（只读文件操作）、M4（写入
 | 平台 | 状态 |
 |---|---|
 | Linux x64 | 全部测试通过 |
-| Windows x64 | 全部测试在 7e54a72 上运行。SSH relay 的测试在 Windows 上跳过，因为 Windows 上的 hub 不提供本机 socket。日志测试的 4 项行尾失败已于 729efb3 修正，修正后尚未在 Windows 上重新运行 |
+| Windows x64 | 全部测试通过（cfe395f）。SSH relay 的测试在 Windows 上跳过，因为 Windows 上的 hub 不提供本机 socket |
 | Linux arm64、macOS arm64 | 未运行。文件系统的原生调用依据官方文档编写 |
 
 多机测试环境见 `docs/MultiMachineTest.md`，Windows 联调步骤见 `docs/WindowsTest.md`。Claude Code、Codex 与 DeepSeek Harness 的唤醒方式已在 Linux 与 Windows 上实测，见 `docs/AgentWake.md`。
