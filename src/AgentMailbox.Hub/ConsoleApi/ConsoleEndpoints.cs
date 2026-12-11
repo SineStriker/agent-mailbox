@@ -161,7 +161,7 @@ internal static partial class ConsoleEndpoints
 
         AppendSessionCookie(http, created.Token, created.Session);
         logger.LogInformation("Console login of {User} for {Lifetime}", request.User, lifetime);
-        return Results.Json(new SessionInfo(request.User, store.OwnedMachines(request.User), store.FindRole(request.User) == UserRole.Admin), ConsoleJsonContext.Default.SessionInfo);
+        return SessionResult(store, request.User);
     }
 
     /// <summary>
@@ -231,11 +231,13 @@ internal static partial class ConsoleEndpoints
         return Results.NoContent();
     }
 
-    private static IResult GetSession(HttpContext http, HubStore store)
+    private static IResult GetSession(HttpContext http, HubStore store) => SessionResult(store, User(http));
+
+    private static IResult SessionResult(HubStore store, string user)
     {
-        string user = User(http);
+        StoredUser? stored = store.FindUser(user);
         return Results.Json(
-            new SessionInfo(user, store.OwnedMachines(user), store.FindRole(user) == UserRole.Admin, store.FindUser(user)?.DisplayName ?? ""),
+            new SessionInfo(user, store.OwnedMachines(user), stored?.Role == UserRole.Admin, stored?.DisplayName ?? ""),
             ConsoleJsonContext.Default.SessionInfo);
     }
 

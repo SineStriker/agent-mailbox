@@ -129,6 +129,8 @@ public sealed class UserManagementTests : IAsyncLifetime
         Assert.Equal(("鲍勃", "lab-2", "GPU owner\nRoom 3", true),
             (bob.GetProperty("display_name").GetString(), bob.GetProperty("group").GetString(), bob.GetProperty("note").GetString(), bob.GetProperty("enabled").GetBoolean()));
         Assert.Equal("鲍勃", (await _bob.GetAsync("/api/session")).Json.GetProperty("display_name").GetString());
+        using var again = new ConsoleClient(_cluster.HubUrl);
+        Assert.Equal("鲍勃", (await again.LoginAsync("bob", BobPassword)).Json.GetProperty("display_name").GetString());
     }
 
     [Theory]
