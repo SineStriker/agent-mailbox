@@ -133,7 +133,7 @@ export const en = {
     discard: 'Discard changes',
     saved: 'Saved.',
     outbound: 'Outbound',
-    inbound: 'Inbound',
+    inbound: 'Inbound, for remote writes',
     outboundHint: 'Messages and file writes that leave this machine.',
     inboundHint: 'File writes that reach this machine. Incoming messages pass no inbound review.',
     noRules: 'No rules.',

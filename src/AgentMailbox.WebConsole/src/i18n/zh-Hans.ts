@@ -134,7 +134,7 @@ export const zhHans: MessageSchema = {
     discard: '放弃修改',
     saved: '已保存。',
     outbound: '出站审核',
-    inbound: '入站审核',
+    inbound: '远程写入的入站审核',
     outboundHint: '离开本机的消息与文件写入。',
     inboundHint: '到达本机的文件写入。到达的消息不经过入站审核。',
     noRules: '没有规则。',
