@@ -6,8 +6,11 @@ export const groupWindowMs = 7 * 60 * 1000
 /** The statuses of a recipient that a message shows. */
 const notableStatuses = ['outbound_review', 'rejected', 'failed'] as const
 
-/** The quoted original of a reply: the original if it is on the page, or the identifier of one that is not. */
-export type Quote = { kind: 'shown'; message: MessageEntry; firstLine: string } | { kind: 'missing'; id: string }
+/**
+ * The quoted original of a reply: a visible original, on this page or on another, or the identifier of an original that
+ * is not visible.
+ */
+export type Quote = { kind: 'shown'; message: MessageEntry; firstLine: string; onPage: boolean } | { kind: 'missing'; id: string }
 
 /** A message of the conversation page with the way it is shown. */
 export interface ConversationItem {
@@ -27,18 +30,26 @@ export function firstLine(body: string | undefined): string {
   return (body ?? '').split(/\r?\n/).find((line) => line.trim() !== '')?.trim() ?? ''
 }
 
-/** Arranges the messages of a conversation, oldest first, into groups and quotes. */
-export function arrange(messages: MessageEntry[]): ConversationItem[] {
-  const byId = new Map(messages.map((message) => [message.id, message]))
+/**
+ * Arranges one page of a conversation, oldest first, into groups and quotes.
+ * @param messages The messages of the page.
+ * @param before The visible message before the page, which the first message of the page follows.
+ * @param originals The visible originals that are not on the page.
+ */
+export function arrange(messages: MessageEntry[], before?: MessageEntry, originals: MessageEntry[] = []): ConversationItem[] {
+  const onPage = new Set(messages.map((message) => message.id))
+  const byId = new Map([...originals, ...(before ? [before] : []), ...messages].map((message) => [message.id, message]))
   return messages.map((message, index) => {
-    const previous = index > 0 ? messages[index - 1] : undefined
+    const previous = index > 0 ? messages[index - 1] : before
     const replyTo = message.in_reply_to ?? null
     // The original is already in view if it is the previous message or the previous message replies to it too.
     const originalInView = replyTo !== null && (replyTo === previous?.id || replyTo === previous?.in_reply_to)
     let quote: Quote | null = null
     if (replyTo !== null && !originalInView) {
       const original = byId.get(replyTo)
-      quote = original ? { kind: 'shown', message: original, firstLine: firstLine(original.body) } : { kind: 'missing', id: replyTo }
+      quote = original
+        ? { kind: 'shown', message: original, firstLine: firstLine(original.body), onPage: onPage.has(original.id) }
+        : { kind: 'missing', id: replyTo }
     }
     const continued =
       previous !== undefined &&

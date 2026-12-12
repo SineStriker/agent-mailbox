@@ -8,6 +8,7 @@ import AdminAuditView from './views/AdminAuditView.vue'
 import AdminDataView from './views/AdminDataView.vue'
 import AdminMachinesView from './views/AdminMachinesView.vue'
 import AdminUsersView from './views/AdminUsersView.vue'
+import AgentsView from './views/AgentsView.vue'
 import HomeView from './views/HomeView.vue'
 import LoginView from './views/LoginView.vue'
 import MachineView from './views/MachineView.vue'
@@ -37,9 +38,11 @@ export const router = createRouter({
         // The policy is a tab of the machine page, see docs/Review.md section 8.2.
         { path: 'policy/:machine', name: 'policy', redirect: (to) => ({ name: 'machine', params: { id: to.params.machine }, query: { tab: 'policy' } }) },
         { path: 'machines/:id', name: 'machine', component: MachineView, props: true },
-        { path: 'messages', name: 'messages', component: MessagesView },
+        // The lists of messages and the conversations take the whole width, see docs/Review.md section 8.5.
+        { path: 'messages', name: 'messages', component: MessagesView, meta: { wide: true } },
         { path: 'messages/:id', name: 'message', component: MessageView, props: true },
-        { path: 'threads/:id', name: 'thread', component: ThreadView, props: true },
+        { path: 'threads/:id', name: 'thread', component: ThreadView, props: true, meta: { wide: true } },
+        { path: 'agents', name: 'agents', component: AgentsView },
         { path: 'account', name: 'account', component: AccountView },
         { path: 'admin/users', name: 'admin-users', component: AdminUsersView, meta: { admin: true } },
         { path: 'admin/machines', name: 'admin-machines', component: AdminMachinesView, meta: { admin: true } },

@@ -15,3 +15,14 @@ export function avatarInitial(address: string): string {
   const first = Array.from(agent)[0] ?? '?'
   return first.toLocaleUpperCase()
 }
+
+/**
+ * The preset avatar images of the console, see docs/Review.md section 8.5. Each name has an SVG file at
+ * /avatars/<name>.svg in the public directory of the console.
+ */
+export const avatarPresets = ['robot', 'terminal', 'spark'] as const
+
+/** Returns the URL of a preset avatar image, or null if the icon is absent or not a preset of this console. */
+export function presetUrl(icon: string | undefined): string | null {
+  return icon !== undefined && (avatarPresets as readonly string[]).includes(icon) ? `/avatars/${icon}.svg` : null
+}

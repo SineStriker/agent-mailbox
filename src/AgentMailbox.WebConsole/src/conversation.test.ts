@@ -44,7 +44,7 @@ describe('arrange', () => {
 
     const items = arrange([first, other, reply])
 
-    expect(items[2]?.quote).toEqual({ kind: 'shown', message: first, firstLine: 'First line' })
+    expect(items[2]?.quote).toEqual({ kind: 'shown', message: first, firstLine: 'First line', onPage: true })
     expect(items[2]?.continued).toBe(false)
   })
 
@@ -70,7 +70,27 @@ describe('arrange', () => {
     expect(items[3]?.continued).toBe(true)
   })
 
-  it('reports an original that is not on the page', () => {
+  it('follows the last message of the previous page', () => {
+    next = 0
+    const before = entry('claude@ws1', 0)
+    const reply = entry('claude@ws1', 1, { in_reply_to: before.id })
+
+    const [item] = arrange([reply], before)
+
+    expect(item?.continued).toBe(true)
+    expect(item?.quote).toBeNull()
+  })
+
+  it('quotes an original on another page', () => {
+    next = 0
+    const original = entry('codex@gpu2', 0, { body: 'Task' })
+    const other = entry('dsh@gpu2', 1)
+    const reply = entry('claude@ws1', 2, { in_reply_to: original.id })
+
+    expect(arrange([reply], other, [original])[0]?.quote).toEqual({ kind: 'shown', message: original, firstLine: 'Task', onPage: false })
+  })
+
+  it('reports an original that is not visible', () => {
     next = 0
     const reply = entry('claude@ws1', 0, { in_reply_to: 'HIDDEN' })
 

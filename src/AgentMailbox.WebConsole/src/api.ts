@@ -51,6 +51,22 @@ export interface MessageEntry extends MailMessage {
   refs?: unknown[]
 }
 
+/** The appearance of an agent in the console, see docs/Review.md section 8.5. */
+export interface AgentAppearance {
+  display_name?: string
+  /** The index of the avatar color in the palette. */
+  color: number
+  /** The name of a preset avatar image, or absent for the initial. */
+  icon?: string
+}
+
+/** An agent of a machine that the user owns, or of any machine for an administrator. */
+export interface AgentEntry {
+  address: string
+  appearance: AgentAppearance
+  description?: string
+}
+
 /** A conversation in the list of conversations, see docs/Review.md section 8.5. */
 export interface ThreadEntry {
   thread: string
@@ -58,21 +74,35 @@ export interface ThreadEntry {
   starter?: string
   messages: number
   last_from: string
-  last_avatar: number
+  last_appearance: AgentAppearance
   last_submitted_at: string
   last_preview: string
 }
 
-/** The visible messages of a conversation, oldest first. */
+/** One page of the visible messages of a conversation, oldest first. */
 export interface ThreadView {
   thread: string
   subject: string
   starter?: string
-  /** The palette index of the avatar of each sender. */
-  avatars: Record<string, number>
+  /** The appearance of each sender of the messages, the previous message and the originals. */
+  appearances: Record<string, AgentAppearance>
   messages: MessageEntry[]
-  omitted: number
+  /** The position of the first message of the page among the visible messages. */
+  offset: number
+  /** The number of visible messages. */
+  total: number
+  /** The visible message before the page, used for grouping and quotes only. */
+  previous?: MessageEntry
+  /** The visible messages that a message of the page replies to and that are not on the page. */
+  originals: MessageEntry[]
   hidden: number
+}
+
+/** The page of a conversation to load: by offset, the page that contains a message, or the last page if both are absent. */
+export interface ThreadQuery {
+  offset?: number
+  limit?: number
+  at?: string
 }
 
 export interface MessageQuery {
@@ -80,6 +110,8 @@ export interface MessageQuery {
   q?: string
   offset?: number
   limit?: number
+  /** Lists only messages newer than this message. */
+  after?: string
 }
 
 /** A page of a list that the hub pages: the records of the page and the number of records that match the filters. */
@@ -360,8 +392,20 @@ export class ConsoleApi {
     return this.request<Page<ThreadEntry>>('GET', '/api/threads' + queryString(query))
   }
 
-  thread(id: string): Promise<ThreadView> {
-    return this.request<ThreadView>('GET', `/api/threads/${encodeURIComponent(id)}`)
+  thread(id: string, query: ThreadQuery = {}): Promise<ThreadView> {
+    return this.request<ThreadView>('GET', `/api/threads/${encodeURIComponent(id)}` + queryString(query))
+  }
+
+  agents(): Promise<AgentEntry[]> {
+    return this.request<AgentEntry[]>('GET', '/api/agents')
+  }
+
+  setAppearance(address: string, appearance: AgentAppearance): Promise<AgentAppearance> {
+    return this.request<AgentAppearance>('PUT', `/api/agents/${encodeURIComponent(address)}`, {
+      display_name: appearance.display_name ?? null,
+      color: appearance.color,
+      icon: appearance.icon ?? null,
+    })
   }
 
   /** Changes the password of the current user. The hub then ends every session of the user. */
