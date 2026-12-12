@@ -30,7 +30,7 @@ internal sealed record ReviewPolicy
     public PolicySet Outbound { get; set; } = new();
 
     /// <summary>
-    /// The policy of messages and file writes that reach the machine.
+    /// The policy of file writes that reach the machine. Incoming messages pass no review, see <c>docs/Design.md</c> section 7.1.
     /// </summary>
     public PolicySet Inbound { get; set; } = new();
 
@@ -40,23 +40,18 @@ internal sealed record ReviewPolicy
     /// <exception cref="FormatException">Thrown if the document is malformed, contains an unknown field or an invalid value.</exception>
     public static ReviewPolicy Parse(string json)
     {
-        ReviewPolicy? policy;
-        try
-        {
-            policy = JsonSerializer.Deserialize(json, ReviewPolicyJsonContext.Default.ReviewPolicy);
-        }
-        catch (JsonException ex)
-        {
-            throw new FormatException($"The policy is invalid: {ex.Message}", ex);
-        }
-
-        if (policy is null)
-        {
-            throw new FormatException("The policy is empty.");
-        }
-
+        ReviewPolicy policy = Deserialize(json);
         Validate(policy.Outbound, "outbound");
         Validate(policy.Inbound, "inbound");
+        for (int i = 0; i < policy.Inbound.Rules.Count; i++)
+        {
+            if (MatchesMessagesOnly(policy.Inbound.Rules[i].Match))
+            {
+                throw new FormatException(
+                    $"inbound.rules[{i}].match can match only messages. The inbound policy applies only to file writes: use op fs_write, and neither to_agent nor kind.");
+            }
+        }
+
         return policy;
     }
 
@@ -64,6 +59,22 @@ internal sealed record ReviewPolicy
     /// Returns the canonical JSON form of this policy.
     /// </summary>
     public string ToJson() => JsonSerializer.Serialize(this, ReviewPolicyJsonContext.Default.ReviewPolicy);
+
+    private static ReviewPolicy Deserialize(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize(json, ReviewPolicyJsonContext.Default.ReviewPolicy) ?? throw new FormatException("The policy is empty.");
+        }
+        catch (JsonException ex)
+        {
+            throw new FormatException($"The policy is invalid: {ex.Message}", ex);
+        }
+    }
+
+    // A file write has no recipient agent and no message kind, therefore such a rule never matches a write.
+    private static bool MatchesMessagesOnly(PolicyMatch match) =>
+        match.ToAgent is not null || match.Kind is not null || match.Op == PolicyRequest.MessageOp;
 
     private static void Validate(PolicySet set, string stage)
     {

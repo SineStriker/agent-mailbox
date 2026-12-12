@@ -249,7 +249,6 @@ internal sealed partial class HubStore
                 reader.GetString(2),
                 reader.GetString(3),
                 DeserializeMessage(reader.GetString(4)),
-                null,
                 reader.IsDBNull(5) ? null : reader.GetString(5),
                 reader.IsDBNull(6) ? null : reader.GetString(6),
                 DateTimeOffset.Parse(reader.GetString(7), CultureInfo.InvariantCulture))

@@ -22,7 +22,6 @@ namespace AgentMailbox.Hub.ConsoleApi;
 [JsonSerializable(typeof(SessionInfo))]
 [JsonSerializable(typeof(IReadOnlyList<SessionEntry>))]
 [JsonSerializable(typeof(ApiError))]
-[JsonSerializable(typeof(ApproveRequest))]
 [JsonSerializable(typeof(RejectRequest))]
 [JsonSerializable(typeof(IReadOnlyList<MachineInfo>))]
 [JsonSerializable(typeof(IReadOnlyList<ReviewEntry>))]

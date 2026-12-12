@@ -11,7 +11,6 @@ namespace AgentMailbox.Hub.Tests.Storage;
 /// </summary>
 public sealed class HubStoreRetentionTests : IDisposable
 {
-    private static readonly HashSet<string> None = [];
     private static readonly DateTimeOffset Now = new(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset Old = Now.AddDays(-100);
 
@@ -50,7 +49,7 @@ public sealed class HubStoreRetentionTests : IDisposable
             Subject = subject,
             Body = "body",
             CreatedAt = submitted,
-        }, false, None);
+        }, false);
         Sql($"""
             UPDATE messages SET submitted_at = '{submitted:O}' WHERE id = '{id}';
             UPDATE recipients SET status = '{status}', notified_status = '{(notified ? status : "submitted")}' WHERE message_id = '{id}';
@@ -100,14 +99,14 @@ public sealed class HubStoreRetentionTests : IDisposable
         AddMessage("old read", Old, "read");
         AddMessage("old rejected", Old, "rejected");
         AddMessage("old routed", Old, "routed");
-        AddMessage("old inbound review", Old, "inbound_review");
+        AddMessage("old outbound review", Old, "outbound_review");
         AddMessage("old read not notified", Old, "read", notified: false);
         AddMessage("new read", Now, "read");
 
         Assert.Equal(new CleanupCounts(3, 0, 0), _store.CountRemovable(Now.AddDays(-30)));
         Assert.Equal(new CleanupCounts(3, 0, 0), _store.RemoveBefore(Now.AddDays(-30), messages: true, audit: false));
 
-        Assert.Equal(["new read", "old inbound review", "old read not notified", "old routed"], Subjects());
+        Assert.Equal(["new read", "old outbound review", "old read not notified", "old routed"], Subjects());
         Assert.Equal((0, 0, 0), (Rows("recipients", delivered), Rows("copies", delivered), Rows("message_text", delivered)));
         Assert.Empty(_store.QueryMessages(null, null, "old delivered", 0, 10).Items);
     }

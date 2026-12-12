@@ -11,8 +11,6 @@ namespace AgentMailbox.Hub.Tests.Storage;
 
 public sealed class HubStoreTests : IDisposable
 {
-    private static readonly HashSet<string> None = [];
-
     private readonly string _dir = Directory.CreateTempSubdirectory("amb-hubstore-").FullName;
     private readonly HubStore _store;
 
@@ -59,6 +57,15 @@ public sealed class HubStoreTests : IDisposable
     private static MailMessage Notice(MailMessage original) =>
         RejectionNotice.Create(original, ReviewStage.Outbound, "ws1", "alice", "no", DateTimeOffset.UtcNow);
 
+    private void Sql(string sql)
+    {
+        using var connection = new SqliteConnection($"Data Source={DatabasePath}");
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+
     private Dictionary<string, DeliveryStatus> States(string senderMachine = "ws1") =>
         _store.PendingReceipts(senderMachine).ToDictionary(r => r.Recipient.ToString(), r => r.Status);
 
@@ -67,7 +74,7 @@ public sealed class HubStoreTests : IDisposable
     {
         MailMessage message = Message();
 
-        Assert.Equal(InsertOutcome.Inserted, _store.InsertMessage(message, outboundReview: false, None));
+        Assert.Equal(InsertOutcome.Inserted, _store.InsertMessage(message, outboundReview: false));
 
         Assert.Equal(DeliveryStatus.Routed, States()["codex@gpu2"]);
         Assert.Equal([message.Id], _store.PendingDeliveries("gpu2").Select(m => m.Id));
@@ -79,7 +86,7 @@ public sealed class HubStoreTests : IDisposable
     {
         MailMessage message = Message();
 
-        _store.InsertMessage(message, outboundReview: true, None);
+        _store.InsertMessage(message, outboundReview: true);
 
         Assert.Equal(DeliveryStatus.OutboundReview, States()["codex@gpu2"]);
         Assert.Empty(_store.PendingDeliveries("gpu2"));
@@ -92,13 +99,13 @@ public sealed class HubStoreTests : IDisposable
     public void ApproveReviewItem_NonOwner_ReturnsNotFoundAndChangesNothing()
     {
         MailMessage message = Message();
-        _store.InsertMessage(message, outboundReview: true, None);
+        _store.InsertMessage(message, outboundReview: true);
         string itemId = Assert.Single(_store.PendingReviewItems("alice")).Id;
 
         Assert.Null(_store.FindReviewItem(itemId, "bob"));
-        Assert.Equal(ReviewOutcome.NotFound, _store.ApproveReviewItem(itemId, "bob", null, None));
+        Assert.Equal(ReviewOutcome.NotFound, _store.ApproveReviewItem(itemId, "bob"));
         Assert.Equal(ReviewOutcome.NotFound, _store.RejectReviewItem(itemId, "bob", "", Notice(message)));
-        Assert.Equal(ReviewOutcome.NotFound, _store.ApproveReviewItem(itemId, "nobody", null, None));
+        Assert.Equal(ReviewOutcome.NotFound, _store.ApproveReviewItem(itemId, "nobody"));
 
         Assert.Equal(DeliveryStatus.OutboundReview, States()["codex@gpu2"]);
         Assert.Empty(_store.PendingDeliveries("gpu2"));
@@ -109,11 +116,11 @@ public sealed class HubStoreTests : IDisposable
     public void ApproveReviewItem_Owner_RoutesOnceAndRefusesSecondDecision()
     {
         MailMessage message = Message();
-        _store.InsertMessage(message, outboundReview: true, None);
+        _store.InsertMessage(message, outboundReview: true);
         string itemId = Assert.Single(_store.PendingReviewItems("alice")).Id;
 
-        Assert.Equal(ReviewOutcome.Done, _store.ApproveReviewItem(itemId, "alice", null, None));
-        Assert.Equal(ReviewOutcome.AlreadyDecided, _store.ApproveReviewItem(itemId, "alice", null, None));
+        Assert.Equal(ReviewOutcome.Done, _store.ApproveReviewItem(itemId, "alice"));
+        Assert.Equal(ReviewOutcome.AlreadyDecided, _store.ApproveReviewItem(itemId, "alice"));
         Assert.Equal(ReviewOutcome.AlreadyDecided, _store.RejectReviewItem(itemId, "alice", "", Notice(message)));
 
         Assert.Equal(DeliveryStatus.Routed, States()["codex@gpu2"]);
@@ -124,77 +131,28 @@ public sealed class HubStoreTests : IDisposable
     }
 
     [Fact]
-    public void ApproveReviewItem_Edited_DeliversEditAndKeepsSubmittedForm()
-    {
-        MailMessage message = Message();
-        _store.InsertMessage(message, outboundReview: true, None);
-        string itemId = Assert.Single(_store.PendingReviewItems("alice")).Id;
-
-        _store.ApproveReviewItem(itemId, "alice", message with { Body = "edited body" }, None);
-
-        Assert.Equal("edited body", Assert.Single(_store.PendingDeliveries("gpu2")).Body);
-        Assert.Equal("edited body", Assert.Single(_store.ReviewItemsOfMessage(message.Id)).Edited?.Body);
-
-        // The daemon resubmits the original after a lost acknowledgement. It must not count as a conflict.
-        Assert.Equal(InsertOutcome.AlreadyStored, _store.InsertMessage(message, outboundReview: true, None));
-    }
-
-    [Fact]
-    public void ApproveOutbound_ThenInboundReview_HoldsOnlyReviewedMachine()
+    public void ApproveOutbound_RoutesEveryMachineWithoutInboundReview()
     {
         MailMessage message = Message("codex@gpu2", "dsh@lab3");
-        _store.InsertMessage(message, outboundReview: true, None);
+        _store.InsertMessage(message, outboundReview: true);
         string outbound = Assert.Single(_store.PendingReviewItems("alice")).Id;
 
-        _store.ApproveReviewItem(outbound, "alice", message with { Body = "outbound edit" }, new HashSet<string> { "gpu2" });
+        Assert.Equal(ReviewOutcome.Done, _store.ApproveReviewItem(outbound, "alice"));
 
-        Dictionary<string, DeliveryStatus> states = States();
-        Assert.Equal(DeliveryStatus.InboundReview, states["codex@gpu2"]);
-        Assert.Equal(DeliveryStatus.Routed, states["dsh@lab3"]);
-        Assert.Equal("outbound edit", Assert.Single(_store.PendingDeliveries("lab3")).Body);
-        ReviewItem inbound = Assert.Single(_store.PendingReviewItems("bob"));
-        Assert.Equal((ReviewStage.Inbound, "gpu2", "outbound edit"), (inbound.Stage, inbound.Machine, inbound.Content.Body));
-    }
-
-    [Fact]
-    public void ApproveInbound_Edited_ChangesOnlyThatMachine()
-    {
-        MailMessage message = Message("codex@gpu2", "dsh@lab3");
-        _store.InsertMessage(message, outboundReview: false, new HashSet<string> { "gpu2" });
-        string itemId = Assert.Single(_store.PendingReviewItems("bob")).Id;
-
-        _store.ApproveReviewItem(itemId, "bob", message with { Body = "inbound edit" }, None);
-
-        Assert.Equal("inbound edit", Assert.Single(_store.PendingDeliveries("gpu2")).Body);
+        Assert.All(States().Values, status => Assert.Equal(DeliveryStatus.Routed, status));
+        Assert.Equal("original body", Assert.Single(_store.PendingDeliveries("gpu2")).Body);
         Assert.Equal("original body", Assert.Single(_store.PendingDeliveries("lab3")).Body);
-        Assert.Equal(DeliveryStatus.Routed, States()["codex@gpu2"]);
-    }
+        Assert.Empty(_store.PendingReviewItems("bob"));
 
-    [Fact]
-    public void RejectInbound_RejectsOnlyThatMachineAndRoutesNotice()
-    {
-        MailMessage message = Message("codex@gpu2", "dsh@lab3");
-        _store.InsertMessage(message, outboundReview: false, new HashSet<string> { "gpu2" });
-        string itemId = Assert.Single(_store.PendingReviewItems("bob")).Id;
-        MailMessage notice = Notice(message);
-
-        Assert.Equal(ReviewOutcome.Done, _store.RejectReviewItem(itemId, "bob", "not here", notice));
-
-        Dictionary<string, DeliveryStatus> states = States();
-        Assert.Equal(DeliveryStatus.Rejected, states["codex@gpu2"]);
-        Assert.Equal(DeliveryStatus.Routed, states["dsh@lab3"]);
-        Assert.Empty(_store.PendingDeliveries("gpu2"));
-        Assert.Equal([notice.Id], _store.PendingDeliveries("ws1").Select(m => m.Id));
-        Assert.Equal("ws1", Assert.Single(_store.RoutedCopies(notice.Id)).Machine);
-        ReviewItem item = Assert.Single(_store.ReviewItemsOfMessage(message.Id));
-        Assert.Equal((ReviewItem.Rejected, "bob", "not here"), (item.Status, item.DecidedBy, item.Comment));
+        // The daemon resubmits the original after a lost acknowledgement. It must not count as a conflict.
+        Assert.Equal(InsertOutcome.AlreadyStored, _store.InsertMessage(message, outboundReview: true));
     }
 
     [Fact]
     public void RejectOutbound_RejectsEveryRecipient()
     {
         MailMessage message = Message("codex@gpu2", "dsh@lab3");
-        _store.InsertMessage(message, outboundReview: true, None);
+        _store.InsertMessage(message, outboundReview: true);
         string itemId = Assert.Single(_store.PendingReviewItems("alice")).Id;
 
         _store.RejectReviewItem(itemId, "alice", "", Notice(message));
@@ -204,26 +162,22 @@ public sealed class HubStoreTests : IDisposable
         Assert.Empty(_store.PendingDeliveries("lab3"));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void MarkRead_MessageUnderReview_ChangesNothing(bool outboundReview)
+    [Fact]
+    public void MarkRead_MessageUnderReview_ChangesNothing()
     {
         MailMessage message = Message();
-        _store.InsertMessage(message, outboundReview, outboundReview ? None : new HashSet<string> { "gpu2" });
+        _store.InsertMessage(message, outboundReview: true);
 
         Assert.False(_store.MarkRead(message.Id, AgentAddress.Parse("codex@gpu2")));
         Assert.Empty(_store.MarkDelivered(message.Id, "gpu2"));
-
-        DeliveryStatus expected = outboundReview ? DeliveryStatus.OutboundReview : DeliveryStatus.InboundReview;
-        Assert.Equal(expected, States()["codex@gpu2"]);
+        Assert.Equal(DeliveryStatus.OutboundReview, States()["codex@gpu2"]);
     }
 
     [Fact]
     public void MarkRead_RejectedMessage_ChangesNothing()
     {
         MailMessage message = Message();
-        _store.InsertMessage(message, outboundReview: true, None);
+        _store.InsertMessage(message, outboundReview: true);
         _store.RejectReviewItem(Assert.Single(_store.PendingReviewItems("alice")).Id, "alice", "", Notice(message));
 
         Assert.False(_store.MarkRead(message.Id, AgentAddress.Parse("codex@gpu2")));
@@ -233,7 +187,7 @@ public sealed class HubStoreTests : IDisposable
     public void Open_DatabaseOfMilestoneOne_RoutesUndeliveredMessages()
     {
         MailMessage message = Message();
-        _store.InsertMessage(message, outboundReview: false, None);
+        _store.InsertMessage(message, outboundReview: false);
         using (var connection = new SqliteConnection($"Data Source={DatabasePath}"))
         {
             connection.Open();

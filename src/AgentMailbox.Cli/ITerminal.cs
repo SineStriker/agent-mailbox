@@ -20,10 +20,4 @@ internal interface ITerminal
     /// </summary>
     /// <returns>The line without the line terminator, or <see langword="null"/> if input ended or no line arrived within <paramref name="timeout"/>.</returns>
     Task<string?> ReadLineAsync(string prompt, TimeSpan timeout, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Opens <paramref name="path"/> in the editor of the user and waits until the editor exits.
-    /// </summary>
-    /// <returns>Whether the editor exited with status 0.</returns>
-    Task<bool> EditAsync(string path, CancellationToken cancellationToken);
 }

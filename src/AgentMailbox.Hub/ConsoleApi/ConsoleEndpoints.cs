@@ -251,14 +251,13 @@ internal static partial class ConsoleEndpoints
             return unconfirmed;
         }
 
-        (ApproveRequest? request, IResult? invalid) = await ReadAsync(http, ConsoleJsonContext.Default.ApproveRequest, new ApproveRequest());
-        if (request is null)
+        // A review item cannot be edited, see docs/Design.md section 7.1, therefore an approval carries no body.
+        if (http.Request.ContentLength > 0 || http.Request.Headers.TransferEncoding.Count > 0)
         {
-            return invalid!;
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "An approval takes no request body. A review item cannot be edited.");
         }
 
-        MessageEdit? edit = request.Subject is null && request.Body is null ? null : new MessageEdit(request.Subject, request.Body);
-        return ToResult(await review.ApproveAsync(User(http), id, edit, http.RequestAborted), id);
+        return ToResult(await review.ApproveAsync(User(http), id, http.RequestAborted), id);
     }
 
     private static async Task<IResult> RejectAsync(HttpContext http, string id, ReviewService review)

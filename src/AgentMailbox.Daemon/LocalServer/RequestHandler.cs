@@ -293,8 +293,7 @@ internal sealed class RequestHandler
 
         // The daemon forwards the request unchanged. The hub authenticates the owner and applies the decision.
         string requestId = Guid.NewGuid().ToString("N");
-        var frame = new ReviewActionFrame(requestId, request.User, request.Password, request.ItemId, request.Action,
-            request.Subject, request.Body, request.Comment);
+        var frame = new ReviewActionFrame(requestId, request.User, request.Password, request.ItemId, request.Action, request.Comment);
         ReviewResponseFrame? response = await _hub.RequestReviewAsync(requestId, frame, cancellationToken);
         return response switch
         {

@@ -54,19 +54,13 @@ internal sealed class ReviewFrameHandler
 
     private async Task<ReviewResponseFrame> ApplyAsync(HubSession session, ReviewActionFrame frame, CancellationToken cancellationToken)
     {
-        if (frame.Action == ReviewAction.Reject && (frame.Subject is not null || frame.Body is not null))
-        {
-            return new ReviewResponseFrame(frame.RequestId, ErrorCodes.InvalidRequest, "A rejection cannot edit the message.");
-        }
-
         if (frame.Action == ReviewAction.Approve && frame.Comment is not null)
         {
             return new ReviewResponseFrame(frame.RequestId, ErrorCodes.InvalidRequest, "An approval takes no comment.");
         }
 
-        MessageEdit? edit = frame.Subject is null && frame.Body is null ? null : new MessageEdit(frame.Subject, frame.Body);
         ReviewResult result = frame.Action == ReviewAction.Approve
-            ? await _review.ApproveAsync(frame.User, frame.ItemId, edit, cancellationToken, session.MachineId)
+            ? await _review.ApproveAsync(frame.User, frame.ItemId, cancellationToken, session.MachineId)
             : await _review.RejectAsync(frame.User, frame.ItemId, frame.Comment ?? "", cancellationToken, session.MachineId);
 
         return result.Outcome switch

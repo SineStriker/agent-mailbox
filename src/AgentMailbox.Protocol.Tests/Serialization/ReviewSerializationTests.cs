@@ -62,7 +62,7 @@ public sealed class ReviewSerializationTests
     public static TheoryData<object> PasswordCarriers() =>
     [
         new ReviewListFrame("r1", "alice", Password),
-        new ReviewActionFrame("r1", "alice", Password, ItemId, ReviewAction.Approve, "s", "b"),
+        new ReviewActionFrame("r1", "alice", Password, ItemId, ReviewAction.Approve),
         new ReviewListRequest("alice", Password),
         new ReviewActionRequest("alice", Password, ItemId, ReviewAction.Reject, Comment: "c"),
     ];

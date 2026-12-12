@@ -35,29 +35,6 @@ internal sealed class PolicyEvaluator
     }
 
     /// <summary>
-    /// Returns the recipient machines whose inbound policy holds <paramref name="message"/> for review.
-    /// </summary>
-    public IReadOnlySet<string> InboundReviewMachines(MailMessage message)
-    {
-        var machines = new HashSet<string>(StringComparer.Ordinal);
-        foreach (IGrouping<string, string> group in message.AllRecipients().GroupBy(r => r.Machine, r => r.Agent))
-        {
-            var request = new PolicyRequest(
-                message.From.Machine,
-                message.From.Agent,
-                group.ToHashSet(StringComparer.Ordinal),
-                MessageKindText.Format(message.Kind),
-                PolicyRequest.MessageOp);
-            if (Load(group.Key).Inbound.Evaluate(request) == ReviewMode.Review)
-            {
-                machines.Add(group.Key);
-            }
-        }
-
-        return machines;
-    }
-
-    /// <summary>
     /// Returns which review stages a file write request of <paramref name="agent"/> on <paramref name="source"/> to <paramref name="target"/> requires.
     /// </summary>
     /// <remarks>

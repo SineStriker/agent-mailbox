@@ -46,14 +46,13 @@ internal sealed class ReviewService
         _store.PendingReviewItems(userName).Where(item => machine is null || item.Machine == machine).ToList();
 
     /// <summary>
-    /// Approves an item, optionally after editing the subject and the body.
+    /// Approves an item. An item cannot be edited, see <c>docs/Design.md</c> section 7.1.
     /// </summary>
     /// <param name="userName">The authenticated user.</param>
     /// <param name="itemId">The identifier of the item.</param>
-    /// <param name="edit">The edit, or <see langword="null"/> to approve the content unchanged.</param>
     /// <param name="cancellationToken">Cancels forwarding. The decision is stored before forwarding starts.</param>
     /// <param name="machine">Restricts the action to the items of this machine, or <see langword="null"/> for all owned machines.</param>
-    public async Task<ReviewResult> ApproveAsync(string userName, string itemId, MessageEdit? edit, CancellationToken cancellationToken, string? machine = null)
+    public async Task<ReviewResult> ApproveAsync(string userName, string itemId, CancellationToken cancellationToken, string? machine = null)
     {
         ReviewItem? item = Find(userName, itemId, machine);
         if (item is null)
@@ -63,36 +62,17 @@ internal sealed class ReviewService
 
         if (item.WriteId is not null)
         {
-            return edit is null
-                ? _files.Approve(userName, item)
-                : new ReviewResult(ReviewOutcome.Invalid, "A file write cannot be edited. Reject it and ask the agent for a new one.");
+            return _files.Approve(userName, item);
         }
 
-        MailMessage? edited = null;
-        if (edit is not null)
-        {
-            edited = item.Content with
-            {
-                Subject = edit.Subject ?? item.Content.Subject,
-                Body = edit.Body ?? item.Content.Body,
-            };
-            if (MessageValidator.Validate(edited) is { } violation)
-            {
-                return new ReviewResult(ReviewOutcome.Invalid, violation);
-            }
-        }
-
-        IReadOnlySet<string> inboundReview = item.Stage == ReviewStage.Outbound
-            ? _policies.InboundReviewMachines(item.Content)
-            : new HashSet<string>();
-        ReviewOutcome outcome = _store.ApproveReviewItem(itemId, userName, edited, inboundReview);
+        ReviewOutcome outcome = _store.ApproveReviewItem(itemId, userName);
         if (outcome != ReviewOutcome.Done)
         {
             return new ReviewResult(outcome);
         }
 
-        _logger.LogInformation("{User} approved the {Stage} review of message {Id} on {Machine}{Edited}",
-            userName, ReviewStageText.Format(item.Stage), item.Content.Id, item.Machine, edited is null ? "" : " with edits");
+        _logger.LogInformation("{User} approved the {Stage} review of message {Id} on {Machine}",
+            userName, ReviewStageText.Format(item.Stage), item.Content.Id, item.Machine);
         await _dispatcher.DispatchAsync(item.Content.Id, cancellationToken);
         await _dispatcher.FlushReceiptsAsync(item.Content.From.Machine, cancellationToken);
         return new ReviewResult(ReviewOutcome.Done);

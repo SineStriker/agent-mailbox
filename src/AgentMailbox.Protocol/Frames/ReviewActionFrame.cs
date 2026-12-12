@@ -16,8 +16,6 @@ namespace AgentMailbox.Protocol.Frames;
 /// <param name="Password">The password of the owner.</param>
 /// <param name="ItemId">The identifier of the review item.</param>
 /// <param name="Action">The decision.</param>
-/// <param name="Subject">The edited subject if <paramref name="Action"/> is <see cref="ReviewAction.Approve"/>, or <see langword="null"/> to keep the subject.</param>
-/// <param name="Body">The edited body if <paramref name="Action"/> is <see cref="ReviewAction.Approve"/>, or <see langword="null"/> to keep the body.</param>
 /// <param name="Comment">The rejection comment if <paramref name="Action"/> is <see cref="ReviewAction.Reject"/>, or <see langword="null"/>.</param>
 public sealed record ReviewActionFrame(
     string RequestId,
@@ -25,8 +23,6 @@ public sealed record ReviewActionFrame(
     string Password,
     string ItemId,
     ReviewAction Action,
-    string? Subject = null,
-    string? Body = null,
     string? Comment = null) : Frame
 {
     /// <inheritdoc />

@@ -1,7 +1,11 @@
 using System.Collections.Concurrent;
+using System.Text;
 
+using AgentMailbox.FileSystem.Roots;
 using AgentMailbox.Foundation.Security;
 using AgentMailbox.Hub.Review;
+using AgentMailbox.Protocol.Files;
+using AgentMailbox.Protocol.Local;
 using AgentMailbox.Protocol.Review;
 
 namespace AgentMailbox.IntegrationTests;
@@ -49,7 +53,8 @@ public sealed class ReviewNotifyTests : IAsyncLifetime
     {
         SetPolicy("gpu2", """{ "inbound": { "default": "review" } }""");
 
-        await SendAsync();
+        LocalResponse held = await _cluster.FileAsync("ws1", "claude", "gpu2", new FileQuery("repo", "new.txt", FileOperation.Write, Content: Encoding.UTF8.GetBytes("x")));
+        Assert.NotNull(Assert.IsType<FileResponse>(held).Result.PendingReview);
         await WaitNotifiedAsync("gpu2", [1]);
         Assert.Empty(Notified("ws1"));
     }
@@ -62,7 +67,7 @@ public sealed class ReviewNotifyTests : IAsyncLifetime
         await WaitNotifiedAsync("ws1", [1]);
 
         ReviewItem item = Assert.Single(_cluster.HubStore.PendingReviewItems("alice"));
-        Assert.Equal(ReviewOutcome.Done, (await _cluster.Review.ApproveAsync("alice", item.Id, null, Token)).Outcome);
+        Assert.Equal(ReviewOutcome.Done, (await _cluster.Review.ApproveAsync("alice", item.Id, Token)).Outcome);
         await Task.Delay(500, Token);
         Assert.Equal([1], Notified("ws1"));
 
@@ -85,7 +90,11 @@ public sealed class ReviewNotifyTests : IAsyncLifetime
     private void Start(string machine)
     {
         ConcurrentQueue<int> queue = _notified.GetOrAdd(machine, _ => new ConcurrentQueue<int>());
-        _cluster.StartDaemon(machine).Host.Hub.ReviewPending += queue.Enqueue;
+        // gpu2 accepts file writes from ws1, so that an inbound item can be held: messages pass no inbound review.
+        IReadOnlyList<RootOptions>? roots = machine == "gpu2"
+            ? [new RootOptions("repo", Directory.CreateDirectory(Path.Combine(_cluster.DirectoryOf("gpu2"), "repo")).FullName, ["ws1"], ["ws1"], [])]
+            : null;
+        _cluster.StartDaemon(machine, roots).Host.Hub.ReviewPending += queue.Enqueue;
     }
 
     private int[] Notified(string machine) => [.. _notified[machine]];

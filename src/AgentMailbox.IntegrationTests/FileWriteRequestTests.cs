@@ -142,7 +142,6 @@ public sealed class FileWriteRequestTests : IAsyncLifetime
     {
         await StartAsync();
         SetPolicy("ws1", """{ "outbound": { "default": "auto", "rules": [ { "match": { "op": "message" }, "policy": "review" }, { "match": { "kind": "task" }, "policy": "review" } ] } }""");
-        SetPolicy("gpu2", """{ "inbound": { "default": "auto", "rules": [ { "match": { "to_agent": "codex" }, "policy": "review" } ] } }""");
         FileResult result = Ok(await GpuAsync(new FileQuery("repo", "b.txt", FileOperation.Write, Content: B("y"))));
         Assert.Null(result.PendingReview);
         Assert.Equal("y", File.ReadAllText(Gpu("b.txt")));

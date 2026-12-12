@@ -11,7 +11,6 @@ namespace AgentMailbox.Hub.Review;
 /// <param name="Machine">The machine whose owners decide the item.</param>
 /// <param name="Status">The state: <c>pending</c>, <c>approved</c> or <c>rejected</c>.</param>
 /// <param name="Content">The message as presented for review.</param>
-/// <param name="Edited">The message as approved after editing, or <see langword="null"/> if it was not edited.</param>
 /// <param name="DecidedBy">The user who decided the item, or <see langword="null"/> if it is pending.</param>
 /// <param name="Comment">The rejection comment, or <see langword="null"/>.</param>
 /// <param name="CreatedAt">The time the item was created.</param>
@@ -21,7 +20,6 @@ internal sealed record ReviewItem(
     string Machine,
     string Status,
     MailMessage Content,
-    MailMessage? Edited,
     string? DecidedBy,
     string? Comment,
     DateTimeOffset CreatedAt)

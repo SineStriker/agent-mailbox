@@ -167,9 +167,7 @@ internal static class MailboxCommandLine
         review.SetAction((parsed, cancellationToken) => run(parsed, static (c, client, p, _, ct) => c.ReviewAsync(client, p, "", ct), false, cancellationToken));
         review.Add(Review("list", "List pending review items", "list"));
         review.Add(Review("show", "Show a review item", "show", ItemId));
-        review.Add(Review("approve", "Approve review items. --subject and --body edit a single message before approval", "approve",
-            ItemIds, Subject, Body, BodyFile));
-        review.Add(Review("edit", "Edit a message in the editor, then approve it", "edit", ItemId));
+        review.Add(Review("approve", "Approve review items. An item cannot be edited", "approve", ItemIds));
         review.Add(Review("reject", "Reject review items", "reject", ItemIds, Comment));
         return review;
     }

@@ -58,7 +58,7 @@ public sealed class InteractiveReviewTests : IAsyncLifetime
     public async Task ApproveRejectSkip_AsksForThePasswordOnce()
     {
         List<string> ids = await SendHeldAsync("First", "Second", "Third");
-        var terminal = new FakeTerminal("password-a", null, "a", "r", "Too expensive.", "s");
+        var terminal = new FakeTerminal("password-a", "a", "r", "Too expensive.", "s");
 
         CliResult result = await _cluster.ReviewAsync("ws1", terminal, "--user", "alice");
 
@@ -73,42 +73,30 @@ public sealed class InteractiveReviewTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Edit_ApprovesTheEditedMessage()
+    public async Task EditChoice_IsNotOffered()
     {
         await SendHeldAsync("Original");
-        var terminal = new FakeTerminal("password-a", text => text.Replace("Subject: Original", "Subject: Edited", StringComparison.Ordinal), "e");
+        var terminal = new FakeTerminal("password-a", "e", "a");
 
         CliResult result = await _cluster.ReviewAsync("ws1", terminal, "--user", "alice");
 
         Assert.Equal(0, result.ExitCode);
-        await WaitForInboxAsync("gpu2", "codex", "Edited");
+        Assert.Contains("Enter a, r, s or q.", result.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("[e]", terminal.LinePrompts[0], StringComparison.Ordinal);
         Assert.Empty(PendingMessageIds());
-    }
-
-    [Fact]
-    public async Task UnchangedEdit_AsksAgain()
-    {
-        await SendHeldAsync("Original");
-        var terminal = new FakeTerminal("password-a", text => text, "e", "a");
-
-        CliResult result = await _cluster.ReviewAsync("ws1", terminal, "--user", "alice");
-
-        Assert.Equal(0, result.ExitCode);
-        Assert.Contains("unchanged", result.Error, StringComparison.Ordinal);
-        Assert.Equal(2, terminal.LinePrompts.Count);
-        Assert.Empty(PendingMessageIds());
+        await WaitForInboxAsync("gpu2", "codex", "Original");
     }
 
     [Fact]
     public async Task UnknownChoice_AsksAgain()
     {
         await SendHeldAsync("Only");
-        var terminal = new FakeTerminal("password-a", null, "x", "", "approve");
+        var terminal = new FakeTerminal("password-a", "x", "", "approve");
 
         CliResult result = await _cluster.ReviewAsync("ws1", terminal, "--user", "alice");
 
         Assert.Equal(0, result.ExitCode);
-        Assert.Contains("Enter a, e, r, s or q.", result.Error, StringComparison.Ordinal);
+        Assert.Contains("Enter a, r, s or q.", result.Error, StringComparison.Ordinal);
         Assert.Empty(PendingMessageIds());
     }
 
@@ -116,7 +104,7 @@ public sealed class InteractiveReviewTests : IAsyncLifetime
     public async Task Quit_LeavesTheRemainingItemsPending()
     {
         List<string> ids = await SendHeldAsync("First", "Second");
-        var terminal = new FakeTerminal("password-a", null, "a", "q");
+        var terminal = new FakeTerminal("password-a", "a", "q");
 
         CliResult result = await _cluster.ReviewAsync("ws1", terminal, "--user", "alice");
 
@@ -153,7 +141,7 @@ public sealed class InteractiveReviewTests : IAsyncLifetime
     public async Task WrongPassword_ShowsNothing()
     {
         await SendHeldAsync("Secret subject");
-        var terminal = new FakeTerminal("password-b", null, "a");
+        var terminal = new FakeTerminal("password-b", "a");
 
         CliResult result = await _cluster.ReviewAsync("ws1", terminal, "--user", "alice");
 
@@ -168,7 +156,7 @@ public sealed class InteractiveReviewTests : IAsyncLifetime
     public async Task NoTerminal_IsRefused()
     {
         await SendHeldAsync("Only");
-        var terminal = new FakeTerminal(null, null, "a");
+        var terminal = new FakeTerminal(null, "a");
 
         CliResult result = await _cluster.ReviewAsync("ws1", terminal, "--user", "alice");
 

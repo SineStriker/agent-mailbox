@@ -16,8 +16,7 @@ public sealed class ReviewPolicyTests
           "inbound": {
             "default": "auto",
             "rules": [
-              { "match": { "kind": "task", "from_machine": "home-bob" }, "policy": "review" },
-              { "match": { "op": "fs_write" }, "policy": "auto" }
+              { "match": { "from_machine": "home-bob" }, "policy": "review" }
             ]
           }
         }
@@ -31,8 +30,8 @@ public sealed class ReviewPolicyTests
         Assert.Equal(ReviewMode.Auto, policy.Outbound.Default);
         PolicyRule outbound = Assert.Single(policy.Outbound.Rules);
         Assert.Equal(("dsh", ReviewMode.Review), (outbound.Match.FromAgent, outbound.Policy));
-        Assert.Equal(2, policy.Inbound.Rules.Count);
-        Assert.Equal(("task", "home-bob"), (policy.Inbound.Rules[0].Match.Kind, policy.Inbound.Rules[0].Match.FromMachine));
+        PolicyRule inbound = Assert.Single(policy.Inbound.Rules);
+        Assert.Equal(("home-bob", ReviewMode.Review), (inbound.Match.FromMachine, inbound.Policy));
     }
 
     [Fact]
@@ -64,6 +63,9 @@ public sealed class ReviewPolicyTests
     [InlineData("""{ "inbound": { "rules": [ { "match": { "kind": "chat" }, "policy": "review" } ] } }""", "inbound.rules[0].match.kind")]
     [InlineData("""{ "inbound": { "rules": [ { "match": { "op": "exec" }, "policy": "review" } ] } }""", "inbound.rules[0].match.op")]
     [InlineData("""{ "inbound": { "rules": [ { "match": { "from_machine": "Home Bob" }, "policy": "review" } ] } }""", "from_machine")]
+    [InlineData("""{ "inbound": { "rules": [ { "match": { "op": "fs_write" }, "policy": "auto" }, { "match": { "kind": "task" }, "policy": "review" } ] } }""", "inbound.rules[1].match can match only messages")]
+    [InlineData("""{ "inbound": { "rules": [ { "match": { "to_agent": "codex", "op": "fs_write" }, "policy": "review" } ] } }""", "inbound.rules[0].match can match only messages")]
+    [InlineData("""{ "inbound": { "rules": [ { "match": { "op": "message" }, "policy": "review" } ] } }""", "inbound.rules[0].match can match only messages")]
     [InlineData("null", "empty")]
     [InlineData("[]", "")]
     public void Parse_InvalidPolicy_Throws(string json, string expectedInMessage)
@@ -71,5 +73,17 @@ public sealed class ReviewPolicyTests
         FormatException ex = Assert.Throws<FormatException>(() => ReviewPolicy.Parse(json));
 
         Assert.Contains(expectedInMessage, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Parse_MessageFieldsInOutbound_AreAccepted()
+    {
+        ReviewPolicy policy = ReviewPolicy.Parse("""
+            { "outbound": { "rules": [
+                { "match": { "to_agent": "codex", "kind": "task" }, "policy": "review" },
+                { "match": { "op": "message" }, "policy": "auto" } ] } }
+            """);
+
+        Assert.Equal(2, policy.Outbound.Rules.Count);
     }
 }

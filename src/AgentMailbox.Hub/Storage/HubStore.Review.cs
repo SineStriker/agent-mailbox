@@ -18,7 +18,7 @@ namespace AgentMailbox.Hub.Storage;
 /// </remarks>
 internal sealed partial class HubStore
 {
-    private const string ItemColumns = "id, stage, machine, status, content_json, edited_json, decided_by, comment, created_at";
+    private const string ItemColumns = "id, stage, machine, status, content_json, decided_by, comment, created_at";
 
     /// <summary>
     /// Returns the pending items of the machines that <paramref name="userName"/> owns, oldest first.
@@ -117,39 +117,24 @@ internal sealed partial class HubStore
     }
 
     /// <summary>
-    /// Approves a pending item and moves the recipients in its scope to the next state.
+    /// Approves a pending item and routes the message with its submitted content to every recipient machine.
     /// </summary>
     /// <param name="itemId">The item.</param>
     /// <param name="userName">The deciding user. The user must own the machine of the item.</param>
-    /// <param name="edited">The edited message, or <see langword="null"/> to approve the content as presented.</param>
-    /// <param name="inboundReviewMachines">For an outbound item, the recipient machines whose inbound policy holds the message.</param>
     /// <returns><see cref="ReviewOutcome.Done"/>, <see cref="ReviewOutcome.NotFound"/> or <see cref="ReviewOutcome.AlreadyDecided"/>.</returns>
-    public ReviewOutcome ApproveReviewItem(string itemId, string userName, MailMessage? edited, IReadOnlySet<string> inboundReviewMachines)
+    public ReviewOutcome ApproveReviewItem(string itemId, string userName)
     {
-        string? editedJson = edited is null ? null : SerializeMessage(edited);
         lock (_lock)
         {
             using SqliteTransaction transaction = _connection.BeginTransaction();
             (string MessageId, ReviewStage Stage, string Machine, string Content)? item =
-                Decide(itemId, userName, ReviewItem.Approved, editedJson, comment: null);
+                Decide(itemId, userName, ReviewItem.Approved, comment: null);
             if (item is not { } decided)
             {
                 return DecisionFailure(itemId, userName);
             }
 
-            string json = editedJson ?? decided.Content;
-            if (decided.Stage == ReviewStage.Outbound)
-            {
-                RouteToMachines(decided.MessageId, json, inboundReviewMachines);
-            }
-            else
-            {
-                Run("UPDATE copies SET json = $json WHERE message_id = $id AND machine = $machine",
-                    ("$json", json), ("$id", decided.MessageId), ("$machine", decided.Machine));
-                Run("UPDATE recipients SET status = 'routed', updated_at = $now WHERE message_id = $id AND machine = $machine AND status = 'inbound_review'",
-                    ("$id", decided.MessageId), ("$machine", decided.Machine), ("$now", Now()));
-            }
-
+            RouteToMachines(decided.MessageId, decided.Content);
             transaction.Commit();
             return ReviewOutcome.Done;
         }
@@ -170,22 +155,14 @@ internal sealed partial class HubStore
         {
             using SqliteTransaction transaction = _connection.BeginTransaction();
             (string MessageId, ReviewStage Stage, string Machine, string Content)? item =
-                Decide(itemId, userName, ReviewItem.Rejected, editedJson: null, comment);
+                Decide(itemId, userName, ReviewItem.Rejected, comment);
             if (item is not { } decided)
             {
                 return DecisionFailure(itemId, userName);
             }
 
-            if (decided.Stage == ReviewStage.Outbound)
-            {
-                Run("UPDATE recipients SET status = 'rejected', updated_at = $now WHERE message_id = $id AND status = 'outbound_review'",
-                    ("$id", decided.MessageId), ("$now", Now()));
-            }
-            else
-            {
-                Run("UPDATE recipients SET status = 'rejected', updated_at = $now WHERE message_id = $id AND machine = $machine AND status = 'inbound_review'",
-                    ("$id", decided.MessageId), ("$machine", decided.Machine), ("$now", Now()));
-            }
+            Run("UPDATE recipients SET status = 'rejected', updated_at = $now WHERE message_id = $id AND status = 'outbound_review'",
+                ("$id", decided.MessageId), ("$now", Now()));
 
             InsertNotice(notice, noticeJson);
 
@@ -194,13 +171,6 @@ internal sealed partial class HubStore
         }
     }
 
-    /// <summary>
-    /// Creates copies for the recipient machines of a message that leaves the outbound stage and sets
-    /// their recipients to inbound review or routed.
-    /// </summary>
-    /// <remarks>
-    /// The caller holds the lock and a transaction. Only recipients in the state submitted or outbound review are affected.
-    /// </remarks>
     /// <summary>
     /// Stores a notice of the hub as routed. A notice passes no review: it originates from the hub and carries only the decision of an owner or an outcome.
     /// </summary>
@@ -214,7 +184,13 @@ internal sealed partial class HubStore
         }
     }
 
-    private void RouteToMachines(string messageId, string json, IReadOnlySet<string> inboundReviewMachines)
+    /// <summary>
+    /// Creates copies for the recipient machines of a message that leaves the outbound stage and routes their recipients.
+    /// </summary>
+    /// <remarks>
+    /// The caller holds the lock and a transaction. Only recipients in the state submitted or outbound review are affected.
+    /// </remarks>
+    private void RouteToMachines(string messageId, string json)
     {
         List<string> machines;
         using (SqliteCommand command = Command(
@@ -229,13 +205,8 @@ internal sealed partial class HubStore
         {
             Run("INSERT OR REPLACE INTO copies (message_id, machine, json) VALUES ($id, $machine, $json)",
                 ("$id", messageId), ("$machine", machine), ("$json", json));
-            bool review = inboundReviewMachines.Contains(machine);
-            Run("UPDATE recipients SET status = $status, updated_at = $now WHERE message_id = $id AND machine = $machine AND status IN ('submitted', 'outbound_review')",
-                ("$status", review ? "inbound_review" : "routed"), ("$now", now), ("$id", messageId), ("$machine", machine));
-            if (review)
-            {
-                InsertReviewItem(messageId, ReviewStage.Inbound, machine, json);
-            }
+            Run("UPDATE recipients SET status = 'routed', updated_at = $now WHERE message_id = $id AND machine = $machine AND status IN ('submitted', 'outbound_review')",
+                ("$now", now), ("$id", messageId), ("$machine", machine));
         }
     }
 
@@ -247,16 +218,16 @@ internal sealed partial class HubStore
     }
 
     private (string MessageId, ReviewStage Stage, string Machine, string Content)? Decide(
-        string itemId, string userName, string status, string? editedJson, string? comment)
+        string itemId, string userName, string status, string? comment)
     {
         using SqliteCommand command = Command(
             """
-            UPDATE review_items SET status = $status, edited_json = $edited, comment = $comment, decided_by = $user, decided_at = $now
+            UPDATE review_items SET status = $status, comment = $comment, decided_by = $user, decided_at = $now
             WHERE id = $id AND status = 'pending'
                 AND EXISTS (SELECT 1 FROM owners o WHERE o.machine = review_items.machine AND o.user_name = $user)
             RETURNING message_id, stage, machine, content_json
             """,
-            ("$status", status), ("$edited", editedJson), ("$comment", comment), ("$user", userName), ("$now", Now()), ("$id", itemId));
+            ("$status", status), ("$comment", comment), ("$user", userName), ("$now", Now()), ("$id", itemId));
         using SqliteDataReader reader = command.ExecuteReader();
         if (!reader.Read())
         {
@@ -289,10 +260,9 @@ internal sealed partial class HubStore
                 reader.GetString(2),
                 reader.GetString(3),
                 DeserializeMessage(reader.GetString(4)),
-                reader.IsDBNull(5) ? null : DeserializeMessage(reader.GetString(5)),
+                reader.IsDBNull(5) ? null : reader.GetString(5),
                 reader.IsDBNull(6) ? null : reader.GetString(6),
-                reader.IsDBNull(7) ? null : reader.GetString(7),
-                DateTimeOffset.Parse(reader.GetString(8), CultureInfo.InvariantCulture)));
+                DateTimeOffset.Parse(reader.GetString(7), CultureInfo.InvariantCulture)));
         }
 
         return items;

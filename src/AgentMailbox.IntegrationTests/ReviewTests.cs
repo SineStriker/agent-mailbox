@@ -6,8 +6,6 @@ namespace AgentMailbox.IntegrationTests;
 
 public sealed class ReviewTests : IAsyncLifetime
 {
-    private const string ReviewAll = """{ "outbound": { "default": "review" }, "inbound": { "default": "review" } }""";
-
     private readonly TestCluster _cluster = new();
 
     public async ValueTask InitializeAsync()
@@ -57,7 +55,7 @@ public sealed class ReviewTests : IAsyncLifetime
 
         ReviewItem item = SinglePending("alice");
         Assert.Equal((ReviewStage.Outbound, id), (item.Stage, item.Content.Id));
-        ReviewResult result = await _cluster.Review.ApproveAsync("alice", item.Id, null, TestContext.Current.CancellationToken);
+        ReviewResult result = await _cluster.Review.ApproveAsync("alice", item.Id, TestContext.Current.CancellationToken);
 
         Assert.Equal(ReviewOutcome.Done, result.Outcome);
         await WaitForInboxAsync("gpu2", "codex", id);
@@ -73,7 +71,7 @@ public sealed class ReviewTests : IAsyncLifetime
         string itemId = SinglePending("alice").Id;
 
         Assert.Empty(_cluster.Review.ListPending("bob"));
-        ReviewResult result = await _cluster.Review.ApproveAsync("bob", itemId, null, TestContext.Current.CancellationToken);
+        ReviewResult result = await _cluster.Review.ApproveAsync("bob", itemId, TestContext.Current.CancellationToken);
 
         Assert.Equal(ReviewOutcome.NotFound, result.Outcome);
         await Task.Delay(300, TestContext.Current.CancellationToken);
@@ -101,66 +99,29 @@ public sealed class ReviewTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task BothStages_EditsApplyInOrder()
+    public async Task InboundPolicy_DoesNotHoldMessages()
     {
-        SetPolicy("ws1", ReviewAll);
-        SetPolicy("gpu2", ReviewAll);
-        string id = await SendAsync(body: "draft");
-        await WaitForSentStateAsync("outbound_review");
+        // The inbound default applies only to file writes.
+        SetPolicy("gpu2", """{ "inbound": { "default": "review" } }""");
 
-        await _cluster.Review.ApproveAsync("alice", SinglePending("alice").Id, new MessageEdit(null, "outbound edit"), TestContext.Current.CancellationToken);
-        await WaitForSentStateAsync("inbound_review");
-        ReviewItem inbound = SinglePending("bob");
-        Assert.Equal((ReviewStage.Inbound, "outbound edit"), (inbound.Stage, inbound.Content.Body));
-        await _cluster.Review.ApproveAsync("bob", inbound.Id, new MessageEdit("Run a small benchmark", "inbound edit"), TestContext.Current.CancellationToken);
+        string id = await SendAsync();
 
         await WaitForInboxAsync("gpu2", "codex", id);
-        CliResult read = await _cluster.MailboxAsync("gpu2", "codex", "read", id);
-        Assert.Contains("Subject:  Run a small benchmark", read.Output, StringComparison.Ordinal);
-        Assert.Contains("inbound edit", read.Output, StringComparison.Ordinal);
-        Assert.DoesNotContain("draft", read.Output, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task InboundReview_RuleMatchesOnlyTasksFromWs1()
-    {
-        SetPolicy("gpu2", """{ "inbound": { "rules": [ { "match": { "kind": "task", "from_machine": "ws1" }, "policy": "review" } ] } }""");
-
-        string question = (await _cluster.MailboxAsync("ws1", "claude", "send", "--to", "codex@gpu2", "--kind", "question", "--subject", "Which GPU?")).FirstLine;
-        string task = await SendAsync();
-
-        await WaitForInboxAsync("gpu2", "codex", question);
-        await WaitForSentStateAsync("inbound_review");
-        Assert.Equal(task, SinglePending("bob").Content.Id);
-        Assert.DoesNotContain(task, (await _cluster.MailboxAsync("gpu2", "codex", "inbox")).Output, StringComparison.Ordinal);
+        Assert.Empty(_cluster.Review.ListPending("bob"));
     }
 
     [Fact]
     public async Task Approve_WhileRecipientOffline_DeliversAfterRestart()
     {
-        SetPolicy("gpu2", """{ "inbound": { "default": "review" } }""");
+        SetPolicy("ws1", """{ "outbound": { "default": "review" } }""");
         string id = await SendAsync();
-        await WaitForSentStateAsync("inbound_review");
+        await WaitForSentStateAsync("outbound_review");
         await _cluster.StopDaemonAsync("gpu2");
 
-        await _cluster.Review.ApproveAsync("bob", SinglePending("bob").Id, null, TestContext.Current.CancellationToken);
+        await _cluster.Review.ApproveAsync("alice", SinglePending("alice").Id, TestContext.Current.CancellationToken);
         await WaitForSentStateAsync("routed");
         _cluster.StartDaemon("gpu2");
 
         await WaitForInboxAsync("gpu2", "codex", id);
-    }
-
-    [Fact]
-    public async Task Approve_InvalidEdit_IsRefusedAndKeepsItemPending()
-    {
-        SetPolicy("ws1", """{ "outbound": { "default": "review" } }""");
-        await SendAsync();
-        await WaitForSentStateAsync("outbound_review");
-        string itemId = SinglePending("alice").Id;
-
-        ReviewResult result = await _cluster.Review.ApproveAsync("alice", itemId, new MessageEdit("two\nlines", null), TestContext.Current.CancellationToken);
-
-        Assert.Equal(ReviewOutcome.Invalid, result.Outcome);
-        Assert.Equal(itemId, SinglePending("alice").Id);
     }
 }

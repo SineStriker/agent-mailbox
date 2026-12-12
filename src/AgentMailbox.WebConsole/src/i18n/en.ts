@@ -377,7 +377,6 @@ export const en = {
       queued: 'queued',
       submitted: 'submitted',
       outbound_review: 'outbound review',
-      inbound_review: 'inbound review',
       routed: 'routed',
       delivered: 'delivered',
       read: 'read',

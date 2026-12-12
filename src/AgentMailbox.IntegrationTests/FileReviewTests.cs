@@ -106,8 +106,8 @@ public sealed class FileReviewTests : IAsyncLifetime
         Assert.Contains("claude@ws1", item.Content.Body, StringComparison.Ordinal);
         Assert.Contains("-lr = 0.1\n+lr = 0.01\n", item.Content.Body, StringComparison.Ordinal);
 
-        Assert.Equal(ReviewOutcome.NotFound, (await _cluster.Review.ApproveAsync("alice", item.Id, null, TestContext.Current.CancellationToken)).Outcome);
-        Assert.Equal(ReviewOutcome.Done, (await _cluster.Review.ApproveAsync("bob", item.Id, null, TestContext.Current.CancellationToken)).Outcome);
+        Assert.Equal(ReviewOutcome.NotFound, (await _cluster.Review.ApproveAsync("alice", item.Id, TestContext.Current.CancellationToken)).Outcome);
+        Assert.Equal(ReviewOutcome.Done, (await _cluster.Review.ApproveAsync("bob", item.Id, TestContext.Current.CancellationToken)).Outcome);
         string notice = await WaitForNoticeAsync("Done: file write to gpu2:repo");
         Assert.Contains($"ok      write repo/train.py sha256 {Sha("import torch\nlr = 0.01\n")}", notice, StringComparison.Ordinal);
         Assert.Equal("import torch\nlr = 0.01\n", File.ReadAllText(Gpu("train.py")));
@@ -117,7 +117,7 @@ public sealed class FileReviewTests : IAsyncLifetime
             _cluster.HubStore.FileAudit(10).Reverse().Where(r => r.WriteId == writeId).Select(r => r.Result));
         string[] lines = await File.ReadAllLinesAsync(Path.Combine(_cluster.DirectoryOf("gpu2"), "data", "audit.log"), TestContext.Current.CancellationToken);
         Assert.Equal(2, lines.Count(line => line.Contains($"\"write_id\":\"{writeId}\"", StringComparison.Ordinal)));
-        Assert.Equal(ReviewOutcome.AlreadyDecided, (await _cluster.Review.ApproveAsync("bob", item.Id, null, TestContext.Current.CancellationToken)).Outcome);
+        Assert.Equal(ReviewOutcome.AlreadyDecided, (await _cluster.Review.ApproveAsync("bob", item.Id, TestContext.Current.CancellationToken)).Outcome);
     }
 
     [Fact]
@@ -129,13 +129,13 @@ public sealed class FileReviewTests : IAsyncLifetime
         Assert.Empty(_cluster.Review.ListPending("bob"));
         ReviewItem outbound = SinglePending("alice");
         Assert.Equal((ReviewStage.Outbound, "ws1"), (outbound.Stage, outbound.Machine));
-        Assert.Equal(ReviewOutcome.Done, (await _cluster.Review.ApproveAsync("alice", outbound.Id, null, TestContext.Current.CancellationToken)).Outcome);
+        Assert.Equal(ReviewOutcome.Done, (await _cluster.Review.ApproveAsync("alice", outbound.Id, TestContext.Current.CancellationToken)).Outcome);
         await Task.Delay(200, TestContext.Current.CancellationToken);
         Assert.False(Directory.Exists(Gpu("out")));
 
         ReviewItem inbound = SinglePending("bob");
         Assert.Equal(ReviewStage.Inbound, inbound.Stage);
-        Assert.Equal(ReviewOutcome.Done, (await _cluster.Review.ApproveAsync("bob", inbound.Id, null, TestContext.Current.CancellationToken)).Outcome);
+        Assert.Equal(ReviewOutcome.Done, (await _cluster.Review.ApproveAsync("bob", inbound.Id, TestContext.Current.CancellationToken)).Outcome);
         await WaitForNoticeAsync("Done: file write");
         Assert.True(Directory.Exists(Gpu("out")));
     }
@@ -146,7 +146,6 @@ public sealed class FileReviewTests : IAsyncLifetime
         ReviewInbound();
         await HoldAsync(new FileQuery("repo", "new.txt", FileOperation.Write, Content: B("x")));
         ReviewItem item = SinglePending("bob");
-        Assert.Equal(ReviewOutcome.Invalid, (await _cluster.Review.ApproveAsync("bob", item.Id, new MessageEdit("s", "b"), TestContext.Current.CancellationToken)).Outcome);
         Assert.Equal(ReviewOutcome.Done, (await _cluster.Review.RejectAsync("bob", item.Id, "Put it under data/.", TestContext.Current.CancellationToken)).Outcome);
         string notice = await WaitForNoticeAsync("Rejected: file write to gpu2:repo");
         Assert.Contains("Put it under data/.", notice, StringComparison.Ordinal);
@@ -172,7 +171,7 @@ public sealed class FileReviewTests : IAsyncLifetime
         ReviewInbound();
         await HoldAsync(new FileQuery("repo", "train.py", FileOperation.Patch, Patch: "@@ -2 +2 @@\n-lr = 0.1\n+lr = 0.5\n"));
         File.WriteAllText(Gpu("train.py"), "import torch\nlr = 0.1\n# local edit\n");
-        await _cluster.Review.ApproveAsync("bob", SinglePending("bob").Id, null, TestContext.Current.CancellationToken);
+        await _cluster.Review.ApproveAsync("bob", SinglePending("bob").Id, TestContext.Current.CancellationToken);
         string notice = await WaitForNoticeAsync("Failed: file write");
         Assert.Contains("conflict", notice, StringComparison.Ordinal);
         Assert.Equal("import torch\nlr = 0.1\n# local edit\n", File.ReadAllText(Gpu("train.py")));
@@ -184,7 +183,7 @@ public sealed class FileReviewTests : IAsyncLifetime
         ReviewInbound();
         await HoldAsync(new FileQuery("repo", "later.txt", FileOperation.Write, Content: B("later")));
         await StopGpuAsync();
-        await _cluster.Review.ApproveAsync("bob", SinglePending("bob").Id, null, TestContext.Current.CancellationToken);
+        await _cluster.Review.ApproveAsync("bob", SinglePending("bob").Id, TestContext.Current.CancellationToken);
         await Task.Delay(300, TestContext.Current.CancellationToken);
         Assert.False(File.Exists(Gpu("later.txt")));
 
@@ -199,7 +198,7 @@ public sealed class FileReviewTests : IAsyncLifetime
         ReviewInbound();
         string writeId = await HoldAsync(new FileQuery("repo", "never.txt", FileOperation.Write, Content: B("x")));
         await StopGpuAsync();
-        await _cluster.Review.ApproveAsync("bob", SinglePending("bob").Id, null, TestContext.Current.CancellationToken);
+        await _cluster.Review.ApproveAsync("bob", SinglePending("bob").Id, TestContext.Current.CancellationToken);
         FileReviewService reviews = _cluster.HubServices.GetRequiredService<FileReviewService>();
         HubStore store = _cluster.HubServices.GetRequiredService<HubStore>();
 
@@ -253,7 +252,7 @@ public sealed class FileReviewTests : IAsyncLifetime
         ReviewItem item = SinglePending("bob");
         Assert.Contains("2 file operations", item.Content.Body, StringComparison.Ordinal);
         Assert.Contains("AGENTS.md: denied", item.Content.Body, StringComparison.Ordinal);
-        await _cluster.Review.ApproveAsync("bob", item.Id, null, TestContext.Current.CancellationToken);
+        await _cluster.Review.ApproveAsync("bob", item.Id, TestContext.Current.CancellationToken);
         await WaitForNoticeAsync("Done: file write");
         Assert.Equal("a", File.ReadAllText(Gpu("a.txt")));
         Assert.Equal("b", File.ReadAllText(Gpu("b.txt")));

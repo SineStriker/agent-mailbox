@@ -30,12 +30,6 @@ public enum DeliveryStatus
     OutboundReview,
 
     /// <summary>
-    /// The message waits for the inbound review by an owner of the receiving machine.
-    /// </summary>
-    [JsonStringEnumMemberName("inbound_review")]
-    InboundReview,
-
-    /// <summary>
     /// The message passed review and waits for the daemon of the recipient.
     /// </summary>
     [JsonStringEnumMemberName("routed")]
@@ -60,7 +54,7 @@ public enum DeliveryStatus
     Failed,
 
     /// <summary>
-    /// An owner rejected the message in the outbound or inbound review.
+    /// An owner rejected the message in the outbound review.
     /// </summary>
     [JsonStringEnumMemberName("rejected")]
     Rejected,

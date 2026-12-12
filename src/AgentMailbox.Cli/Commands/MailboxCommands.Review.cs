@@ -17,8 +17,6 @@ namespace AgentMailbox.Cli.Commands;
 /// </remarks>
 internal sealed partial class MailboxCommands
 {
-    private const string EditSubjectPrefix = "Subject: ";
-
     /// <summary>
     /// The time without input after which the interactive review exits, as specified in <c>docs/Review.md</c> section 7.
     /// </summary>
@@ -31,20 +29,14 @@ internal sealed partial class MailboxCommands
     {
         List<string> ids = subcommand switch
         {
-            "show" or "edit" => [parsed.GetRequiredValue(CliOptions.ItemId)],
+            "show" => [parsed.GetRequiredValue(CliOptions.ItemId)],
             "approve" or "reject" => [.. parsed.GetRequiredValue(CliOptions.ItemIds)],
             _ => [],
         };
-        bool hasEdit = parsed.GetValue(CliOptions.Subject) is not null || parsed.GetValue(CliOptions.Body) is not null || parsed.GetValue(CliOptions.BodyFile) is not null;
         string? comment = parsed.GetValue(CliOptions.Comment);
         if (subcommand == "" && parsed.GetValue(CliOptions.Json))
         {
             return UsageError("The interactive review does not support --json.");
-        }
-
-        if (subcommand == "approve" && ids.Count > 1 && hasEdit)
-        {
-            return UsageError("approve accepts --subject and --body only for a single item.");
         }
 
         string user = parsed.GetValue(CliOptions.User) ?? DefaultUser();
@@ -59,8 +51,7 @@ internal sealed partial class MailboxCommands
             "" => await ReviewInteractiveAsync(client, user, password, cancellationToken),
             "list" => await ReviewListAsync(client, parsed, user, password, cancellationToken),
             "show" => await ReviewShowAsync(client, parsed, user, password, ids[0], cancellationToken),
-            "approve" => await ReviewApproveAsync(client, parsed, user, password, ids, cancellationToken),
-            "edit" => await ReviewEditAsync(client, parsed, user, password, ids[0], cancellationToken),
+            "approve" => await ReviewDecideAsync(client, parsed, ids, id => new ReviewActionRequest(user, password, id, ReviewAction.Approve), cancellationToken),
             _ => await ReviewDecideAsync(client, parsed, ids, id => new ReviewActionRequest(user, password, id, ReviewAction.Reject, Comment: comment), cancellationToken),
         };
     }
@@ -134,131 +125,6 @@ internal sealed partial class MailboxCommands
         _out.WriteLine($"Review:   {StageName(entry.Stage)} on {entry.Machine}");
         WriteMessage(_out, entry.Message);
         return 0;
-    }
-
-    private async Task<int> ReviewApproveAsync(LocalClient client, ParseResult parsed, string user, string password, List<string> ids, CancellationToken cancellationToken)
-    {
-        string? subject = parsed.GetValue(CliOptions.Subject);
-        string? body = null;
-        if (parsed.GetValue(CliOptions.Body) is not null || parsed.GetValue(CliOptions.BodyFile) is not null)
-        {
-            body = await ReadBodyAsync(parsed, cancellationToken);
-            if (body is null)
-            {
-                return ExitUsage;
-            }
-        }
-
-        return await ReviewDecideAsync(client, parsed, ids,
-            id => new ReviewActionRequest(user, password, id, ReviewAction.Approve, subject, body), cancellationToken);
-    }
-
-    private async Task<int> ReviewEditAsync(LocalClient client, ParseResult parsed, string user, string password, string itemId, CancellationToken cancellationToken)
-    {
-        LocalResponse response = await client.SendAsync(new ReviewListRequest(user, password), cancellationToken);
-        if (response is not ReviewListResponse list)
-        {
-            return Print(response, parsed);
-        }
-
-        ReviewEntry? entry = FindEntry(list, itemId);
-        if (entry is null || await EditInEditorAsync(entry, cancellationToken) is not (string subject, string body))
-        {
-            return ExitRejected;
-        }
-
-        return await ReviewDecideAsync(client, parsed, [itemId],
-            id => new ReviewActionRequest(user, password, id, ReviewAction.Approve, subject, body), cancellationToken);
-    }
-
-    /// <summary>
-    /// Opens the subject and the body of <paramref name="entry"/> in the editor and returns the result.
-    /// </summary>
-    /// <returns>The edited subject and body, or <see langword="null"/> after reporting why the edit was not accepted.</returns>
-    private async Task<(string Subject, string Body)?> EditInEditorAsync(ReviewEntry entry, CancellationToken cancellationToken)
-    {
-        string original = $"{EditSubjectPrefix}{entry.Message.Subject}\n\n{entry.Message.Body}";
-        string path = Path.Combine(Path.GetTempPath(), $"mailbox-review-{entry.ItemId}-{Guid.NewGuid():N}.txt");
-        string edited;
-        try
-        {
-            // The file holds the message under review, therefore only the user can read it.
-            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-            if (!OperatingSystem.IsWindows())
-            {
-                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            }
-
-            await using (var writer = new StreamWriter(path, options))
-            {
-                await writer.WriteAsync(original);
-            }
-
-            if (!await _terminal.EditAsync(path, cancellationToken))
-            {
-                _error.WriteLine("mailbox: the editor failed. The item was not approved.");
-                return null;
-            }
-
-            edited = await File.ReadAllTextAsync(path, cancellationToken);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
-
-        if (ParseEdit(edited, entry.Message.Body) is not (string subject, string body))
-        {
-            _error.WriteLine($"mailbox: the first line must start with '{EditSubjectPrefix}' and the second line must be empty. The item was not approved.");
-            return null;
-        }
-
-        if (subject == entry.Message.Subject && body == entry.Message.Body)
-        {
-            _error.WriteLine("mailbox: the message is unchanged. The item was not approved; approve it unchanged instead.");
-            return null;
-        }
-
-        return (subject, body);
-    }
-
-    /// <summary>
-    /// Parses the edit file: a subject line, an empty line, then the body.
-    /// </summary>
-    /// <param name="text">The content of the edit file.</param>
-    /// <param name="originalBody">The body before editing. A single line feed appended by the editor to a body without one is removed.</param>
-    /// <returns>The subject and the body, or <see langword="null"/> if the file does not have the format.</returns>
-    internal static (string Subject, string Body)? ParseEdit(string text, string originalBody)
-    {
-        text = text.Replace("\r\n", "\n", StringComparison.Ordinal);
-        int firstEnd = text.IndexOf('\n', StringComparison.Ordinal);
-        string first = firstEnd < 0 ? text : text[..firstEnd];
-        if (!first.StartsWith(EditSubjectPrefix, StringComparison.Ordinal))
-        {
-            return null;
-        }
-
-        string body = "";
-        if (firstEnd >= 0)
-        {
-            string rest = text[(firstEnd + 1)..];
-            if (rest.Length > 0)
-            {
-                if (rest[0] != '\n')
-                {
-                    return null;
-                }
-
-                body = rest[1..];
-            }
-        }
-
-        if (!originalBody.EndsWith('\n') && body.EndsWith('\n'))
-        {
-            body = body[..^1];
-        }
-
-        return (first[EditSubjectPrefix.Length..].Trim(), body);
     }
 
     private async Task<int> ReviewDecideAsync(LocalClient client, ParseResult parsed, List<string> ids,

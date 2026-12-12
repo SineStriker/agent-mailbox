@@ -90,7 +90,6 @@ internal sealed partial class HubStore : IDisposable
                 machine TEXT NOT NULL,
                 status TEXT NOT NULL,
                 content_json TEXT NOT NULL,
-                edited_json TEXT,
                 decided_by TEXT,
                 decided_at TEXT,
                 comment TEXT,
@@ -328,9 +327,8 @@ internal sealed partial class HubStore : IDisposable
     /// </summary>
     /// <param name="message">The submitted message.</param>
     /// <param name="outboundReview">Whether the outbound policy holds the message for review.</param>
-    /// <param name="inboundReviewMachines">The recipient machines whose inbound policy holds the message. Ignored if <paramref name="outboundReview"/> is <see langword="true"/>.</param>
     /// <returns>The outcome of the insertion. An existing message is left unchanged.</returns>
-    public InsertOutcome InsertMessage(MailMessage message, bool outboundReview, IReadOnlySet<string> inboundReviewMachines)
+    public InsertOutcome InsertMessage(MailMessage message, bool outboundReview)
     {
         string json = SerializeMessage(message);
         lock (_lock)
@@ -352,7 +350,7 @@ internal sealed partial class HubStore : IDisposable
             }
             else
             {
-                RouteToMachines(message.Id, json, inboundReviewMachines);
+                RouteToMachines(message.Id, json);
             }
 
             transaction.Commit();

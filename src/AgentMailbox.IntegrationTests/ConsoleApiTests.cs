@@ -170,34 +170,16 @@ public sealed class ConsoleApiTests : IAsyncLifetime
         await WaitForInboxAsync("gpu2", "codex", id);
     }
 
-    [Fact]
-    public async Task Approve_WithEdit_DeliversTheEditedMessage()
+    [Theory]
+    [InlineData("""{ "subject": "Run the small benchmark" }""")]
+    [InlineData("""{ "body": "edited" }""")]
+    [InlineData("""{ "to": ["evil@gpu2"] }""")]
+    [InlineData("{}")]
+    public async Task Approve_WithBody_Returns400AndKeepsItemPending(string json)
     {
         (_, string itemId) = await SendHeldAsync();
 
-        ApiResponse approve = await _alice.PostAsync($"/api/review/items/{itemId}/approve", """{ "subject": "Run the small benchmark" }""");
-
-        Assert.Equal(HttpStatusCode.NoContent, approve.Status);
-        await WaitForInboxAsync("gpu2", "codex", "Run the small benchmark");
-    }
-
-    [Fact]
-    public async Task Approve_InvalidEdit_Returns400AndKeepsItemPending()
-    {
-        (_, string itemId) = await SendHeldAsync();
-
-        ApiResponse approve = await _alice.PostAsync($"/api/review/items/{itemId}/approve", """{ "subject": "" }""");
-
-        Assert.Equal((HttpStatusCode.BadRequest, "invalid_request"), (approve.Status, approve.ErrorCode));
-        Assert.Single(_cluster.Review.ListPending("alice"));
-    }
-
-    [Fact]
-    public async Task Approve_UnknownField_Returns400()
-    {
-        (_, string itemId) = await SendHeldAsync();
-
-        ApiResponse approve = await _alice.PostAsync($"/api/review/items/{itemId}/approve", """{ "to": ["evil@gpu2"] }""");
+        ApiResponse approve = await _alice.PostAsync($"/api/review/items/{itemId}/approve", json);
 
         Assert.Equal((HttpStatusCode.BadRequest, "invalid_request"), (approve.Status, approve.ErrorCode));
         Assert.Single(_cluster.Review.ListPending("alice"));

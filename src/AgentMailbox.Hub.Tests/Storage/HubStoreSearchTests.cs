@@ -11,8 +11,6 @@ namespace AgentMailbox.Hub.Tests.Storage;
 /// </summary>
 public sealed class HubStoreSearchTests : IDisposable
 {
-    private static readonly HashSet<string> None = [];
-
     private readonly string _dir = Directory.CreateTempSubdirectory("amb-search-").FullName;
 
     private string DatabasePath => Path.Combine(_dir, "hub.db");
@@ -55,8 +53,8 @@ public sealed class HubStoreSearchTests : IDisposable
     public void Search_MatchesSubstringsOfEveryFieldIgnoringCase()
     {
         using HubStore store = Open();
-        store.InsertMessage(Message("基准测试结果", "吞吐量提升了 12%"), false, None);
-        store.InsertMessage(Message("Add retries", "Wrap the HUB connection", cc: "dsh@lab3"), false, None);
+        store.InsertMessage(Message("基准测试结果", "吞吐量提升了 12%"), false);
+        store.InsertMessage(Message("Add retries", "Wrap the HUB connection", cc: "dsh@lab3"), false);
 
         Assert.Equal(["基准测试结果"], Search(store, "测试结"));
         Assert.Equal(["基准测试结果"], Search(store, "提升了 12%"));
@@ -73,8 +71,8 @@ public sealed class HubStoreSearchTests : IDisposable
     public void Search_ShorterThanTrigram_ScansIndexedText(string text)
     {
         using HubStore store = Open();
-        store.InsertMessage(Message("基准测试结果", "吞吐量提升了 12%"), false, None);
-        store.InsertMessage(Message("Other", "nothing"), false, None);
+        store.InsertMessage(Message("基准测试结果", "吞吐量提升了 12%"), false);
+        store.InsertMessage(Message("Other", "nothing"), false);
 
         Assert.Equal(["基准测试结果"], Search(store, text));
     }
@@ -83,7 +81,7 @@ public sealed class HubStoreSearchTests : IDisposable
     public void Search_ShortQuery_IgnoresCase()
     {
         using HubStore store = Open();
-        store.InsertMessage(Message("Go", "body"), false, None);
+        store.InsertMessage(Message("Go", "body"), false);
 
         Assert.Equal(["Go"], Search(store, "gO"));
     }
@@ -96,8 +94,8 @@ public sealed class HubStoreSearchTests : IDisposable
     public void Search_QuerySyntaxCharacters_AreLiteral(string text)
     {
         using HubStore store = Open();
-        store.InsertMessage(Message("Special", "prefix " + text + " suffix"), false, None);
-        store.InsertMessage(Message("Plain", "a b x y say hi now col on not"), false, None);
+        store.InsertMessage(Message("Special", "prefix " + text + " suffix"), false);
+        store.InsertMessage(Message("Plain", "a b x y say hi now col on not"), false);
 
         Assert.Equal(["Special"], Search(store, text));
     }
@@ -106,9 +104,9 @@ public sealed class HubStoreSearchTests : IDisposable
     public void Search_CombinesWithMachineFilterAndPaging()
     {
         using HubStore store = Open();
-        store.InsertMessage(Message("deploy one", "x", to: "codex@gpu2"), false, None);
-        store.InsertMessage(Message("deploy two", "x", to: "dsh@lab3"), false, None);
-        store.InsertMessage(Message("deploy three", "x", to: "dsh@lab3"), false, None);
+        store.InsertMessage(Message("deploy one", "x", to: "codex@gpu2"), false);
+        store.InsertMessage(Message("deploy two", "x", to: "dsh@lab3"), false);
+        store.InsertMessage(Message("deploy three", "x", to: "dsh@lab3"), false);
 
         Assert.Equal(["deploy three", "deploy two"], Search(store, "deploy", "lab3"));
         (IReadOnlyList<StoredMessage> items, int total) = store.QueryMessages(null, null, "deploy", 1, 1);
@@ -120,7 +118,7 @@ public sealed class HubStoreSearchTests : IDisposable
     {
         using (HubStore store = Open())
         {
-            store.InsertMessage(Message("旧的消息", "written before the index"), false, None);
+            store.InsertMessage(Message("旧的消息", "written before the index"), false);
         }
 
         using (var connection = new SqliteConnection($"Data Source={DatabasePath}"))

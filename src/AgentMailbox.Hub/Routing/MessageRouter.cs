@@ -123,8 +123,7 @@ internal sealed class MessageRouter
         // Review policies are evaluated here and nowhere else, because a policy stored on the sending
         // machine could be changed by its agents, see docs/Design.md section 7.2.
         bool outboundReview = _policies.RequiresOutboundReview(message);
-        IReadOnlySet<string> inboundReview = outboundReview ? new HashSet<string>() : _policies.InboundReviewMachines(message);
-        InsertOutcome outcome = _store.InsertMessage(message, outboundReview, inboundReview);
+        InsertOutcome outcome = _store.InsertMessage(message, outboundReview);
         if (outcome == InsertOutcome.Conflict)
         {
             await RejectAsync(session, message.Id, ErrorCodes.DuplicateMessage,
@@ -139,7 +138,7 @@ internal sealed class MessageRouter
         }
 
         _logger.LogInformation("Message {Id} from {From} submitted{Review}", message.Id, message.From,
-            outboundReview ? ", held for outbound review" : inboundReview.Count > 0 ? ", held for inbound review" : "");
+            outboundReview ? ", held for outbound review" : "");
         await _dispatcher.DispatchAsync(message.Id, cancellationToken);
         await _dispatcher.FlushReceiptsAsync(session.MachineId, cancellationToken);
     }

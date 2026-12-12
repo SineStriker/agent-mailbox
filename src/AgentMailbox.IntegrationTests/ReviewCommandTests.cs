@@ -118,46 +118,6 @@ public sealed class ReviewCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Approve_WithSubject_DeliversTheEditedMessage()
-    {
-        (_, string itemId) = await SendHeldAsync();
-
-        CliResult approve = await _cluster.ReviewAsync("ws1", _alice, "approve", itemId, "--user", "alice", "--subject", "Run the small benchmark");
-
-        Assert.Equal(0, approve.ExitCode);
-        await WaitForInboxAsync("codex", "Run the small benchmark");
-    }
-
-    [Fact]
-    public async Task Edit_AppliesTheEditorResult()
-    {
-        (string id, string itemId) = await SendHeldAsync();
-        var terminal = new FakeTerminal("password-a", text => text
-            .Replace("Subject: Run the benchmark", "Subject: Run half the benchmark", StringComparison.Ordinal)
-            .Replace("full dataset.", "first half of the dataset.\n", StringComparison.Ordinal));
-
-        CliResult edit = await _cluster.ReviewAsync("ws1", terminal, "edit", itemId, "--user", "alice");
-
-        Assert.Equal(0, edit.ExitCode);
-        await WaitForInboxAsync("codex", "Run half the benchmark");
-        CliResult read = await _cluster.MailboxAsync("gpu2", "codex", "read", id);
-        Assert.EndsWith("Use the first half of the dataset.", read.Output.TrimEnd('\r', '\n'), StringComparison.Ordinal);
-        Assert.Equal(1, terminal.Prompts);
-    }
-
-    [Fact]
-    public async Task Edit_Unchanged_DoesNotApprove()
-    {
-        (_, string itemId) = await SendHeldAsync();
-
-        CliResult edit = await _cluster.ReviewAsync("ws1", new FakeTerminal("password-a", text => text), "edit", itemId, "--user", "alice");
-
-        Assert.Equal(1, edit.ExitCode);
-        Assert.Contains("unchanged", edit.Error, StringComparison.Ordinal);
-        Assert.Single(_cluster.Review.ListPending("alice"));
-    }
-
-    [Fact]
     public async Task Reject_SendsNoticeWithComment()
     {
         (string id, string itemId) = await SendHeldAsync();
@@ -230,7 +190,9 @@ public sealed class ReviewCommandTests : IAsyncLifetime
     [Theory]
     [InlineData("approve")]
     [InlineData("reject", "x", "--subject", "s")]
-    [InlineData("approve", "a", "b", "--subject", "s")]
+    [InlineData("approve", "a", "--subject", "s")]
+    [InlineData("approve", "a", "--body", "b")]
+    [InlineData("edit", "a")]
     [InlineData("list", "--comment", "c")]
     [InlineData("frobnicate")]
     public async Task InvalidUsage_ExitsWithoutPrompting(params string[] args)
@@ -241,25 +203,5 @@ public sealed class ReviewCommandTests : IAsyncLifetime
 
         Assert.Equal(2, result.ExitCode);
         Assert.Equal(0, terminal.Prompts);
-    }
-
-    [Theory]
-    [InlineData("Subject: New\n\nBody", "Body", "New", "Body")]
-    [InlineData("Subject: New\n\nBody\n", "Body", "New", "Body")]
-    [InlineData("Subject: New\n\nBody\n", "Body\n", "New", "Body\n")]
-    [InlineData("Subject:  Padded  \r\n\r\nLine 1\r\nLine 2", "x", "Padded", "Line 1\nLine 2")]
-    [InlineData("Subject: Only", "x", "Only", "")]
-    public void ParseEdit_AcceptsTheFormat(string text, string originalBody, string subject, string body)
-    {
-        Assert.Equal((subject, body), MailboxCommands.ParseEdit(text, originalBody));
-    }
-
-    [Theory]
-    [InlineData("New\n\nBody")]
-    [InlineData("Subject: New\nBody")]
-    [InlineData("")]
-    public void ParseEdit_RejectsOtherFormats(string text)
-    {
-        Assert.Null(MailboxCommands.ParseEdit(text, "Body"));
     }
 }

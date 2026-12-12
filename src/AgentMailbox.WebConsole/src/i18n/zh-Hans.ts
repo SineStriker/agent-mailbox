@@ -378,7 +378,6 @@ export const zhHans: MessageSchema = {
       queued: '排队中',
       submitted: '已提交',
       outbound_review: '出站审核中',
-      inbound_review: '入站审核中',
       routed: '已转发',
       delivered: '已投递',
       read: '已读',

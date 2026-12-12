@@ -15,7 +15,7 @@ namespace AgentMailbox.Cli.Commands;
 /// </remarks>
 internal sealed partial class MailboxCommands
 {
-    private const string ChoicePrompt = "[a]pprove, [e]dit and approve, [r]eject, [s]kip, [q]uit? ";
+    private const string ChoicePrompt = "[a]pprove, [r]eject, [s]kip, [q]uit? ";
 
     private async Task<int> ReviewInteractiveAsync(LocalClient client, string user, string password, CancellationToken cancellationToken)
     {
@@ -90,15 +90,6 @@ internal sealed partial class MailboxCommands
                 case "a" or "approve":
                     return await DecideAsync(client, new ReviewActionRequest(user, password, entry.ItemId, ReviewAction.Approve), cancellationToken);
 
-                case "e" or "edit":
-                    if (await EditInEditorAsync(entry, cancellationToken) is (string subject, string body))
-                    {
-                        return await DecideAsync(client, new ReviewActionRequest(user, password, entry.ItemId, ReviewAction.Approve, subject, body), cancellationToken);
-                    }
-
-                    // The edit was not accepted and the reason is reported. The owner chooses again.
-                    break;
-
                 case "r" or "reject":
                     string? comment = await _terminal.ReadLineAsync("Comment for the sender (empty for none): ", InteractiveIdleTimeout, cancellationToken);
                     if (comment is null)
@@ -116,7 +107,7 @@ internal sealed partial class MailboxCommands
                     return ItemResult.Quit;
 
                 default:
-                    _error.WriteLine("Enter a, e, r, s or q.");
+                    _error.WriteLine("Enter a, r, s or q.");
                     break;
             }
         }
