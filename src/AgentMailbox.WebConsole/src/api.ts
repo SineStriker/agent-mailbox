@@ -196,11 +196,6 @@ export interface MachineInfo {
   pending_reviews: number
 }
 
-export interface MessageEdit {
-  subject?: string
-  body?: string
-}
-
 /** The lifetimes that a login may choose, see docs/Review.md section 8.1. */
 export const sessionLifetimes = ['1d', '7d', '30d', 'never'] as const
 
@@ -296,8 +291,9 @@ export class ConsoleApi {
     return this.request<ReviewEntry[]>('GET', '/api/review/items')
   }
 
-  approve(itemId: string, edit?: MessageEdit): Promise<void> {
-    return this.request<void>('POST', `/api/review/items/${encodeURIComponent(itemId)}/approve`, edit ?? {})
+  /** Approves an item. An item cannot be edited, therefore the request has no body, see docs/Review.md section 8. */
+  approve(itemId: string): Promise<void> {
+    return this.request<void>('POST', `/api/review/items/${encodeURIComponent(itemId)}/approve`)
   }
 
   reject(itemId: string, comment: string): Promise<void> {

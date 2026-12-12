@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { moveRule, newRule, parsePolicy, policyJson } from './policy'
+import { matchFields, moveRule, newRule, operations, parsePolicy, policyJson, stageFields, stageOperations } from './policy'
 
 const sample = JSON.stringify({
   outbound: { default: 'auto', rules: [{ match: { from_agent: 'dsh' }, policy: 'review' }] },
   inbound: {
     default: 'review',
     rules: [
-      { match: { kind: 'task', from_machine: 'home-bob' }, policy: 'review' },
+      { match: { from_agent: 'dsh', from_machine: 'home-bob' }, policy: 'review' },
       { match: { op: 'fs_write' }, policy: 'auto' },
       { match: {}, policy: 'auto' },
     ],
@@ -21,7 +21,7 @@ describe('parsePolicy', () => {
     expect(form.outbound.default).toBe('auto')
     expect(form.inbound.default).toBe('review')
     expect(form.inbound.rules.map((rule) => rule.policy)).toEqual(['review', 'auto', 'auto'])
-    expect(form.inbound.rules[0]?.match).toEqual({ from_machine: 'home-bob', from_agent: '', to_agent: '', kind: 'task', op: '' })
+    expect(form.inbound.rules[0]?.match).toEqual({ from_machine: 'home-bob', from_agent: 'dsh', to_agent: '', kind: '', op: '' })
   })
 
   it('fills a missing part or default with auto', () => {
@@ -41,6 +41,18 @@ describe('parsePolicy', () => {
     ['a non-string condition', '{"outbound":{"rules":[{"match":{"kind":1},"policy":"auto"}]}}'],
   ])('rejects %s', (_name, json) => {
     expect(() => parsePolicy(json)).toThrow()
+  })
+})
+
+describe('stageFields', () => {
+  it('offers every condition for the outbound stage', () => {
+    expect(stageFields('outbound')).toEqual(matchFields)
+    expect(stageOperations('outbound')).toEqual(operations)
+  })
+
+  it('offers only the conditions of file writes for the inbound stage', () => {
+    expect(stageFields('inbound')).toEqual(['from_machine', 'from_agent', 'op'])
+    expect(stageOperations('inbound')).toEqual(['fs_write'])
   })
 })
 

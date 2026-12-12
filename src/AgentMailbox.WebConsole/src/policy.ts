@@ -28,11 +28,26 @@ export interface PolicyForm {
 
 export const stages = ['outbound', 'inbound'] as const
 
+export type Stage = (typeof stages)[number]
+
 /** The values of the kind field. */
 export const kinds = ['message', 'task', 'result', 'question'] as const
 
 /** The values of the op field. */
 export const operations = ['message', 'fs_write'] as const
+
+/**
+ * Returns the condition fields that a stage can use. The inbound policy applies only to file writes, which have no
+ * recipient agent and no kind, see docs/Review.md section 3.
+ */
+export function stageFields(stage: Stage): readonly MatchField[] {
+  return stage === 'outbound' ? matchFields : ['from_machine', 'from_agent', 'op']
+}
+
+/** Returns the values of the op field that a stage can use. */
+export function stageOperations(stage: Stage): readonly (typeof operations)[number][] {
+  return stage === 'outbound' ? operations : ['fs_write']
+}
 
 /** Returns a rule that matches every request and requires review. */
 export function newRule(): RuleForm {

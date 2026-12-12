@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { MailMessage } from './api'
-import { editOf, formatTime, recipients, safeNextPath, sshTagType } from './format'
+import { formatTime, recipients, safeNextPath, sshTagType } from './format'
 
 const message: MailMessage = {
   id: '01JF3ZABCDEFGHJKMNPQRSTVWX',
@@ -14,23 +14,6 @@ const message: MailMessage = {
   body: 'Use the full dataset.',
   created_at: '2026-01-01T00:00:00Z',
 }
-
-describe('editOf', () => {
-  it('returns undefined if nothing changed', () => {
-    expect(editOf(message, message.subject, message.body ?? '')).toBeUndefined()
-  })
-
-  it('returns only the changed fields', () => {
-    expect(editOf(message, 'New subject', message.body ?? '')).toEqual({ subject: 'New subject' })
-    expect(editOf(message, message.subject, 'New body')).toEqual({ body: 'New body' })
-  })
-
-  it('treats a missing body as empty', () => {
-    const { body: _, ...withoutBody } = message
-    expect(editOf(withoutBody, message.subject, '')).toBeUndefined()
-    expect(editOf(withoutBody, message.subject, 'x')).toEqual({ body: 'x' })
-  })
-})
 
 describe('recipients', () => {
   it('lists primary recipients first', () => {

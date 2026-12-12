@@ -4,19 +4,17 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { api, ApiError, type ReviewEntry } from '../api'
-import { editOf, errorText, formatTime, recipients } from '../format'
+import { errorText, formatTime, recipients } from '../format'
 import { valueLabel } from '../i18n'
 
 const { t } = useI18n()
 
-/** The interval of the automatic refresh while no item is being edited or rejected. */
+/** The interval of the automatic refresh while no item is being rejected. */
 const refreshInterval = 10_000
 
 const items = ref<ReviewEntry[]>([])
 const selectedId = ref<string | null>(null)
-const mode = ref<'view' | 'edit' | 'reject'>('view')
-const subject = ref('')
-const body = ref('')
+const mode = ref<'view' | 'reject'>('view')
 const comment = ref('')
 const error = ref('')
 const busy = ref(false)
@@ -42,21 +40,13 @@ function select(item: ReviewEntry) {
   error.value = ''
 }
 
-function startEdit() {
-  if (selected.value) {
-    subject.value = selected.value.message.subject
-    body.value = selected.value.message.body ?? ''
-    mode.value = 'edit'
-  }
-}
-
 function startReject() {
   comment.value = ''
   mode.value = 'reject'
 }
 
 /** Runs a decision, then removes the item. An item decided elsewhere is removed as well. */
-async function decide(action: () => Promise<void>, done: 'review.approved' | 'review.approvedEdited' | 'review.rejected') {
+async function decide(action: () => Promise<void>, done: 'review.approved' | 'review.rejected') {
   const item = selected.value
   if (!item) {
     return
@@ -84,19 +74,6 @@ function approve() {
   if (item) {
     void decide(() => api.approve(item.item_id), 'review.approved')
   }
-}
-
-function approveEdited() {
-  const item = selected.value
-  if (!item) {
-    return
-  }
-  const edit = editOf(item.message, subject.value, body.value)
-  if (edit === undefined) {
-    error.value = t('review.unchanged')
-    return
-  }
-  void decide(() => api.approve(item.item_id, edit), 'review.approvedEdited')
 }
 
 function reject() {
@@ -153,15 +130,9 @@ onUnmounted(() => clearInterval(timer))
         <el-descriptions-item :label="t('review.message')"><span class="mono">{{ selected.message.id }}</span></el-descriptions-item>
       </el-descriptions>
 
-      <el-form v-if="mode === 'edit'" label-position="top" class="stack">
-        <el-form-item :label="t('common.subject')"><el-input v-model="subject" /></el-form-item>
-        <el-form-item :label="t('review.body')"><el-input v-model="body" type="textarea" :rows="16" /></el-form-item>
-      </el-form>
-      <template v-else>
-        <h2 class="section-title">{{ selected.message.subject }}</h2>
-        <!-- The body is untrusted text and is rendered only through text interpolation, never as HTML. -->
-        <pre class="body-text">{{ selected.message.body ?? '' }}</pre>
-      </template>
+      <h2 class="section-title">{{ selected.message.subject }}</h2>
+      <!-- The body is untrusted text and is rendered only through text interpolation, never as HTML. -->
+      <pre class="body-text">{{ selected.message.body ?? '' }}</pre>
 
       <el-form v-if="mode === 'reject'" label-position="top" class="stack">
         <el-form-item :label="t('review.comment')"><el-input v-model="comment" type="textarea" :rows="4" /></el-form-item>
@@ -171,12 +142,7 @@ onUnmounted(() => clearInterval(timer))
       <div class="actions">
         <template v-if="mode === 'view'">
           <el-button type="primary" :loading="busy" @click="approve">{{ t('review.approve') }}</el-button>
-          <el-button :disabled="busy" @click="startEdit">{{ t('review.edit') }}</el-button>
           <el-button type="danger" plain :disabled="busy" @click="startReject">{{ t('review.reject') }}</el-button>
-        </template>
-        <template v-else-if="mode === 'edit'">
-          <el-button type="primary" :loading="busy" @click="approveEdited">{{ t('review.approveEdited') }}</el-button>
-          <el-button :disabled="busy" @click="mode = 'view'">{{ t('common.cancel') }}</el-button>
         </template>
         <template v-else>
           <el-button type="danger" :loading="busy" @click="reject">{{ t('review.reject') }}</el-button>

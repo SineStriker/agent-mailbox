@@ -1,4 +1,4 @@
-import { ApiError, type MailMessage, type MessageEdit } from './api'
+import { ApiError, type MailMessage } from './api'
 import { i18n } from './i18n'
 
 /**
@@ -19,18 +19,6 @@ export function formatTime(iso: string): string {
 /** Returns all recipients of a message, primary recipients first. */
 export function recipients(message: MailMessage): string[] {
   return [...message.to, ...(message.cc ?? [])]
-}
-
-/** Returns the edit that turns the message into the given subject and body, or undefined if nothing changed. */
-export function editOf(message: MailMessage, subject: string, body: string): MessageEdit | undefined {
-  const edit: MessageEdit = {}
-  if (subject !== message.subject) {
-    edit.subject = subject
-  }
-  if (body !== (message.body ?? '')) {
-    edit.body = body
-  }
-  return edit.subject === undefined && edit.body === undefined ? undefined : edit
 }
 
 /**

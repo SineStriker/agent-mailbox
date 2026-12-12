@@ -52,12 +52,13 @@ describe('ConsoleApi', () => {
     expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ user: 'alice', password: 'secret' })
   })
 
-  it('sends only the edited fields when approving', async () => {
+  it('sends an approval without a body', async () => {
     const { api, calls } = client(new Response(null, { status: 204 }))
 
-    await api.approve('id', { subject: 'New' })
+    await api.approve('id')
 
-    expect(JSON.parse(calls[0]?.init.body as string)).toEqual({ subject: 'New' })
+    expect(calls[0]?.init.body).toBeUndefined()
+    expect(headers(calls[0])['Content-Type']).toBeUndefined()
   })
 
   it('omits an empty rejection comment', async () => {

@@ -11,9 +11,10 @@ import {
   kinds,
   moveRule,
   newRule,
-  operations,
   parsePolicy,
   policyJson,
+  stageFields,
+  stageOperations,
   stages,
   type PolicyForm,
 } from '../policy'
@@ -123,12 +124,12 @@ async function save() {
             <el-input v-model="row.match.from_agent" clearable :placeholder="t('policy.any')" />
           </template>
         </el-table-column>
-        <el-table-column :label="t('policy.toAgent')" min-width="130">
+        <el-table-column v-if="stageFields(stage).includes('to_agent')" :label="t('policy.toAgent')" min-width="130">
           <template #default="{ row }">
             <el-input v-model="row.match.to_agent" clearable :placeholder="t('policy.any')" />
           </template>
         </el-table-column>
-        <el-table-column :label="t('policy.kind')" min-width="120">
+        <el-table-column v-if="stageFields(stage).includes('kind')" :label="t('policy.kind')" min-width="120">
           <template #default="{ row }">
             <el-select v-model="row.match.kind" clearable :placeholder="t('policy.any')">
               <el-option v-for="kind in kinds" :key="kind" :label="valueLabel('kind', kind)" :value="kind" />
@@ -138,7 +139,7 @@ async function save() {
         <el-table-column :label="t('policy.op')" min-width="130">
           <template #default="{ row }">
             <el-select v-model="row.match.op" clearable :placeholder="t('policy.any')">
-              <el-option v-for="op in operations" :key="op" :label="valueLabel('op', op)" :value="op" />
+              <el-option v-for="op in stageOperations(stage)" :key="op" :label="valueLabel('op', op)" :value="op" />
             </el-select>
           </template>
         </el-table-column>
