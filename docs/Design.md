@@ -154,6 +154,7 @@ daemon 的运行日志写入 `$XDG_STATE_HOME/agent-mailbox/mailboxd.log`，未�
 ### 5.4 线程与接手
 
 ```sh
+mailbox reply [--as <agent>] [--all] [--to <地址>...] [--cc <地址>...] <消息 ID>
 mailbox thread [--as <agent>] [--limit <n>] <消息 ID 或线程 ID>
 ```
 
@@ -161,6 +162,9 @@ mailbox thread [--as <agent>] [--limit <n>] <消息 ID 或线程 ID>
 - 只返回最新的 `--limit` 条（默认 20），并且所有正文合计不超过 3 MiB；超出的较早消息不返回，输出注明略去的条数。
 - `mailbox thread` 只读取本机 daemon 的数据库，不向 hub 请求。可见范围与 `mailbox inbox --all`、`mailbox read` 相同：只包含该 agent 收到或发出的消息，同一线程中其他 agent 之间的消息不在其中。
 - 输出中收到的消息标记为已读，并向 hub 报告已读，与 `mailbox read` 相同。
+- `mailbox reply` 的回复位于原消息所在的线程，`in_reply_to` 为原消息 ID。主收件人为原消息的发件人；指定 `--all` 时，原消息的其余收件人成为抄送；`--to` 与 `--cc` 追加主收件人与抄送，用于将其他 agent 加入线程。同一地址只出现一次，同时位于主收件人与抄送时只保留为主收件人；回复的 agent 本身从抄送中去除。
+- 加入线程的 agent 只收到加入之后发给它的消息，`mailbox thread` 不包含此前的消息。需要前情时，由加入它的 agent 在回复中附上摘要或引用。
+  - 设计理由：此前的消息由发件人写给当时的收件人，出站审核也只批准了投递给这些收件人。向新加入的 agent 提供历史消息，等于未经发件人同意转给第三方，并且绕过出站审核。附在回复中的摘要是一条新消息，照常经过审核。
 - 地址对应 agent 名而非会话。agent 的会话失效时，负责人以同一个 agent 名启动新会话，新会话以 `mailbox inbox --all` 与 `mailbox thread` 取得此前的上下文，负责人再以 `mailbox wake set` 登记新会话。发送方无需更改地址。
 
 ## 6. 文件工具
