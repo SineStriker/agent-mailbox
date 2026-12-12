@@ -67,32 +67,4 @@ public sealed class HubStoreUserProfileTests : IDisposable
         Assert.Equal("hash-a", store.FindPasswordHash("alice"));
         Assert.False(store.SetEnabled("carol", false));
     }
-
-    [Fact]
-    public void Open_DatabaseWithoutProfiles_KeepsUsersEnabled()
-    {
-        using (var store = new HubStore(DatabasePath))
-        {
-            Assert.True(store.AddUser("alice", "hash"));
-        }
-
-        using (var connection = new SqliteConnection($"Data Source={DatabasePath}"))
-        {
-            connection.Open();
-            using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = """
-                ALTER TABLE users DROP COLUMN display_name;
-                ALTER TABLE users DROP COLUMN group_name;
-                ALTER TABLE users DROP COLUMN note;
-                ALTER TABLE users DROP COLUMN enabled;
-                """;
-            command.ExecuteNonQuery();
-        }
-
-        using var reopened = new HubStore(DatabasePath);
-
-        Assert.Equal("hash", reopened.FindPasswordHash("alice"));
-        Assert.True(reopened.FindUser("alice")!.Enabled);
-        Assert.True(reopened.SetProfile("alice", "A", "", ""));
-    }
 }

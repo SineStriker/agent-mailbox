@@ -184,24 +184,6 @@ public sealed class HubStoreTests : IDisposable
     }
 
     [Fact]
-    public void Open_DatabaseOfMilestoneOne_RoutesUndeliveredMessages()
-    {
-        MailMessage message = Message();
-        _store.InsertMessage(message, outboundReview: false);
-        using (var connection = new SqliteConnection($"Data Source={DatabasePath}"))
-        {
-            connection.Open();
-            using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "UPDATE recipients SET status = 'submitted'; DELETE FROM copies;";
-            command.ExecuteNonQuery();
-        }
-
-        using var reopened = new HubStore(DatabasePath);
-
-        Assert.Equal([message.Id], reopened.PendingDeliveries("gpu2").Select(m => m.Id));
-    }
-
-    [Fact]
     public void AddOwner_UnknownMachineOrUser_ReturnsFalse()
     {
         Assert.False(_store.AddOwner("nowhere", "alice"));

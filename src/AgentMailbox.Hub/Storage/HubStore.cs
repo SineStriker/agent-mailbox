@@ -43,7 +43,8 @@ internal sealed partial class HubStore : IDisposable
             CREATE TABLE IF NOT EXISTS machines (
                 id TEXT PRIMARY KEY,
                 token_hash TEXT NOT NULL UNIQUE,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                ssh_key_sha256 TEXT
             );
             CREATE TABLE IF NOT EXISTS messages (
                 id TEXT PRIMARY KEY,
@@ -71,7 +72,12 @@ internal sealed partial class HubStore : IDisposable
             CREATE TABLE IF NOT EXISTS users (
                 name TEXT PRIMARY KEY,
                 password_hash TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                role TEXT NOT NULL,
+                display_name TEXT NOT NULL DEFAULT '',
+                group_name TEXT NOT NULL DEFAULT '',
+                note TEXT NOT NULL DEFAULT '',
+                enabled INTEGER NOT NULL DEFAULT 1
             );
             CREATE TABLE IF NOT EXISTS owners (
                 machine TEXT NOT NULL REFERENCES machines (id) ON DELETE CASCADE,
@@ -107,7 +113,10 @@ internal sealed partial class HubStore : IDisposable
                 operation TEXT NOT NULL,
                 path TEXT NOT NULL,
                 result TEXT NOT NULL,
-                sha256 TEXT
+                sha256 TEXT,
+                previous_sha256 TEXT,
+                destination TEXT,
+                write_id TEXT
             );
             """);
 
@@ -170,60 +179,6 @@ internal sealed partial class HubStore : IDisposable
         // A write that was being executed when the hub stopped has an unknown outcome. It is executed
         // again; its operations carry the expected hashes, therefore a repeated write reports a conflict.
         Execute("UPDATE file_writes SET status = 'approved' WHERE status = 'executing'");
-
-        // Databases of milestone M3 lack the columns of write operations.
-        if (!Column("file_audit", "previous_sha256"))
-        {
-            Execute("ALTER TABLE file_audit ADD COLUMN previous_sha256 TEXT; ALTER TABLE file_audit ADD COLUMN destination TEXT;");
-        }
-
-        // Databases of milestone M4c lack the reference to the review of a write.
-        // Databases before the authorized_keys check lack the fingerprint of machines registered with a key.
-        if (!Column("machines", "ssh_key_sha256"))
-        {
-            Execute("ALTER TABLE machines ADD COLUMN ssh_key_sha256 TEXT;");
-        }
-
-        if (!Column("file_audit", "write_id"))
-        {
-            Execute("ALTER TABLE file_audit ADD COLUMN write_id TEXT;");
-        }
-
-        // Databases before the administrator role lack the role column. The earliest user becomes the administrator.
-        if (!Column("users", "role"))
-        {
-            Execute($"""
-                ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT '{UserRole.User}';
-                UPDATE users SET role = '{UserRole.Admin}' WHERE rowid = (SELECT rowid FROM users ORDER BY created_at, rowid LIMIT 1);
-                """);
-        }
-
-        // Databases before the root role lack a root. The earliest administrator, or else the earliest user, becomes the root.
-        Execute($"""
-            UPDATE users SET role = '{UserRole.Root}'
-            WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = '{UserRole.Root}')
-              AND rowid = (SELECT rowid FROM users ORDER BY role <> '{UserRole.Admin}', created_at, rowid LIMIT 1);
-            """);
-
-        // Databases before user profiles lack the profile columns. Existing users stay enabled.
-        if (!Column("users", "enabled"))
-        {
-            Execute("""
-                ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT '';
-                ALTER TABLE users ADD COLUMN group_name TEXT NOT NULL DEFAULT '';
-                ALTER TABLE users ADD COLUMN note TEXT NOT NULL DEFAULT '';
-                ALTER TABLE users ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;
-                """);
-        }
-
-        // Databases of milestone M1 keep undelivered recipients in the state submitted without a copy.
-        // They passed no review, therefore they are routed with the submitted content.
-        Execute("""
-            INSERT OR IGNORE INTO copies (message_id, machine, json)
-                SELECT DISTINCT r.message_id, r.machine, m.json FROM recipients r JOIN messages m ON m.id = r.message_id
-                WHERE r.status = 'submitted';
-            UPDATE recipients SET status = 'routed' WHERE status = 'submitted';
-            """);
 
         OpenSearchIndex();
     }
@@ -531,12 +486,6 @@ internal sealed partial class HubStore : IDisposable
         }
 
         return values;
-    }
-
-    private bool Column(string table, string column)
-    {
-        using SqliteCommand command = Command("SELECT COUNT(*) FROM pragma_table_info($table) WHERE name = $column", ("$table", table), ("$column", column));
-        return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) > 0;
     }
 
     private void Execute(string sql)

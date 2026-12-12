@@ -28,27 +28,4 @@ public sealed class HubStoreMachineKeyTests : IDisposable
 
         Assert.Equal(new Dictionary<string, string?> { ["win1"] = "SHA256:abc", ["ws1"] = null }, store.MachineKeys());
     }
-
-    [Fact]
-    public void Open_DatabaseWithoutFingerprints_KeepsMachines()
-    {
-        using (var store = new HubStore(DatabasePath))
-        {
-            Assert.True(store.AddMachine("ws1", "hash-1"));
-        }
-
-        using (var connection = new SqliteConnection($"Data Source={DatabasePath}"))
-        {
-            connection.Open();
-            using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "ALTER TABLE machines DROP COLUMN ssh_key_sha256;";
-            command.ExecuteNonQuery();
-        }
-
-        using var reopened = new HubStore(DatabasePath);
-
-        Assert.Equal(new Dictionary<string, string?> { ["ws1"] = null }, reopened.MachineKeys());
-        Assert.True(reopened.AddMachine("win1", "hash-2", "SHA256:abc"));
-        Assert.Equal("SHA256:abc", reopened.MachineKeys()["win1"]);
-    }
 }
