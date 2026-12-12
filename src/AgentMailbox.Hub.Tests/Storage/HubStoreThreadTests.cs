@@ -68,35 +68,36 @@ public sealed class HubStoreThreadTests : IDisposable
     }
 
     [Fact]
-    public void FindThread_ReturnsMessagesOldestFirstWithStarterAndAvatars()
+    public void FindThread_ReturnsMessagesOldestFirstWithStarterAndAppearances()
     {
         MailMessage root = Send("claude@ws1", "codex@gpu2", "Benchmark");
         MailMessage reply = Send("codex@gpu2", "claude@ws1", "Re: Benchmark", root);
         Send("claude@ws1", "codex@gpu2", "Re: Re: Benchmark", reply);
 
-        StoredThread thread = _store.FindThread(root.Id, visibleTo: null, limit: 500)!;
+        StoredThread thread = _store.FindThread(root.Id, visibleTo: null, offset: null, limit: 500)!;
 
         Assert.Equal(["Benchmark", "Re: Benchmark", "Re: Re: Benchmark"], thread.Messages.Select(m => m.Message.Subject));
-        Assert.Equal(("Benchmark", "claude@ws1", 0, 0), (thread.Subject, thread.Starter, thread.Omitted, thread.Hidden));
-        Assert.Equal(["claude@ws1", "codex@gpu2"], thread.Avatars.Keys.Order(StringComparer.Ordinal));
-        Assert.All(thread.Avatars.Values, color => Assert.InRange(color, 0, HubStore.AvatarColors - 1));
+        Assert.Equal(("Benchmark", "claude@ws1", 0, 3, 0), (thread.Subject, thread.Starter, thread.Offset, thread.Total, thread.Hidden));
+        Assert.Null(thread.Previous);
+        Assert.Equal(["claude@ws1", "codex@gpu2"], thread.Appearances.Keys.Order(StringComparer.Ordinal));
+        Assert.All(thread.Appearances.Values, a => Assert.InRange(a.Color, 0, AgentAppearanceRules.Colors - 1));
     }
 
     [Fact]
-    public void AvatarColor_IsChosenOnceForEachSender()
+    public void AppearanceColor_IsChosenOnceForEachSender()
     {
         MailMessage root = Send("claude@ws1", "codex@gpu2", "s");
-        int first = _store.FindThread(root.Id, null, 500)!.Avatars["claude@ws1"];
+        int first = _store.FindThread(root.Id, null, null, 500)!.Appearances["claude@ws1"].Color;
         for (int i = 0; i < 20; i++)
         {
             Send("claude@ws1", "codex@gpu2", "s", root);
         }
 
-        Assert.Equal(first, _store.FindThread(root.Id, null, 500)!.Avatars["claude@ws1"]);
+        Assert.Equal(first, _store.FindThread(root.Id, null, null, 500)!.Appearances["claude@ws1"].Color);
     }
 
     [Fact]
-    public void AvatarColor_IsRandomAcrossSenders()
+    public void AppearanceColor_IsRandomAcrossSenders()
     {
         // With 8 colors, 40 senders that all receive the same color would happen with probability 8^-39.
         var colors = new HashSet<int>();
@@ -106,7 +107,7 @@ public sealed class HubStoreThreadTests : IDisposable
             Send($"agent{i}@ws1", "codex@gpu2", "s", root);
         }
 
-        colors.UnionWith(_store.FindThread(root.Id, null, 500)!.Avatars.Values);
+        colors.UnionWith(_store.FindThread(root.Id, null, null, 500)!.Appearances.Values.Select(a => a.Color));
         Assert.True(colors.Count > 1);
     }
 
@@ -117,15 +118,15 @@ public sealed class HubStoreThreadTests : IDisposable
         MailMessage aside = Send("codex@gpu2", "dsh@lab3", "Aside", root);
         Send("dsh@lab3", "codex@gpu2", "Back", aside);
 
-        StoredThread forAlice = _store.FindThread(root.Id, "alice", 500)!;
-        StoredThread forBob = _store.FindThread(root.Id, "bob", 500)!;
+        StoredThread forAlice = _store.FindThread(root.Id, "alice", null, 500)!;
+        StoredThread forBob = _store.FindThread(root.Id, "bob", null, 500)!;
 
         Assert.Equal(["Root"], forAlice.Messages.Select(m => m.Message.Subject));
         Assert.Equal(2, forAlice.Hidden);
         Assert.Equal(["Aside", "Back"], forBob.Messages.Select(m => m.Message.Subject));
         Assert.Equal(1, forBob.Hidden);
         Assert.Equal(("Aside", "claude@ws1"), (forBob.Subject, forBob.Starter));
-        Assert.Equal(["codex@gpu2", "dsh@lab3"], forBob.Avatars.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(["codex@gpu2", "dsh@lab3"], forBob.Appearances.Keys.Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -133,23 +134,101 @@ public sealed class HubStoreThreadTests : IDisposable
     {
         MailMessage root = Send("codex@gpu2", "dsh@gpu2", "Private");
 
-        Assert.Null(_store.FindThread(root.Id, "alice", 500));
-        Assert.Null(_store.FindThread(MessageId.New(), null, 500));
+        Assert.Null(_store.FindThread(root.Id, "alice", null, 500));
+        Assert.Null(_store.FindThread(MessageId.New(), null, null, 500));
+    }
+
+    private (MailMessage Root, List<MailMessage> All) Chain(int count)
+    {
+        MailMessage root = Send("claude@ws1", "codex@gpu2", "m0");
+        var all = new List<MailMessage> { root };
+        for (int i = 1; i < count; i++)
+        {
+            all.Add(Send(i % 2 == 0 ? "claude@ws1" : "codex@gpu2", i % 2 == 0 ? "codex@gpu2" : "claude@ws1", "m" + i, all[^1]));
+        }
+
+        return (root, all);
     }
 
     [Fact]
-    public void FindThread_Limit_ReturnsNewestAndCountsOmitted()
+    public void FindThread_WithoutOffset_ReturnsTheLastPageWithThePreviousMessage()
     {
-        MailMessage root = Send("claude@ws1", "codex@gpu2", "m0");
-        for (int i = 1; i < 5; i++)
-        {
-            Send("claude@ws1", "codex@gpu2", "m" + i, root);
-        }
+        (MailMessage root, _) = Chain(5);
 
-        StoredThread thread = _store.FindThread(root.Id, null, limit: 2)!;
+        StoredThread thread = _store.FindThread(root.Id, null, offset: null, limit: 2)!;
 
-        Assert.Equal(["m3", "m4"], thread.Messages.Select(m => m.Message.Subject));
-        Assert.Equal(("m0", 3), (thread.Subject, thread.Omitted));
+        Assert.Equal(["m4"], thread.Messages.Select(m => m.Message.Subject));
+        Assert.Equal(("m0", 4, 5, "m3"), (thread.Subject, thread.Offset, thread.Total, thread.Previous?.Message.Subject));
+    }
+
+    [Fact]
+    public void FindThread_Offset_ReturnsThatPage()
+    {
+        (MailMessage root, _) = Chain(5);
+
+        StoredThread first = _store.FindThread(root.Id, null, offset: 0, limit: 2)!;
+        StoredThread middle = _store.FindThread(root.Id, null, offset: 2, limit: 2)!;
+        StoredThread beyond = _store.FindThread(root.Id, null, offset: 10, limit: 2)!;
+
+        Assert.Equal(["m0", "m1"], first.Messages.Select(m => m.Message.Subject));
+        Assert.Null(first.Previous);
+        Assert.Equal(["m2", "m3"], middle.Messages.Select(m => m.Message.Subject));
+        Assert.Equal("m1", middle.Previous?.Message.Subject);
+        Assert.Equal((0, 5), (beyond.Messages.Count, beyond.Total));
+    }
+
+    [Fact]
+    public void FindThread_At_ReturnsThePageContainingTheMessage()
+    {
+        (MailMessage root, List<MailMessage> all) = Chain(5);
+
+        StoredThread thread = _store.FindThread(root.Id, null, offset: 0, limit: 2, at: all[3].Id)!;
+
+        Assert.Equal(2, thread.Offset);
+        Assert.Equal(["m2", "m3"], thread.Messages.Select(m => m.Message.Subject));
+    }
+
+    [Fact]
+    public void FindThread_AtHiddenOrForeignMessage_ReturnsNull()
+    {
+        MailMessage root = Send("claude@ws1", "codex@gpu2", "Root");
+        MailMessage aside = Send("codex@gpu2", "dsh@lab3", "Aside", root);
+        MailMessage other = Send("claude@ws1", "codex@gpu2", "Other");
+
+        Assert.Null(_store.FindThread(root.Id, "alice", null, 10, at: aside.Id));
+        Assert.Null(_store.FindThread(root.Id, null, null, 10, at: other.Id));
+    }
+
+    [Fact]
+    public void FindThread_ReturnsVisibleOriginalsOutsideThePage()
+    {
+        MailMessage root = Send("claude@ws1", "codex@gpu2", "Task");
+        MailMessage aside = Send("codex@gpu2", "dsh@lab3", "Aside", root);
+        Send("codex@gpu2", "claude@ws1", "Second", root);
+        Send("codex@gpu2", "claude@ws1", "Reply to aside", aside);
+        Send("dsh@lab3", "claude@ws1", "Back", aside);
+
+        // alice sees Task, Second, "Reply to aside" and Back; the last page of size 2 holds the last two, which reply to the hidden Aside.
+        StoredThread thread = _store.FindThread(root.Id, "alice", offset: null, limit: 2)!;
+
+        Assert.Equal(["Reply to aside", "Back"], thread.Messages.Select(m => m.Message.Subject));
+        Assert.Empty(thread.Originals);
+        StoredThread middle = _store.FindThread(root.Id, "alice", offset: 1, limit: 1)!;
+        Assert.Equal(["Task"], middle.Originals.Select(m => m.Message.Subject));
+        Assert.Contains("claude@ws1", middle.Appearances.Keys);
+    }
+
+    [Fact]
+    public void SetAppearance_ReplacesTheAppearanceAndKeepsItAcrossMessages()
+    {
+        MailMessage root = Send("claude@ws1", "codex@gpu2", "s");
+
+        _store.SetAppearance("claude@ws1", new AgentAppearance("Claude", 3, "claude"));
+        Send("claude@ws1", "codex@gpu2", "s", root);
+
+        Assert.Equal(new AgentAppearance("Claude", 3, "claude"), _store.FindThread(root.Id, null, null, 10)!.Appearances["claude@ws1"]);
+        Assert.Equal(new AgentAppearance(null, 0, null), _store.FindAppearance("nobody@ws1"));
+        Assert.Equal(["claude@ws1"], _store.AppearanceAddresses());
     }
 
     [Fact]
@@ -197,13 +276,13 @@ public sealed class HubStoreThreadTests : IDisposable
 
         _store.RemoveBefore(new DateTimeOffset(2021, 1, 1, 0, 0, 0, TimeSpan.Zero), messages: true, audit: false);
 
-        StoredThread thread = _store.FindThread(root.Id, null, 500)!;
+        StoredThread thread = _store.FindThread(root.Id, null, null, 500)!;
         Assert.Equal([reply.Id], thread.Messages.Select(m => m.Message.Id));
         Assert.Equal(("claude@ws1", "Re: Root"), (thread.Starter, thread.Subject));
 
         _store.RemoveBefore(DateTimeOffset.UtcNow.AddMinutes(1), messages: true, audit: false);
 
-        Assert.Null(_store.FindThread(root.Id, null, 500));
+        Assert.Null(_store.FindThread(root.Id, null, null, 500));
         Send("dsh@lab3", "codex@gpu2", "Other");
         using var connection = new SqliteConnection($"Data Source={DatabasePath}");
         connection.Open();

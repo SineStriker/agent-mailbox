@@ -1,5 +1,6 @@
 using System.Text;
 
+using AgentMailbox.Hub.Storage;
 using AgentMailbox.Protocol.Messages;
 
 namespace AgentMailbox.Hub.ConsoleApi;
@@ -159,7 +160,7 @@ internal sealed record MessageEntry(
 /// <param name="Starter">The address of the starter, or <see langword="null"/> if it was not recorded.</param>
 /// <param name="Messages">The number of visible messages.</param>
 /// <param name="LastFrom">The sender of the newest visible message.</param>
-/// <param name="LastAvatar">The palette index of the avatar of <paramref name="LastFrom"/>.</param>
+/// <param name="LastAppearance">The appearance of <paramref name="LastFrom"/>.</param>
 /// <param name="LastSubmittedAt">The submission time of the newest visible message.</param>
 /// <param name="LastPreview">The beginning of the body of the newest visible message.</param>
 internal sealed record ThreadEntry(
@@ -168,7 +169,7 @@ internal sealed record ThreadEntry(
     string? Starter,
     int Messages,
     string LastFrom,
-    int LastAvatar,
+    AgentAppearance LastAppearance,
     DateTimeOffset LastSubmittedAt,
     string LastPreview);
 
@@ -185,18 +186,37 @@ internal sealed record ThreadPage(IReadOnlyList<ThreadEntry> Items, int Total);
 /// <param name="Thread">The thread identifier.</param>
 /// <param name="Subject">The subject of the oldest visible message.</param>
 /// <param name="Starter">The address of the starter, or <see langword="null"/> if it was not recorded.</param>
-/// <param name="Avatars">The palette index of the avatar of each sender of <paramref name="Messages"/>.</param>
-/// <param name="Messages">The newest visible messages with their bodies, oldest first.</param>
-/// <param name="Omitted">The number of older visible messages that are not returned.</param>
+/// <param name="Appearances">The appearance of each sender of <paramref name="Messages"/>, <paramref name="Previous"/> and <paramref name="Originals"/>.</param>
+/// <param name="Messages">The visible messages of the page with their bodies, oldest first.</param>
+/// <param name="Offset">The position of the first message of the page among the visible messages.</param>
+/// <param name="Total">The number of visible messages.</param>
+/// <param name="Previous">The visible message before the page, used for grouping and quotes only, or <see langword="null"/>.</param>
+/// <param name="Originals">The visible messages that a message of the page replies to and that are not on the page.</param>
 /// <param name="Hidden">The number of messages of the conversation that the user cannot see.</param>
 internal sealed record ThreadView(
     string Thread,
     string Subject,
     string? Starter,
-    IReadOnlyDictionary<string, int> Avatars,
+    IReadOnlyDictionary<string, AgentAppearance> Appearances,
     IReadOnlyList<MessageEntry> Messages,
-    int Omitted,
+    int Offset,
+    int Total,
+    MessageEntry? Previous,
+    IReadOnlyList<MessageEntry> Originals,
     int Hidden);
+
+/// <summary>
+/// An agent in <c>GET /api/agents</c>, see <c>docs/Review.md</c> section 8.5.
+/// </summary>
+/// <param name="Address">The address of the agent.</param>
+/// <param name="Appearance">The appearance of the agent.</param>
+/// <param name="Description">The description that the daemon reported, or <see langword="null"/>.</param>
+internal sealed record AgentEntry(string Address, AgentAppearance Appearance, string? Description);
+
+/// <summary>
+/// The body of <c>PUT /api/agents/{address}</c>.
+/// </summary>
+internal sealed record AppearanceRequest(string? DisplayName, int Color, string? Icon);
 
 /// <summary>
 /// The delivery status of one recipient of a message.

@@ -137,10 +137,17 @@ internal sealed partial class HubStore
     /// <param name="text">Restricts the result to messages whose subject, body or addresses contain this text, ignoring case, or <see langword="null"/>.</param>
     /// <param name="offset">The number of matching messages to skip.</param>
     /// <param name="limit">The largest number of messages to return.</param>
-    public (IReadOnlyList<StoredMessage> Items, int Total) QueryMessages(string? visibleTo, string? machine, string? text, int offset, int limit)
+    /// <param name="after">Restricts the result to messages newer than this message, or <see langword="null"/>.</param>
+    public (IReadOnlyList<StoredMessage> Items, int Total) QueryMessages(string? visibleTo, string? machine, string? text, int offset, int limit, string? after = null)
     {
         var conditions = new List<string>();
         var parameters = new List<(string, string?)>();
+        if (after is not null)
+        {
+            conditions.Add("m.id > $after");
+            parameters.Add(("$after", after));
+        }
+
         if (visibleTo is not null)
         {
             conditions.Add(OwnedMessage);

@@ -296,7 +296,7 @@ public sealed class ConsoleApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Threads_ListAndShowVisibleMessagesWithStarterAndAvatars()
+    public async Task Threads_ListAndShowVisibleMessagesWithStarterAndAppearances()
     {
         // bob owns gpu2 only, therefore the message between two agents of ws1 is hidden from him.
         MailMessage root = Store("claude@ws1", "codex@gpu2", "Benchmark");
@@ -318,13 +318,21 @@ public sealed class ConsoleApiTests : IAsyncLifetime
             item.GetProperty("messages").GetInt32(),
             item.GetProperty("last_from").GetString()));
         Assert.Equal("**bold** body of Re: Benchmark", item.GetProperty("last_preview").GetString());
-        Assert.InRange(item.GetProperty("last_avatar").GetInt32(), 0, HubStore.AvatarColors - 1);
+        Assert.InRange(item.GetProperty("last_appearance").GetProperty("color").GetInt32(), 0, AgentAppearanceRules.Colors - 1);
 
         Assert.Equal(HttpStatusCode.OK, thread.Status);
         Assert.Equal([root.Id, reply.Id], thread.Json.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("id").GetString()));
         Assert.Equal("**bold** body of Benchmark", thread.Json.GetProperty("messages")[0].GetProperty("body").GetString());
-        Assert.Equal((1, 0), (thread.Json.GetProperty("hidden").GetInt32(), thread.Json.GetProperty("omitted").GetInt32()));
-        Assert.Equal(["claude@ws1", "codex@gpu2"], thread.Json.GetProperty("avatars").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Equal((1, 0, 2), (thread.Json.GetProperty("hidden").GetInt32(), thread.Json.GetProperty("offset").GetInt32(), thread.Json.GetProperty("total").GetInt32()));
+        Assert.False(thread.Json.TryGetProperty("previous", out _));
+        Assert.Equal(["claude@ws1", "codex@gpu2"], thread.Json.GetProperty("appearances").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+
+        ApiResponse page = await bob.GetAsync($"/api/threads/{root.Id}?limit=1&at={root.Id}");
+        Assert.Equal([root.Id], page.Json.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("id").GetString()));
+        ApiResponse last = await bob.GetAsync($"/api/threads/{root.Id}?limit=1");
+        Assert.Equal((1, root.Id), (last.Json.GetProperty("offset").GetInt32(), last.Json.GetProperty("previous").GetProperty("id").GetString()));
+        Assert.Equal(HttpStatusCode.BadRequest, (await bob.GetAsync($"/api/threads/{root.Id}?limit=0")).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await bob.GetAsync($"/api/threads/{root.Id}?offset=-1")).Status);
     }
 
     [Fact]
@@ -340,5 +348,42 @@ public sealed class ConsoleApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await bob.GetAsync("/api/threads/not-an-id")).Status);
         Assert.Equal(HttpStatusCode.BadRequest, (await bob.GetAsync("/api/threads?machine=Not%20Valid")).Status);
         Assert.Equal(0, (await bob.GetAsync("/api/threads")).Json.GetProperty("total").GetInt32());
+    }
+
+    [Fact]
+    public async Task Agents_OwnerChangesAppearanceOfOwnAgentsOnly()
+    {
+        MailMessage root = Store("claude@ws1", "codex@gpu2", "Benchmark");
+        Store("codex@gpu2", "claude@ws1", "Re: Benchmark", root);
+        using var bob = new ConsoleClient(_cluster.HubUrl);
+        Assert.Equal(HttpStatusCode.OK, (await bob.LoginAsync("bob", "password-b")).Status);
+
+        ApiResponse agents = await bob.GetAsync("/api/agents");
+        ApiResponse changed = await bob.SendAsync(HttpMethod.Put, "/api/agents/codex@gpu2", """{"display_name":" Codex ","color":5,"icon":"openai"}""");
+        ApiResponse foreign = await bob.SendAsync(HttpMethod.Put, "/api/agents/claude@ws1", """{"display_name":"Claude","color":1,"icon":null}""");
+        ApiResponse invalid = await bob.SendAsync(HttpMethod.Put, "/api/agents/codex@gpu2", """{"display_name":"x","color":8,"icon":null}""");
+        ApiResponse thread = await bob.GetAsync($"/api/threads/{root.Id}");
+
+        Assert.Equal(["codex@gpu2"], agents.Json.EnumerateArray().Select(a => a.GetProperty("address").GetString()));
+        Assert.Equal((HttpStatusCode.OK, "Codex"), (changed.Status, changed.Json.GetProperty("display_name").GetString()));
+        Assert.Equal((HttpStatusCode.NotFound, "not_found"), (foreign.Status, foreign.ErrorCode));
+        Assert.Equal((HttpStatusCode.BadRequest, "invalid_request"), (invalid.Status, invalid.ErrorCode));
+        JsonElement codex = thread.Json.GetProperty("appearances").GetProperty("codex@gpu2");
+        Assert.Equal(("Codex", 5, "openai"), (codex.GetProperty("display_name").GetString(), codex.GetProperty("color").GetInt32(), codex.GetProperty("icon").GetString()));
+        Assert.Equal(new AgentAppearance(null, _cluster.HubStore.FindAppearance("claude@ws1").Color, null), _cluster.HubStore.FindAppearance("claude@ws1"));
+    }
+
+    [Fact]
+    public async Task Messages_After_ListsOnlyNewerMessages()
+    {
+        MailMessage first = Store("claude@ws1", "codex@gpu2", "First");
+        MailMessage second = Store("claude@ws1", "codex@gpu2", "Second");
+        using var bob = new ConsoleClient(_cluster.HubUrl);
+        Assert.Equal(HttpStatusCode.OK, (await bob.LoginAsync("bob", "password-b")).Status);
+
+        ApiResponse newer = await bob.GetAsync($"/api/messages?after={first.Id}");
+
+        Assert.Equal([second.Id], newer.Json.GetProperty("items").EnumerateArray().Select(m => m.GetProperty("id").GetString()));
+        Assert.Equal(HttpStatusCode.BadRequest, (await bob.GetAsync("/api/messages?after=bad")).Status);
     }
 }

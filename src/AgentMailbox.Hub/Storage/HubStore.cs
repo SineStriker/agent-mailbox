@@ -165,6 +165,7 @@ internal sealed partial class HubStore : IDisposable
             );
             """);
         Execute(ThreadSchema);
+        Execute(AppearanceSchema);
 
         // A write that was being executed when the hub stopped has an unknown outcome. It is executed
         // again; its operations carry the expected hashes, therefore a repeated write reports a conflict.

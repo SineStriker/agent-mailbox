@@ -33,9 +33,9 @@ internal static partial class ConsoleEndpoints
     public const int MaxLimit = 200;
 
     /// <summary>
-    /// The largest number of messages of a conversation, see <c>docs/Review.md</c> section 8.1.
+    /// The default number of messages of a page of a conversation, see <c>docs/Review.md</c> section 8.5.
     /// </summary>
-    public const int MaxThreadMessages = 500;
+    public const int DefaultThreadPage = 100;
 
     /// <summary>
     /// The largest number of characters of the body preview in the list of conversations.
@@ -90,11 +90,16 @@ internal static partial class ConsoleEndpoints
 
     private static bool IsAdmin(HttpContext http, HubStore store) => UserRole.IsAdministrator(store.FindRole(User(http)));
 
-    private static IResult ListMessages(HttpContext http, HubStore store, string? machine, string? q, int? offset, int? limit)
+    private static IResult ListMessages(HttpContext http, HubStore store, string? machine, string? q, int? offset, int? limit, string? after)
     {
         if (machine is not null && !Identifier.IsValid(machine))
         {
             return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "machine is not a valid identifier.");
+        }
+
+        if (after is not null && !MessageId.IsValid(after))
+        {
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "after is not a valid message identifier.");
         }
 
         if (InvalidPage(offset, limit, out int skip, out int count) is { } invalid)
@@ -103,7 +108,7 @@ internal static partial class ConsoleEndpoints
         }
 
         string? visibleTo = IsAdmin(http, store) ? null : User(http);
-        (IReadOnlyList<StoredMessage> items, int total) = store.QueryMessages(visibleTo, machine, string.IsNullOrEmpty(q) ? null : q, skip, count);
+        (IReadOnlyList<StoredMessage> items, int total) = store.QueryMessages(visibleTo, machine, string.IsNullOrEmpty(q) ? null : q, skip, count, after);
         var page = new MessagePage([.. items.Select(message => ToEntry(message, withBody: false))], total);
         return Results.Json(page, ConsoleJsonContext.Default.MessagePage);
     }
@@ -128,25 +133,41 @@ internal static partial class ConsoleEndpoints
             thread.Starter,
             thread.Messages,
             thread.Last.Message.From.ToString(),
-            thread.LastAvatar,
+            thread.LastAppearance,
             thread.Last.SubmittedAt,
             Preview(thread.Last.Message.Body)))], total);
         return Results.Json(page, ConsoleJsonContext.Default.ThreadPage);
     }
 
-    private static IResult GetThread(HttpContext http, string id, HubStore store)
+    private static IResult GetThread(HttpContext http, string id, HubStore store, int? offset, int? limit, string? at)
     {
-        StoredThread? thread = MessageId.IsValid(id) ? store.FindThread(id, IsAdmin(http, store) ? null : User(http), MaxThreadMessages) : null;
+        int count = limit ?? DefaultThreadPage;
+        if (count is < 1 or > MaxLimit)
+        {
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, string.Create(CultureInfo.InvariantCulture, $"limit must be between 1 and {MaxLimit}."));
+        }
+
+        if (offset < 0)
+        {
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "offset must not be negative.");
+        }
+
+        StoredThread? thread = MessageId.IsValid(id) && (at is null || MessageId.IsValid(at))
+            ? store.FindThread(id, IsAdmin(http, store) ? null : User(http), offset, count, at)
+            : null;
         return thread is null
-            ? Error(StatusCodes.Status404NotFound, ErrorCodes.NotFound, $"Conversation {id} does not exist or has no message that involves a machine of this user.")
+            ? Error(StatusCodes.Status404NotFound, ErrorCodes.NotFound, $"Conversation {id} does not exist, has no message that involves a machine of this user, or does not contain the requested message.")
             : Results.Json(
                 new ThreadView(
                     thread.Thread,
                     thread.Subject,
                     thread.Starter,
-                    thread.Avatars,
+                    thread.Appearances,
                     [.. thread.Messages.Select(message => ToEntry(message, withBody: true))],
-                    thread.Omitted,
+                    thread.Offset,
+                    thread.Total,
+                    thread.Previous is null ? null : ToEntry(thread.Previous, withBody: true),
+                    [.. thread.Originals.Select(message => ToEntry(message, withBody: true))],
                     thread.Hidden),
                 ConsoleJsonContext.Default.ThreadView);
     }

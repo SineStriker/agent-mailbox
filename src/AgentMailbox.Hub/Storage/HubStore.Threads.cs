@@ -1,6 +1,3 @@
-using System.Globalization;
-using System.Security.Cryptography;
-
 using AgentMailbox.Protocol.Messages;
 
 using Microsoft.Data.Sqlite;
@@ -13,25 +10,17 @@ namespace AgentMailbox.Hub.Storage;
 internal sealed partial class HubStore
 {
     /// <summary>
-    /// The number of colors of the avatar palette of the console.
-    /// </summary>
-    public const int AvatarColors = 8;
-
-    /// <summary>
     /// The SQL expression of the thread identifier of a message <c>m</c>. The index <c>messages_by_thread</c> is
-    /// defined on the same expression, therefore every query of a thread uses this text.
+    /// defined on the same expression followed by the message identifier, therefore every query of a thread uses this
+    /// text and reads the messages of a thread in order from the index.
     /// </summary>
     private const string ThreadOf = "json_extract(m.json, '$.thread')";
 
     private const string ThreadSchema = """
-        CREATE INDEX IF NOT EXISTS messages_by_thread ON messages (json_extract(json, '$.thread'));
+        CREATE INDEX IF NOT EXISTS messages_by_thread ON messages (json_extract(json, '$.thread'), id);
         CREATE TABLE IF NOT EXISTS threads (
             id TEXT PRIMARY KEY,
             starter TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS avatar_colors (
-            address TEXT PRIMARY KEY,
-            color INTEGER NOT NULL
         );
         """;
 
@@ -98,7 +87,7 @@ internal sealed partial class HubStore
                     Starter(thread),
                     count,
                     lastMessage,
-                    AvatarColor(lastMessage.Message.From.ToString())));
+                    Appearance(lastMessage.Message.From.ToString())));
             }
 
             return (threads, total);
@@ -106,57 +95,83 @@ internal sealed partial class HubStore
     }
 
     /// <summary>
-    /// Returns the visible messages of a conversation, oldest first, or <see langword="null"/> if none is visible.
+    /// Returns one page of the visible messages of a conversation, oldest first, or <see langword="null"/> if no message
+    /// is visible or <paramref name="at"/> is not a visible message of the conversation.
     /// </summary>
     /// <param name="threadId">The thread identifier.</param>
     /// <param name="visibleTo">The user whose machines must be involved, or <see langword="null"/> for every message.</param>
-    /// <param name="limit">The largest number of messages to return. The newest messages are returned.</param>
-    public StoredThread? FindThread(string threadId, string? visibleTo, int limit)
+    /// <param name="offset">The number of older visible messages to skip, or <see langword="null"/> for the last page.</param>
+    /// <param name="limit">The size of a page.</param>
+    /// <param name="at">A message of the page to return, or <see langword="null"/>. Takes precedence over <paramref name="offset"/>.</param>
+    public StoredThread? FindThread(string threadId, string? visibleTo, int? offset, int limit, string? at = null)
     {
         var parameters = new List<(string, string?)> { ("$thread", threadId) };
-        var conditions = new List<string> { $"{ThreadOf} = $thread" };
+        var visibility = new List<string>();
         if (visibleTo is not null)
         {
-            conditions.Add(OwnedMessage);
+            visibility.Add(OwnedMessage);
             parameters.Add(("$user", visibleTo));
         }
 
+        string where = Where([$"{ThreadOf} = $thread", .. visibility]);
         lock (_lock)
         {
             int all = Count($"SELECT COUNT(*) FROM messages m WHERE {ThreadOf} = $thread", parameters);
-            int visible = Count($"SELECT COUNT(*) FROM messages m {Where(conditions)}", parameters);
-            if (visible == 0)
+            int total = Count($"SELECT COUNT(*) FROM messages m {where}", parameters);
+            if (total == 0)
             {
                 return null;
             }
 
-            using SqliteCommand command = Command(
-                $"SELECT m.id FROM messages m {Where(conditions)} ORDER BY m.id DESC LIMIT $limit",
-                [.. parameters, ("$limit", Invariant(limit))]);
-            var ids = new List<string>();
-            using (SqliteDataReader reader = command.ExecuteReader())
+            int skip;
+            if (at is not null)
             {
-                while (reader.Read())
+                List<(string, string?)> withAt = [.. parameters, ("$at", at)];
+                if (Count($"SELECT COUNT(*) FROM messages m {where} AND m.id = $at", withAt) == 0)
                 {
-                    ids.Add(reader.GetString(0));
+                    return null;
+                }
+
+                skip = Count($"SELECT COUNT(*) FROM messages m {where} AND m.id < $at", withAt) / limit * limit;
+            }
+            else
+            {
+                skip = offset ?? (total - 1) / limit * limit;
+            }
+
+            List<string> ids = Ids($"SELECT m.id FROM messages m {where} ORDER BY m.id LIMIT $limit OFFSET $offset",
+                [.. parameters, ("$limit", Invariant(limit)), ("$offset", Invariant(skip))]);
+            List<StoredMessage> messages = [.. ids.Select(ReadMessage)];
+            StoredMessage? previous = skip > 0 && skip <= total
+                ? Ids($"SELECT m.id FROM messages m {where} ORDER BY m.id LIMIT 1 OFFSET $offset", [.. parameters, ("$offset", Invariant(skip - 1))])
+                    .Select(ReadMessage).SingleOrDefault()
+                : null;
+
+            var onPage = new HashSet<string>(ids, StringComparer.Ordinal);
+            var originals = new List<StoredMessage>();
+            foreach (string original in messages.Select(m => m.Message.InReplyTo).OfType<string>().Distinct(StringComparer.Ordinal))
+            {
+                if (!onPage.Contains(original)
+                    && Count($"SELECT COUNT(*) FROM messages m {Where(["m.id = $id", .. visibility])}", [.. parameters, ("$id", original)]) > 0)
+                {
+                    originals.Add(ReadMessage(original));
                 }
             }
 
-            ids.Reverse();
-            List<StoredMessage> messages = [.. ids.Select(ReadMessage)];
-            using SqliteCommand first = Command($"SELECT MIN(m.id) FROM messages m {Where(conditions)}", [.. parameters]);
-            string subject = ReadMessage((string)first.ExecuteScalar()!).Message.Subject;
-            Dictionary<string, int> avatars = messages
+            string subject = ReadMessage(Ids($"SELECT m.id FROM messages m {where} ORDER BY m.id LIMIT 1", parameters)[0]).Message.Subject;
+            Dictionary<string, AgentAppearance> appearances = messages
+                .Concat(originals)
+                .Concat(previous is null ? [] : [previous])
                 .Select(message => message.Message.From.ToString())
                 .Distinct(StringComparer.Ordinal)
-                .ToDictionary(address => address, AvatarColor, StringComparer.Ordinal);
-            return new StoredThread(threadId, subject, Starter(threadId), avatars, messages, visible - messages.Count, all - visible);
+                .ToDictionary(address => address, Appearance, StringComparer.Ordinal);
+            return new StoredThread(threadId, subject, Starter(threadId), appearances, messages, skip, total, previous, originals, all - total);
         }
     }
 
     /// <summary>
-    /// Records the starter of the conversation that <paramref name="message"/> starts, and chooses a random avatar color
-    /// for its sender if the sender has none.
+    /// Records the starter of the conversation that <paramref name="message"/> starts, and the appearance of its sender
+    /// with a random avatar color if the sender has none.
     /// </summary>
     /// <remarks>The caller holds the lock and a transaction.</remarks>
     private void RecordThreadAndAvatar(MailMessage message)
@@ -166,8 +181,7 @@ internal sealed partial class HubStore
             Run("INSERT OR IGNORE INTO threads (id, starter) VALUES ($id, $starter)", ("$id", message.Id), ("$starter", message.From.ToString()));
         }
 
-        Run("INSERT OR IGNORE INTO avatar_colors (address, color) VALUES ($address, $color)",
-            ("$address", message.From.ToString()), ("$color", RandomNumberGenerator.GetInt32(AvatarColors).ToString(CultureInfo.InvariantCulture)));
+        RecordAppearance(message.From.ToString());
     }
 
     /// <summary>
@@ -183,19 +197,25 @@ internal sealed partial class HubStore
         return command.ExecuteScalar() as string;
     }
 
-    private int AvatarColor(string address)
-    {
-        using SqliteCommand command = Command("SELECT color FROM avatar_colors WHERE address = $address", ("$address", address));
-        // Every stored sender has a color. The first color is returned if the row is missing, because the value only affects display.
-        return command.ExecuteScalar() is long color ? (int)color : 0;
-    }
-
     private StoredMessage ReadMessage(string messageId)
     {
         using SqliteCommand command = Command("SELECT json, submitted_at FROM messages WHERE id = $id", ("$id", messageId));
         using SqliteDataReader reader = command.ExecuteReader();
         reader.Read();
         return new StoredMessage(DeserializeMessage(reader.GetString(0)), ParseTime(reader.GetString(1)), ReadRecipients(messageId));
+    }
+
+    private List<string> Ids(string sql, List<(string, string?)> parameters)
+    {
+        using SqliteCommand command = Command(sql, [.. parameters]);
+        using SqliteDataReader reader = command.ExecuteReader();
+        var ids = new List<string>();
+        while (reader.Read())
+        {
+            ids.Add(reader.GetString(0));
+        }
+
+        return ids;
     }
 
     private static string Where(List<string> conditions) => conditions.Count == 0 ? "" : "WHERE " + string.Join(" AND ", conditions);
@@ -209,24 +229,30 @@ internal sealed partial class HubStore
 /// <param name="Starter">The address of the starter, or <see langword="null"/> if it was not recorded.</param>
 /// <param name="Messages">The number of visible messages.</param>
 /// <param name="Last">The newest visible message.</param>
-/// <param name="LastAvatar">The avatar color of the sender of <paramref name="Last"/>.</param>
-internal sealed record StoredThreadSummary(string Thread, string Subject, string? Starter, int Messages, StoredMessage Last, int LastAvatar);
+/// <param name="LastAppearance">The appearance of the sender of <paramref name="Last"/>.</param>
+internal sealed record StoredThreadSummary(string Thread, string Subject, string? Starter, int Messages, StoredMessage Last, AgentAppearance LastAppearance);
 
 /// <summary>
-/// The visible messages of a conversation.
+/// One page of the visible messages of a conversation.
 /// </summary>
 /// <param name="Thread">The thread identifier.</param>
 /// <param name="Subject">The subject of the oldest visible message.</param>
 /// <param name="Starter">The address of the starter, or <see langword="null"/> if it was not recorded.</param>
-/// <param name="Avatars">The avatar color of each sender of <paramref name="Messages"/>.</param>
-/// <param name="Messages">The newest visible messages, oldest first.</param>
-/// <param name="Omitted">The number of older visible messages that are not returned.</param>
+/// <param name="Appearances">The appearance of each sender of <paramref name="Messages"/>, <paramref name="Previous"/> and <paramref name="Originals"/>.</param>
+/// <param name="Messages">The messages of the page, oldest first.</param>
+/// <param name="Offset">The position of the first message of the page among the visible messages.</param>
+/// <param name="Total">The number of visible messages.</param>
+/// <param name="Previous">The visible message before the page, or <see langword="null"/> on the first page.</param>
+/// <param name="Originals">The visible messages that a message of the page replies to and that are not on the page.</param>
 /// <param name="Hidden">The number of messages of the conversation that are not visible.</param>
 internal sealed record StoredThread(
     string Thread,
     string Subject,
     string? Starter,
-    IReadOnlyDictionary<string, int> Avatars,
+    IReadOnlyDictionary<string, AgentAppearance> Appearances,
     IReadOnlyList<StoredMessage> Messages,
-    int Omitted,
+    int Offset,
+    int Total,
+    StoredMessage? Previous,
+    IReadOnlyList<StoredMessage> Originals,
     int Hidden);
