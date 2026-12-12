@@ -56,6 +56,20 @@ describe('arrange', () => {
     expect(arrange([first, reply])[1]?.quote).toBeNull()
   })
 
+  it('groups consecutive replies to one original and quotes it once', () => {
+    next = 0
+    const task = entry('claude@ws1', 0)
+    const other = entry('dsh@gpu2', 1)
+    const first = entry('codex@gpu2', 2, { in_reply_to: task.id })
+    const second = entry('codex@gpu2', 3, { in_reply_to: task.id })
+
+    const items = arrange([task, other, first, second])
+
+    expect(items[2]?.quote?.kind).toBe('shown')
+    expect(items[3]?.quote).toBeNull()
+    expect(items[3]?.continued).toBe(true)
+  })
+
   it('reports an original that is not on the page', () => {
     next = 0
     const reply = entry('claude@ws1', 0, { in_reply_to: 'HIDDEN' })

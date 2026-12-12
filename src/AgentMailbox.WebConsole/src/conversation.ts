@@ -33,9 +33,10 @@ export function arrange(messages: MessageEntry[]): ConversationItem[] {
   return messages.map((message, index) => {
     const previous = index > 0 ? messages[index - 1] : undefined
     const replyTo = message.in_reply_to ?? null
-    const repliesToPrevious = replyTo !== null && replyTo === previous?.id
+    // The original is already in view if it is the previous message or the previous message replies to it too.
+    const originalInView = replyTo !== null && (replyTo === previous?.id || replyTo === previous?.in_reply_to)
     let quote: Quote | null = null
-    if (replyTo !== null && !repliesToPrevious) {
+    if (replyTo !== null && !originalInView) {
       const original = byId.get(replyTo)
       quote = original ? { kind: 'shown', message: original, firstLine: firstLine(original.body) } : { kind: 'missing', id: replyTo }
     }
