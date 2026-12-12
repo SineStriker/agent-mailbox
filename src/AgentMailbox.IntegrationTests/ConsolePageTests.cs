@@ -18,6 +18,8 @@ public sealed class ConsolePageTests : IAsyncLifetime
         File.WriteAllText(Path.Combine(_webRoot, "index.html"), IndexHtml);
         Directory.CreateDirectory(Path.Combine(_webRoot, "assets"));
         File.WriteAllText(Path.Combine(_webRoot, "assets", "app.js"), "console.log(1)");
+        Directory.CreateDirectory(Path.Combine(_webRoot, "avatars"));
+        File.WriteAllText(Path.Combine(_webRoot, "avatars", "robot.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
         await _cluster.StartHubAsync(_webRoot);
     }
 
@@ -56,6 +58,23 @@ public sealed class ConsolePageTests : IAsyncLifetime
         using (response)
         {
             Assert.Equal((HttpStatusCode.OK, "console.log(1)"), (status, body));
+        }
+    }
+
+    [Theory]
+    [InlineData("/", "no-cache")]
+    [InlineData("/review", "no-cache")]
+    [InlineData("/index.html", "no-cache")]
+    [InlineData("/avatars/robot.svg", "no-cache")]
+    [InlineData("/assets/app.js", "public, max-age=31536000, immutable")]
+    [InlineData("/assets/page", "no-cache")]
+    public async Task ConsoleFiles_CarryCachePolicy(string path, string cacheControl)
+    {
+        (HttpStatusCode status, _, HttpResponseMessage response) = await GetAsync(path);
+        using (response)
+        {
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.Equal(cacheControl, response.Headers.CacheControl?.ToString());
         }
     }
 

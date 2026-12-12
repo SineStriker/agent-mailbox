@@ -11,6 +11,7 @@ using AgentMailbox.Hub.Storage;
 using AgentMailbox.Protocol;
 using AgentMailbox.Protocol.Transport;
 
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.Primitives;
 
 namespace AgentMailbox.Hub;
@@ -75,7 +76,8 @@ internal static class HubApplication
         ConnectionRegistry sessions = app.Services.GetRequiredService<ConnectionRegistry>();
         app.Lifetime.ApplicationStopping.Register(sessions.AbortAll);
         app.Use(AddSecurityHeaders);
-        app.UseStaticFiles();
+        var consoleFiles = new StaticFileOptions { OnPrepareResponse = SetConsoleCacheHeaders };
+        app.UseStaticFiles(consoleFiles);
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
         app.Map(ProtocolConstants.WebSocketPath, AcceptDaemonAsync);
         app.MapConsoleApi();
@@ -83,7 +85,7 @@ internal static class HubApplication
         // The console is a single-page application. Paths without a file extension that match no
         // endpoint, such as /review, return its index page. ConsoleEndpoints maps unknown API paths
         // to 404, therefore those are never answered with the page.
-        app.MapFallbackToFile("index.html");
+        app.MapFallbackToFile("index.html", consoleFiles);
         return app;
     }
 
@@ -103,6 +105,21 @@ internal static class HubApplication
         headers.XFrameOptions = "DENY";
         headers["Referrer-Policy"] = "no-referrer";
         return next();
+    }
+
+    /// <summary>
+    /// Sets the cache policy of a console file.
+    /// </summary>
+    /// <remarks>
+    /// Files under <c>/assets/</c> carry a content hash in their names and never change, therefore they
+    /// are cached for a year. The index page and every other file are revalidated before each use, so a
+    /// browser loads the page of the current version after the hub is updated.
+    /// </remarks>
+    private static void SetConsoleCacheHeaders(StaticFileResponseContext context)
+    {
+        bool hashed = context.Context.Request.Path.StartsWithSegments("/assets", StringComparison.Ordinal)
+            && !string.Equals(context.File.Name, "index.html", StringComparison.Ordinal);
+        context.Context.Response.Headers.CacheControl = hashed ? "public, max-age=31536000, immutable" : "no-cache";
     }
 
     private static async Task AcceptDaemonAsync(HttpContext context)
