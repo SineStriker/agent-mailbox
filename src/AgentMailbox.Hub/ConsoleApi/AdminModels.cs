@@ -1,6 +1,7 @@
 using System.Text;
 
 using AgentMailbox.Hub.Storage;
+using AgentMailbox.Protocol.Agents;
 using AgentMailbox.Protocol.Messages;
 
 namespace AgentMailbox.Hub.ConsoleApi;
@@ -209,9 +210,12 @@ internal sealed record ThreadView(
 /// An agent in <c>GET /api/agents</c>, see <c>docs/Review.md</c> section 8.5.
 /// </summary>
 /// <param name="Address">The address of the agent.</param>
+/// <param name="Machine">The machine of the agent.</param>
+/// <param name="Online">Whether the machine is connected to the hub.</param>
 /// <param name="Appearance">The appearance of the agent.</param>
-/// <param name="Description">The description that the daemon reported, or <see langword="null"/>.</param>
-internal sealed record AgentEntry(string Address, AgentAppearance Appearance, string? Description);
+/// <param name="Profile">The profile that the daemon reported, or <see langword="null"/> if the agent has none.</param>
+/// <param name="LastActive">The latest time at which the agent sent a message or marked one read, or <see langword="null"/>.</param>
+internal sealed record AgentEntry(string Address, string Machine, bool Online, AgentAppearance Appearance, ReportedAgent? Profile, DateTimeOffset? LastActive);
 
 /// <summary>
 /// The body of <c>PUT /api/agents/{address}</c>.

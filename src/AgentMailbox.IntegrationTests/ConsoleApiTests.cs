@@ -364,7 +364,13 @@ public sealed class ConsoleApiTests : IAsyncLifetime
         ApiResponse invalid = await bob.SendAsync(HttpMethod.Put, "/api/agents/codex@gpu2", """{"display_name":"x","color":8,"icon":null}""");
         ApiResponse thread = await bob.GetAsync($"/api/threads/{root.Id}");
 
-        Assert.Equal(["codex@gpu2"], agents.Json.EnumerateArray().Select(a => a.GetProperty("address").GetString()));
+        JsonElement listed = Assert.Single(agents.Json.EnumerateArray());
+        Assert.Equal(("codex@gpu2", "gpu2"), (listed.GetProperty("address").GetString(), listed.GetProperty("machine").GetString()));
+        Assert.False(listed.TryGetProperty("profile", out _));
+        Assert.True(listed.TryGetProperty("last_active", out _));
+        Assert.Single((await bob.GetAsync("/api/agents?machine=gpu2")).Json.EnumerateArray());
+        Assert.Empty((await bob.GetAsync("/api/agents?machine=ws1")).Json.EnumerateArray());
+        Assert.Equal(HttpStatusCode.BadRequest, (await bob.GetAsync("/api/agents?machine=Not%20Valid")).Status);
         Assert.Equal((HttpStatusCode.OK, "Codex"), (changed.Status, changed.Json.GetProperty("display_name").GetString()));
         Assert.Equal((HttpStatusCode.NotFound, "not_found"), (foreign.Status, foreign.ErrorCode));
         Assert.Equal((HttpStatusCode.BadRequest, "invalid_request"), (invalid.Status, invalid.ErrorCode));

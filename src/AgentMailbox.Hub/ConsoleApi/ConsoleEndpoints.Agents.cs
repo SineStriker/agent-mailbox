@@ -18,23 +18,29 @@ internal static partial class ConsoleEndpoints
     }
 
     /// <summary>
-    /// Returns the agents of the machines that the user owns, or of every machine for an administrator. An agent is
-    /// listed if its daemon reports it or if it has an appearance, which every sender of a stored message has.
+    /// Returns the agents of the machines that the user owns, or of every machine for an administrator, optionally of one
+    /// machine. An agent is listed if its daemon reports it or if it has an appearance, which every sender of a stored
+    /// message has.
     /// </summary>
-    private static IResult ListAgents(HttpContext http, HubStore store, MachineDirectory directory)
+    private static IResult ListAgents(HttpContext http, HubStore store, MachineDirectory directory, ConnectionRegistry registry, string? machine)
     {
-        IEnumerable<string> machines = IsAdmin(http, store)
-            ? store.ListMachineRecords().Select(machine => machine.Id)
-            : store.OwnedMachines(User(http));
-        var descriptions = new SortedDictionary<string, string?>(StringComparer.Ordinal);
-        var allowed = new HashSet<string>(machines, StringComparer.Ordinal);
-        foreach (string machine in allowed)
+        if (machine is not null && !Identifier.IsValid(machine))
         {
-            if (directory.Details(machine) is ({ } info, _))
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "machine is not a valid identifier.");
+        }
+
+        IEnumerable<string> machines = IsAdmin(http, store)
+            ? store.ListMachineRecords().Select(record => record.Id)
+            : store.OwnedMachines(User(http));
+        var allowed = new HashSet<string>(machines.Where(id => machine is null || id == machine), StringComparer.Ordinal);
+        var profiles = new SortedDictionary<string, ReportedAgent?>(StringComparer.Ordinal);
+        foreach (string id in allowed)
+        {
+            if (directory.Details(id) is ({ } info, _))
             {
                 foreach (ReportedAgent agent in info.Agents)
                 {
-                    descriptions[$"{agent.Name}@{machine}"] = agent.Description;
+                    profiles[$"{agent.Name}@{id}"] = agent;
                 }
             }
         }
@@ -43,12 +49,31 @@ internal static partial class ConsoleEndpoints
         {
             if (AgentAddress.TryParse(address) is { } parsed && allowed.Contains(parsed.Machine))
             {
-                descriptions.TryAdd(address, null);
+                profiles.TryAdd(address, null);
             }
         }
 
-        IReadOnlyList<AgentEntry> agents = [.. descriptions.Select(pair => new AgentEntry(pair.Key, store.FindAppearance(pair.Key), pair.Value))];
-        return Results.Json(agents, ConsoleJsonContext.Default.IReadOnlyListAgentEntry);
+        var active = new Dictionary<string, IReadOnlyDictionary<string, DateTimeOffset>>(StringComparer.Ordinal);
+        var agents = new List<AgentEntry>(profiles.Count);
+        foreach ((string address, ReportedAgent? profile) in profiles)
+        {
+            AgentAddress parsed = AgentAddress.Parse(address);
+            if (!active.TryGetValue(parsed.Machine, out IReadOnlyDictionary<string, DateTimeOffset>? times))
+            {
+                times = store.LastActive(parsed.Machine);
+                active[parsed.Machine] = times;
+            }
+
+            agents.Add(new AgentEntry(
+                address,
+                parsed.Machine,
+                registry.Find(parsed.Machine) is not null,
+                store.FindAppearance(address),
+                profile is null ? null : profile with { LastActive = null },
+                times.TryGetValue(parsed.Agent, out DateTimeOffset at) ? at : null));
+        }
+
+        return Results.Json<IReadOnlyList<AgentEntry>>(agents, ConsoleJsonContext.Default.IReadOnlyListAgentEntry);
     }
 
     /// <summary>
