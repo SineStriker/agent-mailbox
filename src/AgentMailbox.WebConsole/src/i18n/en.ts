@@ -189,6 +189,16 @@ export const en = {
     text: 'Text in subject, body or address',
     search: 'Search',
     empty: 'No messages.',
+    threads: 'Conversations',
+    single: 'Messages',
+    count: 'Messages: {count}',
+  },
+  thread: {
+    starter: 'Starter',
+    details: 'Details',
+    missingOriginal: 'Replies to a message that is not shown.',
+    omitted: 'Older messages not shown: {count}.',
+    hidden: 'Messages of this conversation that are not visible to you: {count}.',
   },
   message: {
     back: 'Messages',

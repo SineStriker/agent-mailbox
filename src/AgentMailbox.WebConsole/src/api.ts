@@ -51,6 +51,30 @@ export interface MessageEntry extends MailMessage {
   refs?: unknown[]
 }
 
+/** A conversation in the list of conversations, see docs/Review.md section 8.5. */
+export interface ThreadEntry {
+  thread: string
+  subject: string
+  starter?: string
+  messages: number
+  last_from: string
+  last_avatar: number
+  last_submitted_at: string
+  last_preview: string
+}
+
+/** The visible messages of a conversation, oldest first. */
+export interface ThreadView {
+  thread: string
+  subject: string
+  starter?: string
+  /** The palette index of the avatar of each sender. */
+  avatars: Record<string, number>
+  messages: MessageEntry[]
+  omitted: number
+  hidden: number
+}
+
 export interface MessageQuery {
   machine?: string
   q?: string
@@ -330,6 +354,14 @@ export class ConsoleApi {
 
   message(id: string): Promise<MessageEntry> {
     return this.request<MessageEntry>('GET', `/api/messages/${encodeURIComponent(id)}`)
+  }
+
+  threads(query: MessageQuery = {}): Promise<Page<ThreadEntry>> {
+    return this.request<Page<ThreadEntry>>('GET', '/api/threads' + queryString(query))
+  }
+
+  thread(id: string): Promise<ThreadView> {
+    return this.request<ThreadView>('GET', `/api/threads/${encodeURIComponent(id)}`)
   }
 
   /** Changes the password of the current user. The hub then ends every session of the user. */

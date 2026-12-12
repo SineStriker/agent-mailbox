@@ -3,18 +3,23 @@ import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
-import { api, type MessageEntry } from '../api'
+import { api, type MessageEntry, type ThreadEntry } from '../api'
+import { avatarColor, avatarInitial } from '../avatar'
 import ListPager from '../components/ListPager.vue'
 import { errorText, formatTime } from '../format'
 import { valueLabel } from '../i18n'
 import { lastPage, listQuery, pageOffset, queryText, readPaging } from '../paging'
 
-const filterNames = ['machine', 'q']
+/** The query parameters that a page change keeps: the filters and the view, see docs/Review.md section 8.5. */
+const filterNames = ['machine', 'q', 'view']
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const messages = ref<MessageEntry[]>([])
+const threads = ref<ThreadEntry[]>([])
+/** The view of the list: conversations, the default, or single messages. */
+const view = ref<'threads' | 'messages'>('threads')
 const total = ref(0)
 const machine = ref('')
 const text = ref('')
@@ -25,15 +30,25 @@ async function load() {
   const paging = readPaging(route.query)
   machine.value = queryText(route.query, 'machine')
   text.value = queryText(route.query, 'q')
+  view.value = queryText(route.query, 'view') === 'messages' ? 'messages' : 'threads'
   busy.value = true
   error.value = ''
   try {
-    const page = await api.messages({ machine: machine.value, q: text.value, offset: pageOffset(paging), limit: paging.size })
-    messages.value = page.items
+    const query = { machine: machine.value, q: text.value, offset: pageOffset(paging), limit: paging.size }
+    let page: { total: number }
+    if (view.value === 'threads') {
+      const result = await api.threads(query)
+      threads.value = result.items
+      page = result
+    } else {
+      const result = await api.messages(query)
+      messages.value = result.items
+      page = result
+    }
     total.value = page.total
     // An address past the last page, for example after records were removed, shows the last page.
     if (paging.page > lastPage(page.total, paging.size)) {
-      await router.replace({ query: listQuery({ page: lastPage(page.total, paging.size), size: paging.size }, { machine: machine.value, q: text.value }) })
+      await router.replace({ query: listQuery({ page: lastPage(page.total, paging.size), size: paging.size }, filters()) })
     }
   } catch (e) {
     error.value = errorText(e)
@@ -42,13 +57,23 @@ async function load() {
   }
 }
 
+function filters(): Record<string, string> {
+  return { machine: machine.value, q: text.value, view: view.value === 'messages' ? 'messages' : '' }
+}
+
 /** Applies the filters, which returns to the first page. Searching with unchanged filters reloads the page. */
 async function search() {
-  const query = listQuery({ page: 1, size: readPaging(route.query).size }, { machine: machine.value, q: text.value })
+  const query = listQuery({ page: 1, size: readPaging(route.query).size }, filters())
   const failure = await router.push({ query })
   if (failure) {
     await load()
   }
+}
+
+/** Switches between the conversations and the single messages, keeping the filters and returning to the first page. */
+function switchView(next: string | number | boolean | undefined) {
+  view.value = next === 'messages' ? 'messages' : 'threads'
+  void search()
 }
 
 const statuses = (message: MessageEntry) => [...new Set(message.recipients.map((r) => r.status))]
@@ -63,8 +88,26 @@ watch(() => route.query, load, { immediate: true })
     <el-input v-model="machine" :placeholder="t('common.machine')" :aria-label="t('common.machine')" clearable />
     <el-input v-model="text" :placeholder="t('messages.text')" :aria-label="t('messages.text')" clearable />
     <el-button type="primary" native-type="submit" :loading="busy">{{ t('messages.search') }}</el-button>
+    <el-radio-group :model-value="view" class="view-switch" @change="switchView">
+      <el-radio-button value="threads">{{ t('messages.threads') }}</el-radio-button>
+      <el-radio-button value="messages">{{ t('messages.single') }}</el-radio-button>
+    </el-radio-group>
   </form>
   <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon />
+  <div v-else-if="view === 'threads'" v-loading="busy" class="thread-list">
+    <el-empty v-if="threads.length === 0 && !busy" :description="t('messages.empty')" />
+    <RouterLink v-for="thread in threads" :key="thread.thread" :to="{ name: 'thread', params: { id: thread.thread } }" class="thread-row">
+      <span class="chat-avatar" :style="{ background: avatarColor(thread.last_avatar) }" aria-hidden="true">{{ avatarInitial(thread.last_from) }}</span>
+      <span class="thread-main">
+        <span class="thread-title">
+          <span class="thread-subject">{{ thread.subject }}</span>
+          <span class="thread-count">{{ t('messages.count', { count: thread.messages }) }}</span>
+          <time class="thread-time" :datetime="thread.last_submitted_at">{{ formatTime(thread.last_submitted_at) }}</time>
+        </span>
+        <span class="thread-preview"><strong>{{ thread.last_from }}</strong>: {{ thread.last_preview }}</span>
+      </span>
+    </RouterLink>
+  </div>
   <el-table v-else v-loading="busy" :data="messages" :empty-text="t('messages.empty')">
     <el-table-column :label="t('common.submitted')" width="190">
       <template #default="{ row }">{{ formatTime(row.submitted_at) }}</template>

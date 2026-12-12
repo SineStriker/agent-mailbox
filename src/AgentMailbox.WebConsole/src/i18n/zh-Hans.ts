@@ -190,6 +190,16 @@ export const zhHans: MessageSchema = {
     text: '主题、正文或地址中的文字',
     search: '搜索',
     empty: '没有消息。',
+    threads: '会话',
+    single: '消息',
+    count: '{count} 条消息',
+  },
+  thread: {
+    starter: '楼主',
+    details: '详情',
+    missingOriginal: '回复的原消息未显示。',
+    omitted: '另有 {count} 条较早的消息未显示。',
+    hidden: '另有 {count} 条消息不可见。',
   },
   message: {
     back: '消息',

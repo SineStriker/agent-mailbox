@@ -13,6 +13,7 @@ import LoginView from './views/LoginView.vue'
 import MachineView from './views/MachineView.vue'
 import MessagesView from './views/MessagesView.vue'
 import MessageView from './views/MessageView.vue'
+import ThreadView from './views/ThreadView.vue'
 import OverviewView from './views/OverviewView.vue'
 import RegisterView from './views/RegisterView.vue'
 import ReviewView from './views/ReviewView.vue'
@@ -38,6 +39,7 @@ export const router = createRouter({
         { path: 'machines/:id', name: 'machine', component: MachineView, props: true },
         { path: 'messages', name: 'messages', component: MessagesView },
         { path: 'messages/:id', name: 'message', component: MessageView, props: true },
+        { path: 'threads/:id', name: 'thread', component: ThreadView, props: true },
         { path: 'account', name: 'account', component: AccountView },
         { path: 'admin/users', name: 'admin-users', component: AdminUsersView, meta: { admin: true } },
         { path: 'admin/machines', name: 'admin-machines', component: AdminMachinesView, meta: { admin: true } },

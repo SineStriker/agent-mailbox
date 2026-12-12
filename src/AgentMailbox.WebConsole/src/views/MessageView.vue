@@ -38,7 +38,7 @@ onMounted(async () => {
         <el-descriptions-item :label="t('common.created')">{{ formatTime(message.created_at) }}</el-descriptions-item>
         <el-descriptions-item :label="t('common.submitted')">{{ formatTime(message.submitted_at) }}</el-descriptions-item>
         <el-descriptions-item :label="t('message.id')"><span class="mono">{{ message.id }}</span></el-descriptions-item>
-        <el-descriptions-item :label="t('message.thread')"><span class="mono">{{ message.thread }}</span></el-descriptions-item>
+        <el-descriptions-item :label="t('message.thread')"><RouterLink :to="{ name: 'thread', params: { id: message.thread } }" class="mono">{{ message.thread }}</RouterLink></el-descriptions-item>
         <el-descriptions-item v-if="message.in_reply_to" :label="t('message.inReplyTo')"><span class="mono">{{ message.in_reply_to }}</span></el-descriptions-item>
       </el-descriptions>
       <p class="hint stack">{{ t('message.asSubmitted') }}</p>
