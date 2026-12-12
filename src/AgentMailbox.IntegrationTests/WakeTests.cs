@@ -291,9 +291,12 @@ public sealed class WakeTests : IAsyncLifetime
         _cluster.StartDaemon("gpu2");
         await SendAsync("one");
         await SendAsync("two");
+        // Each message is delivered separately and the order of arrival is not fixed, therefore the test waits for both.
         await TestCluster.WaitUntilAsync(
-            async () => (await _cluster.MailboxAsync("gpu2", "codex", "inbox")).Output.Contains("two", StringComparison.Ordinal),
-            "the messages arrive");
+            async () => (await _cluster.MailboxAsync("gpu2", "codex", "inbox")).Output is { } inbox
+                && inbox.Contains("one", StringComparison.Ordinal)
+                && inbox.Contains("two", StringComparison.Ordinal),
+            "both messages arrive");
 
         CliResult wait = await _cluster.MailboxAsync("gpu2", "codex", "wait");
         Assert.Equal(0, wait.ExitCode);
