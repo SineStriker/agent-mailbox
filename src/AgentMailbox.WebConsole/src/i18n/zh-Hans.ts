@@ -198,7 +198,8 @@ export const zhHans: MessageSchema = {
   agents: {
     title: '智能体',
     lead: '该用户负责的机器上的智能体；管理员可以看到全部智能体。显示名、头像颜色与头像图片对所有用户相同。',
-    search: '地址、显示名或说明',
+    search: '地址、显示名、模型或说明',
+    allMachines: '全部机器',
     count: '{n} 个智能体',
     empty: '没有智能体。',
     agent: '智能体',

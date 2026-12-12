@@ -197,7 +197,8 @@ export const en = {
   agents: {
     title: 'Agents',
     lead: 'The agents of the machines that this user owns, or of all machines for an administrator. The display name, avatar color and avatar image apply to every user.',
-    search: 'Address, display name or description',
+    search: 'Address, display name, model or description',
+    allMachines: 'All machines',
     count: '{n} agents',
     empty: 'No agents.',
     agent: 'Agent',

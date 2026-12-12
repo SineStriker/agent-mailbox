@@ -4,7 +4,8 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 
-import { api, type MachineDetails } from '../api'
+import { api, type AgentAppearance, type AgentEntry, type MachineDetails } from '../api'
+import AgentTable from '../components/AgentTable.vue'
 import { errorText, formatTime } from '../format'
 import { valueLabel } from '../i18n'
 import { queryText } from '../paging'
@@ -18,6 +19,25 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const details = ref<MachineDetails | null>(null)
+/** The agents of the machine, in the list of the agents page, see docs/Review.md section 8.5. */
+const agents = ref<AgentEntry[]>([])
+const agentsLoading = ref(false)
+
+async function loadAgents() {
+  agentsLoading.value = true
+  try {
+    agents.value = await api.agents(props.id)
+  } catch (e) {
+    ElMessage.error(errorText(e))
+  } finally {
+    agentsLoading.value = false
+  }
+}
+
+function agentSaved(address: string, appearance: AgentAppearance) {
+  agents.value = agents.value.map((agent) => (agent.address === address ? { ...agent, appearance } : agent))
+}
+
 const viewers = ref<string[]>([])
 const known = ref<string[]>([])
 const error = ref('')
@@ -35,6 +55,7 @@ function selectTab(name: string | number) {
 async function load() {
   try {
     details.value = await api.machineDetails(props.id)
+    void loadAgents()
     viewers.value = [...details.value.viewers]
   } catch (e) {
     error.value = errorText(e)
@@ -94,33 +115,7 @@ onMounted(load)
           <h2 class="panel-title">{{ t('machine.agents') }}</h2>
           <span class="hint">{{ t('machine.agentsHint', { cmd: 'mailbox agent set' }) }}</span>
         </header>
-        <el-table :data="details.agents" class="data-table" :empty-text="t('machine.noAgents')">
-          <el-table-column :label="t('common.agent')" min-width="140">
-            <template #default="{ row }"><span class="mono">{{ row.name }}@{{ details.id }}</span></template>
-          </el-table-column>
-          <el-table-column :label="t('machine.harness')" min-width="120">
-            <template #default="{ row }">
-              <template v-if="row.harness">{{ row.harness }} <span class="muted">{{ row.harness_version ?? '' }}</span></template>
-              <span v-else class="muted">{{ t('common.none') }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('machine.model')" min-width="120">
-            <template #default="{ row }">
-              <span v-if="row.model" class="chip mono">{{ row.model }}</span>
-              <span v-else class="muted">{{ t('common.none') }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column prop="description" :label="t('machine.description')" min-width="200" show-overflow-tooltip />
-          <el-table-column :label="t('machine.wake')" width="100">
-            <template #default="{ row }">
-              <span v-if="row.wake" class="status status-ok">{{ t('machine.wakeRegistered') }}</span>
-              <span v-else class="muted">{{ t('common.none') }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column :label="t('machine.lastActive')" width="200">
-            <template #default="{ row }"><span class="muted">{{ row.last_active ? formatTime(row.last_active) : t('common.none') }}</span></template>
-          </el-table-column>
-        </el-table>
+        <AgentTable :agents="agents" :loading="agentsLoading" :show-machine="false" :empty-text="t('machine.noAgents')" @saved="agentSaved" />
       </section>
 
       <section class="panel">

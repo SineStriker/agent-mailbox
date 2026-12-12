@@ -63,8 +63,13 @@ export interface AgentAppearance {
 /** An agent of a machine that the user owns, or of any machine for an administrator. */
 export interface AgentEntry {
   address: string
+  machine: string
+  /** Whether the machine of the agent is connected to the hub. */
+  online: boolean
   appearance: AgentAppearance
-  description?: string
+  /** The profile that the daemon reported, absent if the agent has none. */
+  profile?: ReportedAgent
+  last_active?: string
 }
 
 /** A conversation in the list of conversations, see docs/Review.md section 8.5. */
@@ -396,8 +401,8 @@ export class ConsoleApi {
     return this.request<ThreadView>('GET', `/api/threads/${encodeURIComponent(id)}` + queryString(query))
   }
 
-  agents(): Promise<AgentEntry[]> {
-    return this.request<AgentEntry[]>('GET', '/api/agents')
+  agents(machine?: string): Promise<AgentEntry[]> {
+    return this.request<AgentEntry[]>('GET', '/api/agents' + queryString({ machine }))
   }
 
   setAppearance(address: string, appearance: AgentAppearance): Promise<AgentAppearance> {

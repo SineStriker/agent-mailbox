@@ -1467,6 +1467,10 @@ a.chip-link:hover {
   font-weight: 400;
 }
 
+.agent-machine-state {
+  margin-left: 0.5rem;
+}
+
 .agent-name-stacked {
   flex-direction: column;
   gap: 0;
