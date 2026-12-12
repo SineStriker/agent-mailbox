@@ -164,6 +164,7 @@ internal sealed partial class HubStore : IDisposable
                 client TEXT NOT NULL
             );
             """);
+        Execute(ThreadSchema);
 
         // A write that was being executed when the hub stopped has an unknown outcome. It is executed
         // again; its operations carry the expected hashes, therefore a repeated write reports a conflict.
@@ -507,6 +508,7 @@ internal sealed partial class HubStore : IDisposable
         }
 
         IndexMessage(message.Id, message);
+        RecordThreadAndAvatar(message);
     }
 
     private static string SerializeMessage(MailMessage message) =>

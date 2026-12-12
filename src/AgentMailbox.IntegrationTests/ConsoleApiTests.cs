@@ -4,6 +4,9 @@ using System.Text.Json;
 using AgentMailbox.Foundation.Security;
 using AgentMailbox.Hub.Accounts;
 using AgentMailbox.Hub.Review;
+using AgentMailbox.Hub.Storage;
+using AgentMailbox.Protocol.Addressing;
+using AgentMailbox.Protocol.Messages;
 
 namespace AgentMailbox.IntegrationTests;
 
@@ -272,5 +275,70 @@ public sealed class ConsoleApiTests : IAsyncLifetime
         using var http = new HttpClient();
         using HttpResponseMessage raw = await http.GetAsync(new Uri(new Uri(_cluster.HubUrl), "/api/session"), TestContext.Current.CancellationToken);
         Assert.Equal("no-store", raw.Headers.CacheControl?.ToString());
+    }
+
+    private MailMessage Store(string from, string to, string subject, MailMessage? replyTo = null)
+    {
+        string id = MessageId.New();
+        var message = new MailMessage
+        {
+            Id = id,
+            Thread = replyTo?.Thread ?? id,
+            InReplyTo = replyTo?.Id,
+            From = AgentAddress.Parse(from),
+            To = [AgentAddress.Parse(to)],
+            Subject = subject,
+            Body = "**bold** body of " + subject,
+            CreatedAt = DateTimeOffset.UtcNow,
+        };
+        Assert.Equal(InsertOutcome.Inserted, _cluster.HubStore.InsertMessage(message, outboundReview: false));
+        return message;
+    }
+
+    [Fact]
+    public async Task Threads_ListAndShowVisibleMessagesWithStarterAndAvatars()
+    {
+        // bob owns gpu2 only, therefore the message between two agents of ws1 is hidden from him.
+        MailMessage root = Store("claude@ws1", "codex@gpu2", "Benchmark");
+        MailMessage reply = Store("codex@gpu2", "claude@ws1", "Re: Benchmark", root);
+        Store("claude@ws1", "dsh@ws1", "Aside", reply);
+        using var bob = new ConsoleClient(_cluster.HubUrl);
+        Assert.Equal(HttpStatusCode.OK, (await bob.LoginAsync("bob", "password-b")).Status);
+
+        ApiResponse list = await bob.GetAsync("/api/threads");
+        ApiResponse thread = await bob.GetAsync($"/api/threads/{root.Id}");
+
+        Assert.Equal(HttpStatusCode.OK, list.Status);
+        JsonElement item = Assert.Single(list.Json.GetProperty("items").EnumerateArray());
+        Assert.Equal(1, list.Json.GetProperty("total").GetInt32());
+        Assert.Equal((root.Id, "Benchmark", "claude@ws1", 2, "codex@gpu2"), (
+            item.GetProperty("thread").GetString(),
+            item.GetProperty("subject").GetString(),
+            item.GetProperty("starter").GetString(),
+            item.GetProperty("messages").GetInt32(),
+            item.GetProperty("last_from").GetString()));
+        Assert.Equal("**bold** body of Re: Benchmark", item.GetProperty("last_preview").GetString());
+        Assert.InRange(item.GetProperty("last_avatar").GetInt32(), 0, HubStore.AvatarColors - 1);
+
+        Assert.Equal(HttpStatusCode.OK, thread.Status);
+        Assert.Equal([root.Id, reply.Id], thread.Json.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("id").GetString()));
+        Assert.Equal("**bold** body of Benchmark", thread.Json.GetProperty("messages")[0].GetProperty("body").GetString());
+        Assert.Equal((1, 0), (thread.Json.GetProperty("hidden").GetInt32(), thread.Json.GetProperty("omitted").GetInt32()));
+        Assert.Equal(["claude@ws1", "codex@gpu2"], thread.Json.GetProperty("avatars").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Thread_WithoutVisibleMessage_Returns404()
+    {
+        MailMessage aside = Store("claude@ws1", "dsh@ws1", "Aside");
+        using var bob = new ConsoleClient(_cluster.HubUrl);
+        Assert.Equal(HttpStatusCode.OK, (await bob.LoginAsync("bob", "password-b")).Status);
+
+        ApiResponse hidden = await bob.GetAsync($"/api/threads/{aside.Id}");
+
+        Assert.Equal((HttpStatusCode.NotFound, "not_found"), (hidden.Status, hidden.ErrorCode));
+        Assert.Equal(HttpStatusCode.NotFound, (await bob.GetAsync("/api/threads/not-an-id")).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await bob.GetAsync("/api/threads?machine=Not%20Valid")).Status);
+        Assert.Equal(0, (await bob.GetAsync("/api/threads")).Json.GetProperty("total").GetInt32());
     }
 }

@@ -48,6 +48,8 @@ namespace AgentMailbox.Hub.ConsoleApi;
 [JsonSerializable(typeof(IReadOnlyList<AdminMachineEntry>))]
 [JsonSerializable(typeof(MessageEntry))]
 [JsonSerializable(typeof(MessagePage))]
+[JsonSerializable(typeof(ThreadPage))]
+[JsonSerializable(typeof(ThreadView))]
 [JsonSerializable(typeof(AuditPage))]
 [JsonSerializable(typeof(RegisterRequest))]
 [JsonSerializable(typeof(RegistrationStatus))]

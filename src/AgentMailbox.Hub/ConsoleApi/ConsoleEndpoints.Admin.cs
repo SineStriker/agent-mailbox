@@ -32,6 +32,16 @@ internal static partial class ConsoleEndpoints
     /// </summary>
     public const int MaxLimit = 200;
 
+    /// <summary>
+    /// The largest number of messages of a conversation, see <c>docs/Review.md</c> section 8.1.
+    /// </summary>
+    public const int MaxThreadMessages = 500;
+
+    /// <summary>
+    /// The largest number of characters of the body preview in the list of conversations.
+    /// </summary>
+    public const int PreviewLength = 200;
+
     private static void MapAdminApi(RouteGroupBuilder admin)
     {
         admin.AddEndpointFilter(RequireAdminAsync);
@@ -96,6 +106,65 @@ internal static partial class ConsoleEndpoints
         (IReadOnlyList<StoredMessage> items, int total) = store.QueryMessages(visibleTo, machine, string.IsNullOrEmpty(q) ? null : q, skip, count);
         var page = new MessagePage([.. items.Select(message => ToEntry(message, withBody: false))], total);
         return Results.Json(page, ConsoleJsonContext.Default.MessagePage);
+    }
+
+    private static IResult ListThreads(HttpContext http, HubStore store, string? machine, string? q, int? offset, int? limit)
+    {
+        if (machine is not null && !Identifier.IsValid(machine))
+        {
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "machine is not a valid identifier.");
+        }
+
+        if (InvalidPage(offset, limit, out int skip, out int count) is { } invalid)
+        {
+            return invalid;
+        }
+
+        string? visibleTo = IsAdmin(http, store) ? null : User(http);
+        (IReadOnlyList<StoredThreadSummary> items, int total) = store.QueryThreads(visibleTo, machine, string.IsNullOrEmpty(q) ? null : q, skip, count);
+        var page = new ThreadPage([.. items.Select(thread => new ThreadEntry(
+            thread.Thread,
+            thread.Subject,
+            thread.Starter,
+            thread.Messages,
+            thread.Last.Message.From.ToString(),
+            thread.LastAvatar,
+            thread.Last.SubmittedAt,
+            Preview(thread.Last.Message.Body)))], total);
+        return Results.Json(page, ConsoleJsonContext.Default.ThreadPage);
+    }
+
+    private static IResult GetThread(HttpContext http, string id, HubStore store)
+    {
+        StoredThread? thread = MessageId.IsValid(id) ? store.FindThread(id, IsAdmin(http, store) ? null : User(http), MaxThreadMessages) : null;
+        return thread is null
+            ? Error(StatusCodes.Status404NotFound, ErrorCodes.NotFound, $"Conversation {id} does not exist or has no message that involves a machine of this user.")
+            : Results.Json(
+                new ThreadView(
+                    thread.Thread,
+                    thread.Subject,
+                    thread.Starter,
+                    thread.Avatars,
+                    [.. thread.Messages.Select(message => ToEntry(message, withBody: true))],
+                    thread.Omitted,
+                    thread.Hidden),
+                ConsoleJsonContext.Default.ThreadView);
+    }
+
+    /// <summary>
+    /// Returns the beginning of a body for the list of conversations, at most <see cref="PreviewLength"/> characters
+    /// without a split surrogate pair, with line breaks replaced by spaces.
+    /// </summary>
+    internal static string Preview(string body)
+    {
+        string text = body.ReplaceLineEndings(" ").Trim();
+        if (text.Length <= PreviewLength)
+        {
+            return text;
+        }
+
+        int end = char.IsHighSurrogate(text[PreviewLength - 1]) ? PreviewLength - 1 : PreviewLength;
+        return text[..end];
     }
 
     private static IResult GetMessage(HttpContext http, string id, HubStore store)

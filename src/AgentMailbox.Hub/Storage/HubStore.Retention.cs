@@ -106,6 +106,7 @@ internal sealed partial class HubStore
                     DELETE FROM messages WHERE id IN (SELECT id FROM removed_messages);
                     DELETE FROM removed_messages;
                     """);
+                RemoveEmptyThreads();
             }
 
             if (audit)

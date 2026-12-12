@@ -152,6 +152,53 @@ internal sealed record MessageEntry(
     IReadOnlyList<FileReference>? Refs = null);
 
 /// <summary>
+/// A conversation in <c>GET /api/threads</c>, see <c>docs/Review.md</c> section 8.5.
+/// </summary>
+/// <param name="Thread">The thread identifier.</param>
+/// <param name="Subject">The subject of the oldest visible message.</param>
+/// <param name="Starter">The address of the starter, or <see langword="null"/> if it was not recorded.</param>
+/// <param name="Messages">The number of visible messages.</param>
+/// <param name="LastFrom">The sender of the newest visible message.</param>
+/// <param name="LastAvatar">The palette index of the avatar of <paramref name="LastFrom"/>.</param>
+/// <param name="LastSubmittedAt">The submission time of the newest visible message.</param>
+/// <param name="LastPreview">The beginning of the body of the newest visible message.</param>
+internal sealed record ThreadEntry(
+    string Thread,
+    string Subject,
+    string? Starter,
+    int Messages,
+    string LastFrom,
+    int LastAvatar,
+    DateTimeOffset LastSubmittedAt,
+    string LastPreview);
+
+/// <summary>
+/// A page of <c>GET /api/threads</c>.
+/// </summary>
+/// <param name="Items">The conversations of the page, the one with the newest visible message first.</param>
+/// <param name="Total">The number of conversations that match the filters.</param>
+internal sealed record ThreadPage(IReadOnlyList<ThreadEntry> Items, int Total);
+
+/// <summary>
+/// A conversation in <c>GET /api/threads/{id}</c>, see <c>docs/Review.md</c> section 8.5.
+/// </summary>
+/// <param name="Thread">The thread identifier.</param>
+/// <param name="Subject">The subject of the oldest visible message.</param>
+/// <param name="Starter">The address of the starter, or <see langword="null"/> if it was not recorded.</param>
+/// <param name="Avatars">The palette index of the avatar of each sender of <paramref name="Messages"/>.</param>
+/// <param name="Messages">The newest visible messages with their bodies, oldest first.</param>
+/// <param name="Omitted">The number of older visible messages that are not returned.</param>
+/// <param name="Hidden">The number of messages of the conversation that the user cannot see.</param>
+internal sealed record ThreadView(
+    string Thread,
+    string Subject,
+    string? Starter,
+    IReadOnlyDictionary<string, int> Avatars,
+    IReadOnlyList<MessageEntry> Messages,
+    int Omitted,
+    int Hidden);
+
+/// <summary>
 /// The delivery status of one recipient of a message.
 /// </summary>
 internal sealed record RecipientEntry(string Address, string Status, DateTimeOffset UpdatedAt);

@@ -80,6 +80,8 @@ internal static partial class ConsoleEndpoints
         session.MapPut("/machines/{id}/policy", PutPolicyAsync);
         session.MapGet("/messages", ListMessages);
         session.MapGet("/messages/{id}", GetMessage);
+        session.MapGet("/threads", ListThreads);
+        session.MapGet("/threads/{id}", GetThread);
         session.MapPost("/password", ChangePasswordAsync);
         session.MapPut("/profile", PutProfileAsync);
         MapMachineInfoApi(session);
