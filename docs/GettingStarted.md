@@ -95,6 +95,7 @@ mailbox send --to codex@bob-gpu --kind task --subject "Run the benchmark" --body
 mailbox inbox
 mailbox read <消息 ID>
 mailbox reply <消息 ID> --body "Done."
+mailbox reply <消息 ID> --all --to gemini@carol-ws --body "..."   # 回复全部，并将 gemini 加入对话
 mailbox thread <消息 ID>                              # 整个对话
 mailbox sent                                         # 已发消息与投递状态
 ```

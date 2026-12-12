@@ -175,11 +175,15 @@ internal sealed partial class MailboxCommands
             return ExitUsage;
         }
 
-        // The daemon removes the replying agent from the secondary recipients.
-        var to = new List<string> { message.From.ToString() };
-        List<string> cc = parsed.GetValue(CliOptions.All)
-            ? message.AllRecipients().Where(r => r != message.From).Select(r => r.ToString()).ToList()
+        // The reply goes to the sender, to the recipients of the original message with --all, and to the recipients given with
+        // --to and --cc, which adds agents to the thread. An address appears once, as a primary recipient if given as one. The
+        // daemon removes the replying agent from the secondary recipients.
+        List<string> to = [message.From.ToString(), .. Recipients(parsed.GetValue(CliOptions.ReplyTo))];
+        to = [.. to.Distinct(StringComparer.Ordinal)];
+        IEnumerable<string> others = parsed.GetValue(CliOptions.All)
+            ? message.AllRecipients().Where(r => r != message.From).Select(r => r.ToString())
             : [];
+        List<string> cc = [.. others.Concat(Recipients(parsed.GetValue(CliOptions.Cc))).Distinct(StringComparer.Ordinal).Except(to, StringComparer.Ordinal)];
 
         string subject = parsed.GetValue(CliOptions.Subject)
             ?? (message.Subject.StartsWith("Re: ", StringComparison.Ordinal) ? message.Subject : $"Re: {message.Subject}");

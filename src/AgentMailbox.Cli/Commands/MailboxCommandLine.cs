@@ -116,7 +116,7 @@ internal static class MailboxCommandLine
         root.Add(Leaf("inbox", "List unread messages", static (c, client, p, agent, ct) => c.InboxAsync(client, p, agent, ct), true, All));
         root.Add(Leaf("read", "Print a message and mark it read", static (c, client, p, agent, ct) => c.ReadAsync(client, p, agent, ct), true, MessageId));
         root.Add(Leaf("reply", "Reply to a message", static (c, client, p, agent, ct) => c.ReplyAsync(client, p, agent, ct), true,
-            MessageId, All, Kind, Subject, Body, BodyFile));
+            MessageId, All, ReplyTo, Cc, Kind, Subject, Body, BodyFile));
         root.Add(Leaf("thread", "Print the messages of a thread that this agent received or sent, oldest first, and mark them read",
             static (c, client, p, agent, ct) => c.ThreadAsync(client, p, agent, ct), true, MessageId, Limit));
         root.Add(Leaf("sent", "List sent messages and their delivery", static (c, client, p, agent, ct) => c.SentAsync(client, p, agent, ct), true, Limit));

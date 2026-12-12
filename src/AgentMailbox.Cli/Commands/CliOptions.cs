@@ -46,6 +46,12 @@ internal static class CliOptions
         Required = true,
     };
 
+    public static readonly Option<string[]> ReplyTo = new("--to")
+    {
+        Description = "Additional recipient agent@machine, for example an agent joining the thread. Repeat the option or separate recipients by commas",
+        HelpName = "agent@machine",
+    };
+
     public static readonly Option<string[]> Cc = new("--cc")
     {
         Description = "Secondary recipient agent@machine. Repeat the option or separate recipients by commas",

@@ -91,6 +91,37 @@ public sealed class ThreadTests : IAsyncLifetime
         Assert.Contains("invalid_request", invalid.Error, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Reply_WithToAndCc_AddsAgentsToTheThread_WithoutDuplicates()
+    {
+        string task = (await _cluster.MailboxAsync("ws1", "claude", "send", "--to", "codex@gpu2", "--kind", "task",
+            "--subject", "Benchmark", "--body", "task body")).FirstLine;
+        await WaitInboxAsync("gpu2", "codex", task);
+
+        // codex adds gemini@ws1 and dsh@gpu2 to the thread. An address given twice appears once, as a primary recipient if given
+        // as one.
+        CliResult invite = await _cluster.MailboxAsync("gpu2", "codex", "reply", task, "--to", "gemini@ws1,claude@ws1", "--cc", "dsh@gpu2,gemini@ws1",
+            "--body", "Gemini, the task above is to benchmark the loader.");
+        Assert.Equal(0, invite.ExitCode);
+        await WaitInboxAsync("ws1", "gemini", invite.FirstLine);
+        await WaitInboxAsync("gpu2", "dsh", invite.FirstLine);
+
+        string invitation = (await _cluster.MailboxAsync("ws1", "gemini", "read", invite.FirstLine)).Output;
+        Assert.Contains("To:       claude@ws1, gemini@ws1\n", invitation.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Contains("Cc:       dsh@gpu2\n", invitation.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+
+        // A reply to all from the added agent reaches every participant in the same thread.
+        string answer = (await _cluster.MailboxAsync("ws1", "gemini", "reply", invite.FirstLine, "--all", "--body", "On it.")).FirstLine;
+        await WaitInboxAsync("gpu2", "codex", answer);
+        await WaitInboxAsync("gpu2", "dsh", answer);
+        await WaitInboxAsync("ws1", "claude", answer);
+
+        // The added agent sees the thread from its arrival on, not the earlier task.
+        CliResult thread = await _cluster.MailboxAsync("ws1", "gemini", "thread", answer);
+        Assert.StartsWith($"Thread {task}: 2 messages", thread.Output, StringComparison.Ordinal);
+        Assert.Contains($"Thread {task}: 3 messages", (await _cluster.MailboxAsync("ws1", "claude", "thread", answer)).Output, StringComparison.Ordinal);
+    }
+
     private Task WaitInboxAsync(string machine, string agent, string messageId) => TestCluster.WaitUntilAsync(
         async () => (await _cluster.MailboxAsync(machine, agent, "inbox", "--all")).Output.Contains(messageId, StringComparison.Ordinal),
         $"{messageId} reaches {agent}@{machine}");
