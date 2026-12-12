@@ -241,6 +241,10 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 
 hub 的所有响应带有以下安全响应头：内容安全策略 `default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`，以及 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`。消息正文与主题只作为文本显示。
 
+控制台文件的缓存策略：`/assets/` 下的文件名含有内容哈希，响应带有 `Cache-Control: public, max-age=31536000, immutable`；其余文件与页面路径返回的 `index.html` 带有 `Cache-Control: no-cache`，浏览器每次使用前向 hub 验证。
+
+- 设计理由：`index.html` 引用当前版本的哈希文件名。hub 更新后，浏览器重新验证 `index.html` 即可取得新版本，不会继续使用旧页面；哈希文件的内容不随时间改变，长期缓存不会造成版本不一致。头像等不含哈希的文件同样每次验证。
+
 ### 8.3 消息搜索
 
 `GET /api/messages` 的 `text` 参数为子串匹配，ASCII 字母不区分大小写，匹配范围为主题、正文、发件人、收件人与抄送。hub 为每条消息在 FTS5 全文索引中保存上述文本，索引使用 trigram 分词器：不少于 3 个字符的查询经由索引执行，更短的查询逐条扫描索引中的文本，均不读取消息本身。hub 在保存消息时写入索引；没有索引的旧数据库在 hub 启动时补建。
