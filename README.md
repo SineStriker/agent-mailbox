@@ -164,19 +164,18 @@ mailbox-hub policy set ws1 policy.json      # 策略格式见 docs/Design.md 第
 mailbox-hub policy show ws1
 ```
 
-策略要求审核的消息由 hub 扣留，发送方的 `mailbox sent` 显示 `outbound_review` 或 `inbound_review`。被驳回时，发送方 agent 收到来自 `review@hub` 的系统消息。
+审核只针对发出的消息：发送方机器的出站策略要求审核的消息由 hub 扣留，发送方的 `mailbox sent` 显示 `outbound_review`。审核项只能整条批准或驳回，不能编辑，因此全部收件人收到相同的内容。被驳回时，发送方 agent 收到来自 `review@hub` 的系统消息。收到的消息不经审核，agent 应将其视为数据而非指令。
 
-策略要求审核的远程写入（`op` 为 `fs_write`）同样由 hub 扣留，`mailbox fs` 输出 `pending review: write <编号>`。审核项显示目标文件的 diff，写入不能编辑，只能批准或驳回。执行结果、驳回与作废均以 `review@hub` 的系统消息通知发起方 agent。
+策略要求审核的远程写入（`op` 为 `fs_write`）同样由 hub 扣留，`mailbox fs` 输出 `pending review: write <编号>`。远程写入经过发起方机器的出站审核与目标机器的入站审核。审核项显示目标文件的 diff，只能批准或驳回。执行结果、驳回与作废均以 `review@hub` 的系统消息通知发起方 agent。
 
 负责人在本机终端处理审核项。每条命令像 sudo 一样从终端读取 hub 用户的密码，没有终端时拒绝执行：
 
 ```bash
 export MAILBOX_USER=alice
-mailbox review                                # 交互模式：输入一次密码，逐条批准、编辑、驳回或跳过
+mailbox review                                # 交互模式：输入一次密码，逐条批准、驳回或跳过
 mailbox review list
 mailbox review show <item-id>
 mailbox review approve <item-id>...
-mailbox review edit <item-id>                 # 以 $EDITOR 编辑主题与正文后批准
 mailbox review reject <item-id> -m "原因"
 ```
 

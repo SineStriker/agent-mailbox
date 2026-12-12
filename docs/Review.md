@@ -37,37 +37,31 @@ mailbox-hub policy set ws1 policy.json  # 文件为 - 时从标准输入读取
 - 策略的格式见 `docs/Design.md` 第 7.2 节。未设置策略的机器，出站与入站的默认值均为 `auto`。
 - 规则的 `match` 中列出的所有字段都必须匹配，即各字段之间为「与」关系。字段值按字符串精确比较。`match` 为空的规则匹配所有请求。
 - `match` 中出现未知字段，或 `policy` 不是 `auto` 与 `review` 之一时，`policy set` 拒绝整个策略。
-- `to_agent` 的匹配方式：
-  - 出站审核：消息的任一收件人（`to` 与 `cc`）的 agent 名称等于该值即匹配。
-  - 入站审核：该机器上的任一收件人的 agent 名称等于该值即匹配。
-- `op` 在 M2 中只取 `message`，`fs_write` 随 M4 实现。
+- `to_agent` 只用于出站规则：消息的任一收件人（`to` 与 `cc`）的 agent 名称等于该值即匹配。
+- 入站策略只适用于远程写入。入站规则中出现 `to_agent` 或 `kind`，或 `op` 不是 `fs_write` 时，`policy set` 拒绝整个策略。
 
 ## 4. 投递状态机
 
 每个收件人的状态如下，与 `docs/Design.md` 第 5.2 节一致：
 
 ```
-submitted ─▶ outbound_review ─▶ routed ─▶ inbound_review ─▶ delivered ─▶ read
-                  │                             │
-                  └────────── rejected ◄────────┘
+submitted ─▶ outbound_review ─▶ routed ─▶ delivered ─▶ read
+                  │
+                  └──▶ rejected
 ```
 
 - `submitted` 只存在于 hub 处理提交的事务之内。提交的事务中即完成出站策略判定，因此存储中的收件人状态为 `outbound_review` 或 `routed` 之后的状态。
 - **出站审核以消息为单位**：一条消息产生一个出站审核项，由发送方机器的负责人处理，结果作用于全部收件人。
-- **入站审核以「消息 × 收件机器」为单位**：消息通过出站审核后，hub 对每台收件机器分别判定入站策略。需要审核时，为该机器产生一个入站审核项，结果只作用于该机器上的收件人。
+- 消息不经过入站审核。
 - `routed` 表示消息等待投递给收件机器的 daemon。daemon 确认后变为 `delivered`。
 - 每次状态变化都以 `msg.receipt` 回传给发送方。新增状态改变了帧的取值范围，因此协议版本升至 2。
 
 ## 5. 审核项
 
-- 审核项记录：ID（ULID）、消息 ID、阶段（`outbound` 或 `inbound`）、审核机器、状态（`pending`、`approved`、`rejected`）、待审内容、处理人、处理时间、驳回意见。
-- **批准、编辑后批准与驳回都以条件更新实现**，只有状态仍为 `pending` 时生效。控制台与终端审核命令同时处理同一审核项时，只有先到的操作生效，后到的操作返回「已被处理」。
+- 审核项记录：ID（ULID）、消息 ID、阶段（`outbound` 或 `inbound`，消息只有 `outbound`）、审核机器、状态（`pending`、`approved`、`rejected`）、待审内容、处理人、处理时间、驳回意见。
+- **批准与驳回都以条件更新实现**，只有状态仍为 `pending` 时生效。控制台与终端审核命令同时处理同一审核项时，只有先到的操作生效，后到的操作返回「已被处理」。
 - hub 执行每个审核操作之前，确认操作者是该审核项所属机器的负责人。
-- **编辑**只允许修改 `subject` 与 `body`，不允许修改收件人、类型与引用。编辑后的消息重新经过 `MessageValidator` 校验，消息 ID 不变。
-  - 出站审核的编辑作用于全部收件机器。
-  - 入站审核的编辑只作用于该机器收到的副本。
-  - hub 保存提交时的原始消息，用于判断重复提交；每台收件机器实际收到的内容另行保存为该机器的副本。
-  - 发送方 agent 不会收到编辑通知。审核项保留编辑前后的内容，供负责人查阅。
+- 审核项只能批准或驳回，不能编辑，理由见 `docs/Design.md` 7.1 节。批准的消息以提交时的内容投递给全部收件人。
 
 ## 6. 驳回通知
 
@@ -75,7 +69,6 @@ submitted ─▶ outbound_review ─▶ routed ─▶ inbound_review ─▶ deli
 - 系统消息的发件人为 `review@hub`。机器标识符 `hub` 为保留值，`mailbox-hub machine add hub` 被拒绝。
 - 系统消息与原消息位于同一会话，`in_reply_to` 为原消息 ID，类型为 `message`，主题为 `Rejected: <原主题>`，正文包括审核阶段、审核机器、处理人与驳回意见。
 - 系统消息不经过审核，直接进入 `routed` 状态。
-- 入站驳回只影响被驳回机器上的收件人，其他机器上的收件人照常投递。
 
 ## 7. 终端审核命令
 
@@ -86,18 +79,15 @@ mailbox review                            # 交互模式：输入一次密码，
 mailbox review list                       # 列出本机的待审项
 mailbox review show <item-id>             # 显示待审消息全文
 mailbox review approve <item-id>...       # 批准，可一次批准多项
-mailbox review approve <item-id> --subject <text> --body-file <file|->  # 编辑后批准
-mailbox review edit <item-id>             # 以 $VISUAL 或 $EDITOR 编辑后批准
 mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comment 的简写
 ```
 
 - **身份验证方式与 sudo 相同**：每条命令启动时从终端读取 hub 用户的密码，不回显。标准输入不是终端时，命令拒绝执行并退出，不向 hub 发出请求。命令不提供以参数、环境变量或管道传入密码的方式。
-- **交互模式**：读取一次密码后，逐条显示待审项的全文，并询问 `a` 批准、`e` 以编辑器编辑后批准、`r` 填写意见后驳回、`s` 跳过、`q` 退出。处理完一轮后重新获取列表，显示期间新到达的审核项，不再显示已跳过的审核项与已在其他入口处理的审核项。没有未处理的审核项、负责人退出，或连续 15 分钟没有输入时，进程结束，密码随之消失。审核项已被其他入口处理时，提示后继续下一项；密码错误、被锁定或 hub 不可用时立即退出。交互模式不支持 `--json`。
+- **交互模式**：读取一次密码后，逐条显示待审项的全文，并询问 `a` 批准、`r` 填写意见后驳回、`s` 跳过、`q` 退出。处理完一轮后重新获取列表，显示期间新到达的审核项，不再显示已跳过的审核项与已在其他入口处理的审核项。没有未处理的审核项、负责人退出，或连续 15 分钟没有输入时，进程结束，密码随之消失。审核项已被其他入口处理时，提示后继续下一项；密码错误、被锁定或 hub 不可用时立即退出。交互模式不支持 `--json`。
 - 用户名取自 `--user`，其次为环境变量 `MAILBOX_USER`，最后为当前登录名。
 - **不设审核会话**：密码只保存在该命令进程的内存中，随每个请求经本机 daemon 发送给 hub，由 hub 逐个请求验证。进程退出后不留下任何凭证，因此不存在会话超时问题。一条命令处理多个审核项时只读取一次密码；验证失败或被锁定时停止处理其余审核项。交互模式同理，只是同一进程会持续到负责人退出或闲置超时。
-- **作用范围限于本机**：经某台机器的 daemon 发出的请求只能查看和处理该机器的审核项，即本机发出消息的出站审核项与发往本机消息的入站审核项。同时负责多台机器的用户在其他机器上运行命令，或使用控制台，处理其他机器的审核项。
-- 查看待审内容同样需要密码。入站审核的目的之一是阻止可疑内容到达 agent，因此待审消息的正文不向未验证的调用方展示。
-- `edit` 将主题与正文写入权限为 `0600` 的临时文件，格式为首行 `Subject: <主题>`、一个空行、其后为正文。编辑器正常退出后解析该文件；格式不符、内容未改或编辑器失败时不批准，临时文件随即删除。
+- **作用范围限于本机**：经某台机器的 daemon 发出的请求只能查看和处理该机器的审核项，即本机发出的消息与远程写入的出站审核项，以及其他机器对本机文件写入的入站审核项。同时负责多台机器的用户在其他机器上运行命令，或使用控制台，处理其他机器的审核项。
+- 查看待审内容同样需要密码。入站写入的审核项含有本机文件的预览，审核项只对负责人展示。
 - agent 可以运行这些命令，但没有终端时无法输入密码。agent 若以 computer use 等方式操作终端，仍需要知道负责人的密码，与 sudo 相同。系统不提供审核免密，理由见 `docs/Design.md` 第 7.3 节。
 
 ### 7.1 帧
@@ -107,10 +97,10 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | 方向 | 帧类型 | 内容 |
 |---|---|---|
 | daemon → hub | `review.list` | `request_id`、`user`、`password` |
-| daemon → hub | `review.action` | `request_id`、`user`、`password`、`item_id`、`action`（`approve` 或 `reject`），以及批准时可选的 `subject`、`body`，驳回时可选的 `comment` |
+| daemon → hub | `review.action` | `request_id`、`user`、`password`、`item_id`、`action`（`approve` 或 `reject`），以及驳回时可选的 `comment`。帧中出现 `subject` 或 `body` 时，hub 以 `invalid_request` 拒绝 |
 | hub → daemon | `review.response` | `request_id`，成功时列表请求附带 `entries`，失败时附带 `error` 与 `detail` |
 
-错误码：`unauthorized`（用户名或密码错误）、`rate_limited`（已锁定）、`not_found`（审核项不存在、不在本机，或用户不是负责人，三者不作区分）、`already_decided`（已被处理）、`invalid_request`（编辑或意见违反限制）。
+错误码：`unauthorized`（用户名或密码错误）、`rate_limited`（已锁定）、`not_found`（审核项不存在、不在本机，或用户不是负责人，三者不作区分）、`already_decided`（已被处理）、`invalid_request`（请求格式错误或意见违反限制）。
 
 包含密码的帧与本地请求在 `ToString()` 中省略密码，防止密码经日志泄漏。
 
@@ -127,7 +117,7 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `POST /api/sessions/{id}/remove` | 无，结束当前用户的一个会话 | 204 |
 | `GET /api/session` | 当前用户、其显示名称、负责的机器、角色（`role`）与是否为管理员（`admin`，`root` 与 `admin` 均为 true） | 200 |
 | `GET /api/review/items` | 当前用户负责的所有机器的待审项，格式与 `review.response` 的 `entries` 相同 | 200 |
-| `POST /api/review/items/{id}/approve` | 可选 `{"subject", "body"}`，二者均省略时按原内容批准 | 204 |
+| `POST /api/review/items/{id}/approve` | 无请求体，按提交时的内容批准 | 204 |
 | `POST /api/review/items/{id}/reject` | 可选 `{"comment"}` | 204 |
 | `GET /api/machines` | 当前用户负责的机器，含 `online` 与 `pending_reviews` | 200 |
 | `GET /api/machines/{id}/policy` | 该机器的策略；未设置时返回全部为 `auto` 的策略 | 200 |
@@ -141,7 +131,7 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
   - **会话列表**：账户页列出当前用户的全部会话，可以结束其中任何一个。会话的 `id` 为令牌哈希的前 16 个十六进制字符，不能用于登录。
 - **跨站请求伪造**：`GET` 以外的请求必须带有请求头 `X-Mailbox-Console`，否则返回 403 与 `csrf`，登录请求同样如此。跨站页面添加自定义请求头需要经过 CORS 预检，而 hub 不批准任何预检，因此该检查不依赖 cookie 的 `SameSite` 属性。
 - **登录失败锁定**与终端审核命令共用一套计数，见第 2 节。错误码为 `unauthorized`（401）与 `rate_limited`（429）。
-- **负责人校验**：审核项与策略只对负责人可见。不存在、不属于该用户的机器与审核项一律返回 404 与 `not_found`。已被处理的审核项返回 409 与 `already_decided`；编辑违反限制、请求体格式错误或含有未知字段时返回 400 与 `invalid_request`。编辑请求只接受 `subject` 与 `body`，含有其他字段的请求被拒绝。
+- **负责人校验**：审核项与策略只对负责人可见。不存在、不属于该用户的机器与审核项一律返回 404 与 `not_found`。已被处理的审核项返回 409 与 `already_decided`；请求体格式错误或含有未知字段时返回 400 与 `invalid_request`，批准请求带有请求体时同样如此。
 - 与终端审核命令不同，控制台可以处理当前用户负责的所有机器的审核项。
 - 所有 API 响应带有 `Cache-Control: no-store`。请求体不超过 4 MiB。`/api` 下未定义的路径返回 404 与 `not_found`。
 
@@ -230,8 +220,8 @@ mailbox review reject <item-id>... [--comment <text>]   # 驳回，-m 为 --comm
 | `/login` | 登录。登录后返回 `next` 参数指定的页面，该参数只接受本站路径，默认为 `/console`。可注册时显示注册页的链接 |
 | `/register` | 注册。hub 尚无用户时说明注册者将成为 `root` |
 | `/console` | 当前用户负责的机器、在线状态与待审数量 |
-| `/console/review` | 审核队列：查看、批准、编辑后批准、驳回。未在编辑或驳回时每 10 秒刷新 |
-| `/console/machines/<机器>?tab=policy` | 以表单查看与修改该机器的策略：出站与入站各一张有序规则表，每条规则以下拉框或输入框设置匹配条件与处理方式，可上移、下移与删除，另有无规则匹配时的默认处理。页面可切换为 JSON 编辑，两种视图编辑同一份策略；无法以表单显示的 JSON 不能切回表单。保存时提交完整的策略 JSON，由 hub 校验 |
+| `/console/review` | 审核队列：查看、批准、驳回。未在填写驳回意见时每 10 秒刷新 |
+| `/console/machines/<机器>?tab=policy` | 以表单查看与修改该机器的策略：出站规则与远程写入的入站规则各一张有序规则表，每条规则以下拉框或输入框设置匹配条件与处理方式，可上移、下移与删除，另有无规则匹配时的默认处理。页面可切换为 JSON 编辑，两种视图编辑同一份策略；无法以表单显示的 JSON 不能切回表单。保存时提交完整的策略 JSON，由 hub 校验 |
 | `/console/machines/<机器>` | 机器详情，分为"资料""审核策略""可见范围"三个标签页，当前标签页保存在 `tab` 查询参数中。"资料"为该机器上报的 agent 资料与 root；"审核策略"见下一行，只对负责人显示；"可见范围"以可增删的列表编辑授权可见的机器，输入时提示已知的机器。概览、全部机器与审核队列中的机器名均链接到此页。`/console/policy/<机器>` 重定向到"审核策略"标签页 |
 | `/console/messages` | 可见消息的列表，可按机器与关键词筛选，分页显示 |
 | `/console/messages/<ID>` | 单条消息与各收件人的状态 |

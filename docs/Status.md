@@ -13,7 +13,7 @@ M1（基本收发）、M2（审核）、M3（只读文件操作）、M4（写入
 | 消息收发、离线排队与补发、投递与已读回执 | 已实现 | `docs/Design.md` 第 5 节 |
 | 线程查看 `mailbox thread` | 已实现 | `docs/Design.md` 5.4 节 |
 | 消息文件导出 | 已实现，格式见下文 | `docs/Design.md` 5.3 节 |
-| 出站与入站审核、终端审核命令 | 已实现 | `docs/Review.md` |
+| 消息的出站审核、远程写入的出站与入站审核、终端审核命令 | 已实现 | `docs/Review.md` |
 | 只读与写入文件操作、`fs sync`、写入的审核 | 已实现 | `docs/FileTool.md` |
 | 唤醒、`mailbox wait`、唤醒失败通知 | 已实现 | `docs/Design.md` 第 9 节，`docs/AgentWake.md` |
 | 以 JSON 文件登记唤醒命令（`wake set --file`） | 已实现 | `docs/Design.md` 9.1 节 |

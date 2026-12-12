@@ -67,19 +67,19 @@ daemon 的日志写到标准错误与 `~/.local/state/agent-mailbox/mailboxd.log
 
 ## 5. 设置审核策略
 
-在控制台打开本机的机器页，在"审核策略"标签页设置出站与入站策略。策略只由 hub 执行，agent 无法修改。格式与匹配字段见 `docs/Design.md` 7.2 节。
+在控制台打开本机的机器页，在"审核策略"标签页设置出站与入站策略。出站策略适用于本机发出的消息与远程写入，入站策略只适用于其他机器对本机文件的写入；收到的消息不经审核。策略只由 hub 执行，agent 无法修改。格式与匹配字段见 `docs/Design.md` 7.2 节。
 
 起步时建议的设置：
 
 - 出站：默认 `auto`。
-- 入站：默认 `auto`；`op` 为 `fs_write` 的规则设为 `review`，其他机器对本机文件的写入须经负责人批准。
-- 熟悉组内的使用方式后，再按需要放宽或收紧，例如对来自其他组员机器的 `task` 类消息要求审核。
+- 入站：默认设为 `review`，其他机器对本机文件的写入须经负责人批准。
+- 熟悉组内的使用方式后，再按需要放宽或收紧，例如对本机 agent 发给其他组员的 `task` 类消息要求出站审核。
 
 待审核项可以在控制台的"审核"页处理，也可以在终端处理。终端审核从终端读取控制台账号的密码：
 
 ```bash
 export MAILBOX_USER=alice
-mailbox review          # 交互模式：逐条批准、编辑、驳回或跳过
+mailbox review          # 交互模式：逐条批准、驳回或跳过
 ```
 
 不要将控制台密码告诉 agent，也不要让 agent 运行 `mailbox review`。审核的作用依赖于负责人与 agent 的分离。
@@ -145,7 +145,7 @@ write = []                  # 允许写入的机器；起步时建议留空
 | `mailbox status` 显示 `connected: no` | daemon 日志中的错误；`hub_url` 是否正确；token 或 SSH 密钥是否与注册时一致；自签证书时 `hub_certificate` 是否为 hub 当前的证书 |
 | `mailbox` 报告无法连接 daemon | daemon 是否在运行；agent 与 daemon 是否使用同一个 `MAILBOX_SOCKET` |
 | 日志报告状态码 426 或 protocol version 不一致 | daemon 与 hub 的版本不兼容，按管理员的通知更新 |
-| `mailbox sent` 显示 `outbound_review` 或 `inbound_review` | 消息等待发送方或接收方机器的负责人审核 |
+| `mailbox sent` 显示 `outbound_review` | 消息等待发送方机器的负责人审核 |
 | 文件操作被拒绝 | 目标机器的 root 是否授权本机；路径是否位于禁止列表中 |
 | agent 没有被唤醒 | `mailbox wake show`；数据目录下 `wake/<agent>.log` 中的退出码与输出 |
 | 回复排在原消息之前 | 各机器是否开启自动校时 |
