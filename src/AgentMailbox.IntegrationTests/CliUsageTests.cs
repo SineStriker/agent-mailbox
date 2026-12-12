@@ -85,6 +85,7 @@ public sealed class CliUsageTests : IAsyncLifetime
     [InlineData("--as", "claude", "send", "--to", "codex@gpu2", "--subject", "s", "--kind", "bogus")]
     [InlineData("--as", "claude", "send", "--to", "codex@gpu2", "--subject", "s", "--body", "b", "--body-file", "f")]
     [InlineData("--as", "claude", "read")]
+    [InlineData("--as", "claude", "reply", "01J0000000000000000000000A", "--all", "--sender-only", "--body", "b")]
     [InlineData("--as", "claude", "read", "a", "b")]
     [InlineData("--as", "claude", "sent", "--limit", "x")]
     [InlineData("--as", "claude", "fs", "tree", ":repo", "--depth", "0")]

@@ -80,7 +80,12 @@ internal static class CliOptions
 
     public static readonly Option<bool> All = new("--all")
     {
-        Description = "inbox: include read messages. reply: reply to all recipients",
+        Description = "inbox: include read messages. reply: reply to the sender and every recipient, which is the default",
+    };
+
+    public static readonly Option<bool> SenderOnly = new("--sender-only")
+    {
+        Description = "Reply to the sender of the message only. Start a new thread with send for a private conversation",
     };
 
     public static readonly Option<int> Limit = CreateLimit();

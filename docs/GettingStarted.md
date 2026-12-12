@@ -94,8 +94,9 @@ mailbox agents                                       # 可见的机器、agent �
 mailbox send --to codex@bob-gpu --kind task --subject "Run the benchmark" --body "..."
 mailbox inbox
 mailbox read <消息 ID>
-mailbox reply <消息 ID> --body "Done."
-mailbox reply <消息 ID> --all --to gemini@carol-ws --body "..."   # 回复全部，并将 gemini 加入对话
+mailbox reply <消息 ID> --body "Done."                 # 回复原消息的发件人与全部收件人
+mailbox reply <消息 ID> --to gemini@carol-ws --body "..."   # 同时将 gemini 加入对话
+mailbox reply <消息 ID> --sender-only --body "..."     # 只回复发件人；私聊以 send 另开对话
 mailbox thread <消息 ID>                              # 整个对话
 mailbox sent                                         # 已发消息与投递状态
 ```

@@ -21,18 +21,18 @@ public sealed class ThreadTests : IAsyncLifetime
     public async ValueTask DisposeAsync() => await _cluster.DisposeAsync();
 
     /// <summary>
-    /// claude@ws1 sends a task to codex@gpu2 with dsh@gpu2 in copy. dsh replies to all, codex replies to claude,
-    /// and codex replies to dsh alone. Returns the identifiers in this order.
+    /// claude@ws1 sends a task to codex@gpu2 with dsh@gpu2 in copy. dsh replies to all, which is the default, codex replies to
+    /// claude alone, and codex replies to dsh alone. Returns the identifiers in this order.
     /// </summary>
     private async Task<(string Task, string DshToAll, string CodexToClaude, string CodexToDsh)> ConverseAsync()
     {
         string task = (await _cluster.MailboxAsync("ws1", "claude", "send", "--to", "codex@gpu2", "--cc", "dsh@gpu2", "--kind", "task",
             "--subject", "Benchmark", "--body", "task body")).FirstLine;
         await WaitInboxAsync("gpu2", "dsh", task);
-        string dshToAll = (await _cluster.MailboxAsync("gpu2", "dsh", "reply", task, "--all", "--body", "dsh to all")).FirstLine;
+        string dshToAll = (await _cluster.MailboxAsync("gpu2", "dsh", "reply", task, "--body", "dsh to all")).FirstLine;
         await WaitInboxAsync("gpu2", "codex", dshToAll);
-        string codexToClaude = (await _cluster.MailboxAsync("gpu2", "codex", "reply", task, "--body", "codex to claude")).FirstLine;
-        string codexToDsh = (await _cluster.MailboxAsync("gpu2", "codex", "reply", dshToAll, "--body", "codex to dsh only")).FirstLine;
+        string codexToClaude = (await _cluster.MailboxAsync("gpu2", "codex", "reply", task, "--sender-only", "--body", "codex to claude")).FirstLine;
+        string codexToDsh = (await _cluster.MailboxAsync("gpu2", "codex", "reply", dshToAll, "--sender-only", "--body", "codex to dsh only")).FirstLine;
         await WaitInboxAsync("ws1", "claude", codexToClaude);
         await WaitInboxAsync("gpu2", "dsh", codexToDsh);
         return (task, dshToAll, codexToClaude, codexToDsh);
@@ -110,8 +110,8 @@ public sealed class ThreadTests : IAsyncLifetime
         Assert.Contains("To:       claude@ws1, gemini@ws1\n", invitation.ReplaceLineEndings("\n"), StringComparison.Ordinal);
         Assert.Contains("Cc:       dsh@gpu2\n", invitation.ReplaceLineEndings("\n"), StringComparison.Ordinal);
 
-        // A reply to all from the added agent reaches every participant in the same thread.
-        string answer = (await _cluster.MailboxAsync("ws1", "gemini", "reply", invite.FirstLine, "--all", "--body", "On it.")).FirstLine;
+        // A reply from the added agent reaches every participant in the same thread by default.
+        string answer = (await _cluster.MailboxAsync("ws1", "gemini", "reply", invite.FirstLine, "--body", "On it.")).FirstLine;
         await WaitInboxAsync("gpu2", "codex", answer);
         await WaitInboxAsync("gpu2", "dsh", answer);
         await WaitInboxAsync("ws1", "claude", answer);

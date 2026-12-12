@@ -12,7 +12,7 @@ M1（基本收发）、M2（审核）、M3（只读文件操作）、M4（写入
 |---|---|---|
 | 消息收发、离线排队与补发、投递与已读回执 | 已实现 | `docs/Design.md` 第 5 节 |
 | 线程查看 `mailbox thread` | 已实现 | `docs/Design.md` 5.4 节 |
-| 回复时追加收件人（`reply --to`、`reply --cc`），将 agent 加入线程 | 已实现 | `docs/Design.md` 5.4 节 |
+| 回复默认发给全部参与者（`reply --sender-only` 只回复发件人），回复时追加收件人（`reply --to`、`reply --cc`） | 已实现 | `docs/Design.md` 5.4 节 |
 | 消息文件导出 | 已实现，格式见下文 | `docs/Design.md` 5.3 节 |
 | 消息的出站审核、远程写入的出站与入站审核、终端审核命令 | 已实现 | `docs/Review.md` |
 | 只读与写入文件操作、`fs sync`、写入的审核 | 已实现 | `docs/FileTool.md` |

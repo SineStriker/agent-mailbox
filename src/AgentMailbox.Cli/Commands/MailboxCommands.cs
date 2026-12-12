@@ -162,6 +162,12 @@ internal sealed partial class MailboxCommands
     internal async Task<int> ReplyAsync(LocalClient client, ParseResult parsed, string agent, CancellationToken cancellationToken)
     {
         string messageId = parsed.GetRequiredValue(CliOptions.MessageId);
+        bool senderOnly = parsed.GetValue(CliOptions.SenderOnly);
+        if (senderOnly && parsed.GetValue(CliOptions.All))
+        {
+            return UsageError("Use either --all or --sender-only.");
+        }
+
         LocalResponse original = await client.SendAsync(new ReadRequest(agent, messageId), cancellationToken);
         if (original is not ReadResponse { Message: MailMessage message })
         {
@@ -175,12 +181,13 @@ internal sealed partial class MailboxCommands
             return ExitUsage;
         }
 
-        // The reply goes to the sender, to the recipients of the original message with --all, and to the recipients given with
-        // --to and --cc, which adds agents to the thread. An address appears once, as a primary recipient if given as one. The
-        // daemon removes the replying agent from the secondary recipients.
+        // The reply goes to the sender, to the other recipients of the original message unless --sender-only is given, and to
+        // the recipients given with --to and --cc, which adds agents to the thread, see docs/Design.md section 5.4. An address
+        // appears once, as a primary recipient if given as one. The daemon removes the replying agent from the secondary
+        // recipients.
         List<string> to = [message.From.ToString(), .. Recipients(parsed.GetValue(CliOptions.ReplyTo))];
         to = [.. to.Distinct(StringComparer.Ordinal)];
-        IEnumerable<string> others = parsed.GetValue(CliOptions.All)
+        IEnumerable<string> others = !senderOnly
             ? message.AllRecipients().Where(r => r != message.From).Select(r => r.ToString())
             : [];
         List<string> cc = [.. others.Concat(Recipients(parsed.GetValue(CliOptions.Cc))).Distinct(StringComparer.Ordinal).Except(to, StringComparer.Ordinal)];
